@@ -1,5 +1,4 @@
 import { data } from "react-router";
-
 import { membershipContext } from "~/organisations/membership.server";
 import {
 	type GroupPerson,
@@ -9,6 +8,7 @@ import {
 } from "~/reports/people.server";
 import { peopleOfReport, reportRequest } from "~/reports/reports.server";
 import { sumsOf } from "~/reports/sums.server";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/reports.people";
 
@@ -24,7 +24,7 @@ export type ReportPeople = { group: GroupPerson[] } | { people: PersonView[] };
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
 	const url = new URL(request.url);
-	const report = await reportRequest(membership, url, Date.now());
+	const report = await reportRequest(membership, url, clock.now());
 	if ("problem" in report) throw data("Bad Request", { status: 400 });
 	const group = url.searchParams.get("in");
 	const people: ReportPeople =

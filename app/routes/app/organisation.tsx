@@ -1,6 +1,5 @@
 import { env } from "cloudflare:workers";
 import { Link, Outlet, useParams } from "react-router";
-
 import { allocationSightOf } from "~/allocations/view.server";
 import { pendingApprovalsOf } from "~/approvals/approvals.server";
 import { logoPath } from "~/brand/paths";
@@ -30,6 +29,7 @@ import { TEXT_LINK } from "~/shell/links";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
 import { layoutShouldRevalidate } from "~/shell/revalidation";
 import { finishRunningTransition } from "~/shell/transitions";
+import * as clock from "~/time/clock";
 import { navigationTimer } from "~/timesheet/navigation.server";
 import { termsOf } from "~/workspace/work-model";
 
@@ -90,7 +90,7 @@ const requireDestination: Route.MiddlewareFunction = async ({ pattern, params, c
 	// not shown Team gets the stranger's 404 there.
 	const allocation = path === `${organisationPath(PATTERN_SLUG)}/${ALLOCATION_SEGMENT}`;
 	if (at && !financeReads && !canSee(viewerOf(membership), at.id)) {
-		if (!allocation || !(await allocationSightOf(membership, Date.now()))) throw notFound();
+		if (!allocation || !(await allocationSightOf(membership, clock.now()))) throw notFound();
 	}
 	// A page of a destination that shows money is refused the same way to anyone who does not see rates.
 	const rest = path.slice(organisationPath(PATTERN_SLUG).length);

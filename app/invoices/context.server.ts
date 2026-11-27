@@ -1,11 +1,11 @@
 import { env } from "cloudflare:workers";
 import type { RouterContextProvider } from "react-router";
-
 import { type OrganisationScope, organisationScope } from "~/db";
 import { type Membership, membershipContext } from "~/organisations/membership.server";
 import { organisationMoney } from "~/projects/money.server";
 import { negotiateLocale } from "~/shell/locale";
 import { type Day, dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { hasClients } from "~/workspace/work-model";
 
 /**
@@ -32,7 +32,7 @@ export async function billingOf(
 	const membership = context.get(membershipContext);
 	const { organisation } = membership;
 	const { currency } = await organisationMoney(organisation.id);
-	const now = Date.now();
+	const now = clock.now();
 	return {
 		membership,
 		makes: hasClients(organisation.workModel),

@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { and, desc, eq, gte, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-
 import {
 	changes,
 	type Recorded,
@@ -35,6 +34,7 @@ import { nextPatternCodes, projectCodeRules } from "~/projects/projects.server";
 import { teamRules } from "~/projects/teams.server";
 import { type PackageRules, packageRules } from "~/projects/work-packages.server";
 import { addDays, type Day, dayOf, instantAt } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDayWithYear, formatDuration } from "~/time/format";
 import { ENTRY_FIELDS } from "~/time/manual.server";
 import { hasClients, hasWorkCodes, WorkModel } from "~/workspace/work-model";
@@ -538,7 +538,7 @@ async function previewTime(
 	const unmatched = new Map<string, number[]>();
 	const memberOf = new Map<string, Member>();
 	const candidates: TimeRow[] = [];
-	const now = Date.now();
+	const now = clock.now();
 
 	for (const row of body) {
 		const email = cell(row, "email").toLowerCase();
@@ -1223,7 +1223,7 @@ export async function revertImport(
 			lockedThrough: lockReachOf(
 				lockedThrough,
 				members.get(entry.userId)?.zone ?? organisationZone,
-				Date.now(),
+				clock.now(),
 			),
 			periodStatus: status.success ? status.data : null,
 			invoiced: invoiced.has(entry.id),

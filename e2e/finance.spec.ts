@@ -149,9 +149,9 @@ async function choose(page: Page, list: string, option: string) {
 	await expect(listbox).toBeHidden();
 }
 
-test("Finance is shown its pages, opens each with the keyboard, and reads them", async ({
-	page,
-}) => {
+test("Finance is shown its pages, opens each with the keyboard, and reads them", {
+	tag: "@clock",
+}, async ({ page }) => {
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await openShell(page, organisationPath(slug));
 	const navigation = page.getByRole("navigation", { name: "Main" });
@@ -179,7 +179,10 @@ test("Finance is shown its pages, opens each with the keyboard, and reads them",
 	}
 });
 
-test("Team and Workspace settings are the 404 page to Finance", async ({ page, refusals }) => {
+test("Team and Workspace settings are the 404 page to Finance", { tag: "@clock" }, async ({
+	page,
+	refusals,
+}) => {
 	for (const id of ["team", "settings"] as const) {
 		const path = destinationPath(slug, id);
 		expectRefusal(refusals, path, 404);
@@ -187,9 +190,9 @@ test("Team and Workspace settings are the 404 page to Finance", async ({ page, r
 	}
 });
 
-test("on Reports Finance narrows to the owner, returns to Everyone, and downloads everyone's rows", async ({
-	page,
-}) => {
+test("on Reports Finance narrows to the owner, returns to Everyone, and downloads everyone's rows", {
+	tag: "@clock",
+}, async ({ page }) => {
 	await page.setViewportSize({ width: 1280, height: 800 });
 	// The range is the day the time is on, which may be in the week before this one.
 	await openShell(

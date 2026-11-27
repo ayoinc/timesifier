@@ -105,7 +105,9 @@ const VIEWS = [
 	["Profitability", "/profitability"],
 ] as const;
 
-test("an owner moves between the views, saves a report and opens it again", async ({ page }) => {
+test("an owner moves between the views, saves a report and opens it again", {
+	tag: "@clock",
+}, async ({ page }) => {
 	const { reports, day } = await ownerWithTime(page);
 	const range = `?range=custom&from=${day}&to=${day}`;
 	await openShell(page, `${reports}${range}`);
@@ -134,7 +136,9 @@ test("an owner moves between the views, saves a report and opens it again", asyn
 	await expect(page.getByText("Utilisation: ")).toBeAttached();
 });
 
-test("with the keyboard alone: the tabs, then a range field, apply", async ({ page }) => {
+test("with the keyboard alone: the tabs, then a range field, apply", { tag: "@clock" }, async ({
+	page,
+}) => {
 	const { reports } = await ownerWithTime(page);
 	await openShell(page, `${reports}?range=this-week`);
 	const utilisation = tabs(page).getByRole("link", { name: "Utilisation" });
@@ -148,9 +152,9 @@ test("with the keyboard alone: the tabs, then a range field, apply", async ({ pa
 	await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
 });
 
-test("an owner reads the money panels of Dashboards and a project's profit, and reaches each report with the keyboard alone", async ({
-	page,
-}) => {
+test("an owner reads the money panels of Dashboards and a project's profit, and reaches each report with the keyboard alone", {
+	tag: "@clock",
+}, async ({ page }) => {
 	const { organisation, day } = await ownerWithTime(page);
 	const dashboards = `${organisationPath(organisation.slug)}/dashboards?range=this-week`;
 	const main = page.getByRole("main");

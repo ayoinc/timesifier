@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { and, asc, desc, eq, gt, gte, isNull, lt, lte, or, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import * as z from "zod";
-
 import {
 	AllocationUnit,
 	amountText,
@@ -55,6 +54,7 @@ import { WORK_PACKAGE_REFUSALS } from "~/projects/work-packages";
 import { clockTime } from "~/schedules/schedules";
 import { canSee } from "~/shell/destinations";
 import { Day, dayOf, daysFrom } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { addHours, deleteEntry, editEntry, REFUSAL_SENTENCES } from "~/time/manual.server";
 import { hasClients } from "~/workspace/work-model";
 
@@ -115,7 +115,7 @@ function missingScope(scope: ApiScope) {
 const forbidden = (message: string) => problem(403, "forbidden", message);
 
 /** The answer to a request of `method` for `request`'s address under `/api/v1`. */
-export async function handleApiRequest(request: Request, now = Date.now()): Promise<Response> {
+export async function handleApiRequest(request: Request, now = clock.now()): Promise<Response> {
 	const signedIn = await authenticate(request, now);
 	if (!signedIn.ok) {
 		const { refusal } = signedIn;

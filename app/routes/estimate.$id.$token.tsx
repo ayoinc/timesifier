@@ -20,6 +20,7 @@ import { negotiateLocale } from "~/shell/locale";
 import { OUTSIDE_FRAME, OUTSIDE_MAIN } from "~/shell/Outside";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
 import { useSubmitting } from "~/shell/submitting";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/estimate.$id.$token";
 
@@ -76,7 +77,12 @@ export async function action({ request, params }: Route.ActionArgs) {
 	const { estimate, scope } = await proved(params.id, params.token);
 	const form = await readForm(request, Decision);
 	if ("refusal" in form) return form.refusal;
-	const decided = await decideByClient(scope, estimate.id, form.input.decision, new Date());
+	const decided = await decideByClient(
+		scope,
+		estimate.id,
+		form.input.decision,
+		new Date(clock.now()),
+	);
 	if (!decided) throw notFound();
 	return decided.recorded
 		? { ok: true as const, said: `Thank you. The estimate is ${decided.status}.` }

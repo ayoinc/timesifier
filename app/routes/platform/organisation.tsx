@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { useState } from "react";
 import { Link } from "react-router";
 import * as z from "zod";
-
 import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { Radio, RadioGroup } from "~/components/Radio";
@@ -30,6 +29,7 @@ import { FormSheet } from "~/routes/app/FormSheet";
 import { TEXT_LINK } from "~/shell/links";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
 import { addDays, Day, dayOf, startOfDay } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/organisation";
 import { EventLedger, ReasonField } from "./ConsoleParts";
@@ -55,7 +55,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
 
 export async function loader({ params }: Route.LoaderArgs) {
 	const organisationId = params[ORGANISATION_ID_PARAM];
-	const now = new Date();
+	const now = new Date(clock.now());
 	const [[row], owners, standing, grant, events] = await Promise.all([
 		platformData.platformOrganisations(env.DB, { ids: [organisationId], limit: 1 }),
 		platformData.organisationOwners(env.DB, organisationId),
@@ -126,7 +126,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 	const reason = reasonOf(input.reason);
 	if (!reason) return declined(REASON_MISSING);
 
-	const now = new Date();
+	const now = new Date(clock.now());
 	let trialEndsAt: Date | null = null;
 	if (input.trial === "start") {
 		trialEndsAt = new Date(now.getTime() + TRIAL_DAYS * DAY_MS);

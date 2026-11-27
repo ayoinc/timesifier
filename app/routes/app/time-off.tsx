@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { useState } from "react";
 import * as z from "zod";
-
 import { REFUSED_BEFORE } from "~/approvals/words";
 import { Button } from "~/components/Button";
 import { Checkbox } from "~/components/Checkbox";
@@ -80,6 +79,7 @@ import { timetableFor } from "~/schedules/schedules.server";
 import { canSee, destination, destinationPath } from "~/shell/destinations";
 import { EmptySheet, PageHeading, PageLead, Section } from "~/shell/PageHeading";
 import { addDays, Day, dayOf, daysFrom } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDayWithYear, formatDuration, formatRange } from "~/time/format";
 import { zoneOfMember } from "~/time/zones.server";
 import { TypedHours } from "~/timesheet/durations";
@@ -129,7 +129,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const { organisation, user } = membership;
 	const scope = organisationScope(env.DB, organisation.id);
 	const zone = await zoneOfMember(membership);
-	const today = dayOf(Date.now(), zone);
+	const today = dayOf(clock.now(), zone);
 	const year = Number(today.slice(0, 4));
 	const decides = canSee(viewerOf(membership), "approvals");
 	const show =
@@ -181,7 +181,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	let waiting = 0;
 	if (decides) {
 		const people = await leaveDecidablePeople(scope, organisation, access);
-		const todayOf = (person: { timeZone: string }) => dayOf(Date.now(), person.timeZone);
+		const todayOf = (person: { timeZone: string }) => dayOf(clock.now(), person.timeZone);
 		const [listed, workListed] = await Promise.all([
 			requestsToDecide(scope, access, people, todayOf, show === "requests"),
 			workToDecide(scope, access, people, todayOf),
@@ -406,7 +406,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 	/** The person's own today, as their approvers' pages count it. */
 	const todayOfPerson = async (userId: string) => {
 		const people = await leaveDecidablePeople(scope, membership.organisation, access);
-		return dayOf(Date.now(), people.find((p) => p.id === userId)?.timeZone ?? "UTC");
+		return dayOf(clock.now(), people.find((p) => p.id === userId)?.timeZone ?? "UTC");
 	};
 
 	switch (input.intent) {
@@ -427,7 +427,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 					note: input.note || null,
 					noticeReason: input.noticeReason || null,
 				},
-				{ today: dayOf(Date.now(), zone), shortNotice: rules.shortNotice },
+				{ today: dayOf(clock.now(), zone), shortNotice: rules.shortNotice },
 			);
 			if (!made.ok) return declined(made.problem.message);
 			return done(

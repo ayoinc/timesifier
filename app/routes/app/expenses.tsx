@@ -64,6 +64,7 @@ import { tagOptions } from "~/tags/tags.server";
 import { viewedPeriod } from "~/teams/viewed-period.server";
 import { dayLabel, periodLabel, WEEK_PARAM } from "~/teams/words";
 import { Day, dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDay } from "~/time/format";
 import { zoneOfMember } from "~/time/zones.server";
 import { PeriodHeader } from "~/timesheet/Submission";
@@ -294,7 +295,7 @@ async function submissionOf(
 	const [row, running, over] = await Promise.all([
 		periodOf(scope, userId, period.startsOn),
 		scope.timeEntries.select((e) => and(eq(e.userId, userId), isNull(e.endedAt)), { limit: 1 }),
-		daysOver(scope, userId, period.startsOn, period.endsOn, Date.now()),
+		daysOver(scope, userId, period.startsOn, period.endsOn, clock.now()),
 	]);
 	const status = row?.status ?? null;
 	return {
@@ -383,7 +384,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 				scope,
 				await accessOf(membership),
 				input.expenseId,
-				new Date(),
+				new Date(clock.now()),
 			);
 			if (!accepted.ok) return declined(accepted.problem, accepted.status);
 			return done(
@@ -402,7 +403,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 				startsOn: input.startsOn,
 				zone: await zoneOfMember(membership),
 				weekStartsOn: organisation.weekStartsOn,
-				now: Date.now(),
+				now: clock.now(),
 			});
 			if (submitted.ok) {
 				return done(

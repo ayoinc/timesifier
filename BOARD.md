@@ -57,6 +57,22 @@ Builder: an AI session on branch `ts-121-company-details`, the owner's own work 
 
 Left for the owner, not part of this card: whether the emails name the company (see "Later"), and a way to the notices from the pages that have none (see "Later").
 
+### TS-124 · Tests independent of the clock
+
+Builder: an AI session on branch `ts-124-test-clock`, pull request "TS-124 · Tests independent of the clock". Builds the fix list of `research/time-dependent-tests.md` (sections 5 and 6); decision 81. No migration. Every server-side read of now goes through `now()` (`app/time/clock.ts`), which `TEST_NOW` sets; the unit tests fake `Date` from `TEST_NOW`, the browser tests set the server and the page from `E2E_NOW` and the browser's zone from `E2E_TZ`.
+
+- [x] `now()` is `TEST_NOW`'s instant where the Worker has it, `Date`'s without, and refuses a `TEST_NOW` that is not an instant; a request reads its day from it. Test: `test/time/clock.test.ts` ("now()", "a request").
+- [x] With `TEST_NOW` set, every unit test file starts at that instant and its clock runs on (`test/clock.ts`); the Node tests run in UTC (`vitest.node.config.ts`).
+- [x] No deploy with `TEST_NOW`: as a variable of the pipeline or in `wrangler.jsonc`, for production and the previews. Test: `scripts/deploy-config.test.ts` ("refuses to deploy while TEST_NOW is set, and writes nothing", "refuses a committed configuration whose vars set TEST_NOW, and writes nothing", "… whose previews set TEST_NOW …").
+- [x] `E2E_NOW` reaches the server as `TEST_NOW` (a variable of the build's own configuration) and every browser context, the test's own and any it makes, through `clock.setFixedTime`, with Turnstile stood in for; `E2E_TZ` is the browser's zone (`playwright.config.ts`, `e2e/fixtures.ts`, `e2e/clock.ts`). Test: the `@clock` specs at `E2E_NOW`, below. The tests of a running timer (`e2e/timesheet.spec.ts`, "the timer") are not tagged: they need the server's clock to move.
+- [x] C2: the feeds' leave is dated from today. Test: `test/integrations/feeds.test.ts` ("lists approved leave and, when chosen, entries on their local day with descriptions", "lists the team's approved leave by name, with no entries and no words"), failing on main at `TEST_NOW=2027-11-20T12:00:00Z` and passing after.
+- [x] S1: an expense is dated from the page's own day in the person's zone. Test: `e2e/expenses.spec.ts` ("an expense is recorded with its receipt, submitted with the week, and reported", "an expense tagged from the keyboard, the report filtered by it, stepped, and a range refused inline").
+- [x] S4: the invoice export's day is read either side of the request. Test: `test/integrations/invoice-export.test.ts` ("gives an owner a ZIP of every invoice's own PDF, drafts and void ones too, named by number").
+- [x] Found by the matrix and fixed: `test/pages/internal-billing.test.ts` ("under Both, each page offers to make one: what the switch takes away was there", a weekend hour left out of Uninvoiced all weekend), `test/notifications/reminders.test.ts` ("is not sent for a week from before the person joined", Ada's joining day said), `test/trust.test.ts` ("security.txt expires within a year and is renewed a month before", the renewal read on the real calendar), `e2e/leave-rules.spec.ts` ("the owner sets the timesheet rules with the keyboard alone, then asks for overtime, approved as it is sent", rules from UTC's today were not yet in force in Los Angeles at 00:30 UTC).
+- [x] C1 and C3 were fixed on main by #101 (`afternoonZone()` in `e2e/billing.spec.ts`), which now reads `testNow()`; R2 does not reproduce at Monday 00:30 and 23:30 UTC (`e2e/timesheet-taste.spec.ts`, 12 passed at each); R1 stays in the matrix (`e2e/leave-rules.spec.ts`).
+- [x] The time-sensitive browser tests are tagged `@clock`; `scripts/time-matrix.sh` runs any instants and zones locally; the `time-matrix` jobs of `ci.yml` run all of them nightly and on `workflow_dispatch`, never on a pull request or a push.
+- [ ] typecheck, lint, tests and the browser tests pass in the pipeline; the `time-matrix` run dispatched on the branch passes.
+
 ## Review (limit 2; a card waiting only on the owner is not counted)
 
 ### TS-127 · Company mail through Cloudflare Email Routing

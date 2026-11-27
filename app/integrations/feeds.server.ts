@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { and, desc, eq, gte, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-
 import { keyedHash } from "~/auth/keyed-hash.server";
 import { among, calendarFeedByHash, type OrganisationScope, organisationScope, users } from "~/db";
 import { halfDaysTaken, leaveMinutes } from "~/leave/days";
@@ -10,6 +9,7 @@ import { calendarOf, leaveContext } from "~/leave/leave.server";
 import { maySeeLeaveKindOf } from "~/organisations/access";
 import { managedTeams } from "~/teams/teams.server";
 import { addDays, dayOf, daysFrom } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDuration } from "~/time/format";
 
 import { callerOf, zoneOfCaller } from "./caller.server";
@@ -105,7 +105,7 @@ export async function revokeFeed(
 	userId: string,
 	id: string,
 ): Promise<boolean> {
-	const [revoked] = await scope.calendarFeeds.update({ revokedAt: new Date() }, (f) =>
+	const [revoked] = await scope.calendarFeeds.update({ revokedAt: new Date(clock.now()) }, (f) =>
 		and(eq(f.id, id), eq(f.userId, userId), isNull(f.revokedAt)),
 	);
 	return revoked !== undefined;

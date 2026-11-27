@@ -1,5 +1,4 @@
 import { data } from "react-router";
-
 import { Ledger, LedgerRow, LedgerRows, LedgerTotal } from "~/components/Ledger";
 import { membershipContext } from "~/organisations/membership.server";
 import { hoursAndMinutes } from "~/reports/format";
@@ -12,6 +11,7 @@ import { SaveReport } from "~/reports/SaveReport";
 import { openedFrom, viewAction, viewFrame, viewsFor } from "~/reports/view.server";
 import { destination } from "~/shell/destinations";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
+import * as clock from "~/time/clock";
 import { inTerms } from "~/workspace/work-model";
 
 import type { Route } from "./+types/reports.planned";
@@ -48,7 +48,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
 	const url = new URL(request.url);
-	const report = await reportRequest(membership, url, Date.now());
+	const report = await reportRequest(membership, url, clock.now());
 	const around = {
 		...viewFrame(report, { grouped: false }),
 		views: viewsFor(membership.role),

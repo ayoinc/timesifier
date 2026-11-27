@@ -1,10 +1,10 @@
 import { and, asc, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
-
 import { changes, record, recordStatement } from "~/activity/activity.server";
 import { type OrganisationScope, uuidv7 } from "~/db";
 import { CODE_PROBLEM, codeKey, isCodeClash, typedCode } from "~/lib/codes";
 import { isNameClash, nameKey, RECORD_NAME_PROBLEM, recordName } from "~/lib/names";
 import { nameHas } from "~/projects/search.server";
+import * as clock from "~/time/clock";
 
 /**
  * Whom an organisation's projects are for (TS-011b). Owners and admins keep
@@ -196,8 +196,9 @@ export async function setClientArchived(
 	id: string,
 	archived: boolean,
 ): Promise<ClientResult> {
-	const [changed] = await scope.clients.update({ archivedAt: archived ? new Date() : null }, (c) =>
-		eq(c.id, id),
+	const [changed] = await scope.clients.update(
+		{ archivedAt: archived ? new Date(clock.now()) : null },
+		(c) => eq(c.id, id),
 	);
 	if (!changed) return null;
 	await record(scope, actor, archived ? "client.archived" : "client.restored", {

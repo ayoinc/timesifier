@@ -1,5 +1,4 @@
 import { data } from "react-router";
-
 import { bodyOf } from "~/lib/background.server";
 import { exportFilename } from "~/organisations/export-filename";
 import { membershipContext } from "~/organisations/membership.server";
@@ -7,6 +6,7 @@ import { BYTE_ORDER_MARK, CSV_COLUMNS, csvLine, rowCells } from "~/reports/csv";
 import { rowOf } from "~/reports/report";
 import { entryPages, type ReportRequest, reportRequest } from "~/reports/reports.server";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/reports.export";
 
@@ -33,7 +33,7 @@ async function* csvChunks(report: ReportRequest): AsyncGenerator<string> {
 
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
-	const report = await reportRequest(membership, new URL(request.url), Date.now());
+	const report = await reportRequest(membership, new URL(request.url), clock.now());
 	// A custom range the page would refuse with a field error is no file.
 	if ("problem" in report) throw data("Bad Request", { status: 400 });
 	const body = bodyOf(csvChunks(report)).pipeThrough(new TextEncoderStream());
@@ -41,7 +41,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const filename = exportFilename(
 		organisation.name,
 		`time-${report.days.first}-to-${report.days.last}`,
-		dayOf(Date.now(), organisation.timeZone),
+		dayOf(clock.now(), organisation.timeZone),
 		"csv",
 	);
 	return new Response(body, {

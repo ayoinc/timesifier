@@ -3,6 +3,7 @@ import { and, eq, gte, isNotNull, ne } from "drizzle-orm";
 import { organisationScope } from "~/db";
 import type { Membership } from "~/organisations/membership.server";
 import { organisationMoney, pricingOf } from "~/projects/money.server";
+import * as clock from "~/time/clock";
 
 import { alertIfCrossed, projectBudgets } from "./budget.server";
 
@@ -27,7 +28,7 @@ export async function alertBudgetsAfter(membership: Membership, since: number): 
 		)
 	).filter((p) => touched.includes(p.id));
 	if (projects.length === 0) return;
-	const now = Date.now();
+	const now = clock.now();
 	const money = await organisationMoney(organisation.id);
 	const budgets = await projectBudgets(scope, projects, {
 		zone: organisation.timeZone,

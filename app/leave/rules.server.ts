@@ -5,6 +5,7 @@ import type { ActivitySource } from "~/activity/actions";
 import { recordStatement } from "~/activity/activity.server";
 import { among, type OrganisationScope, organisationScope, organisations } from "~/db";
 import { addDays, type Day, dayOf, daysFrom } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDayWithYear } from "~/time/format";
 import { LeaveStatus } from "./kinds";
 import { calendarOf, leaveContext } from "./leave.server";
@@ -218,7 +219,7 @@ export async function setTimesheetRules(
 	const statements = [
 		drizzle(env.DB)
 			.update(organisations)
-			.set({ shortNotice: after.shortNotice, updatedAt: new Date() })
+			.set({ shortNotice: after.shortNotice, updatedAt: new Date(clock.now()) })
 			.where(eq(organisations.id, organisationId)),
 		...(dated
 			? [

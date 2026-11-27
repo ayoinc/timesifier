@@ -1,13 +1,13 @@
 import { env } from "cloudflare:workers";
 import { asc, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-
 import { among, type OrganisationScope, organisationScope, users } from "~/db";
 import { bodyOf } from "~/lib/background.server";
 import { exportFilename } from "~/organisations/export-filename";
 import { membershipContext } from "~/organisations/membership.server";
 import { BYTE_ORDER_MARK, csvLine } from "~/reports/csv";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/integrations.export";
 
@@ -132,13 +132,13 @@ async function* chunks(
 export async function loader({ context }: Route.LoaderArgs) {
 	const { organisation } = context.get(membershipContext);
 	const scope = organisationScope(env.DB, organisation.id);
-	const body = bodyOf(chunks(scope, await namesOf(scope), Date.now())).pipeThrough(
+	const body = bodyOf(chunks(scope, await namesOf(scope), clock.now())).pipeThrough(
 		new TextEncoderStream(),
 	);
 	return new Response(body, {
 		headers: {
 			"Content-Type": "text/csv; charset=utf-8; header=present",
-			"Content-Disposition": `attachment; filename="${exportFilename(organisation.name, "all-time", dayOf(Date.now(), organisation.timeZone), "csv")}"`,
+			"Content-Disposition": `attachment; filename="${exportFilename(organisation.name, "all-time", dayOf(clock.now(), organisation.timeZone), "csv")}"`,
 			"Cache-Control": "no-store",
 		},
 	});

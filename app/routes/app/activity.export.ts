@@ -1,5 +1,4 @@
 import { env } from "cloudflare:workers";
-
 import {
 	type LogCursor,
 	type LogRequest,
@@ -14,6 +13,7 @@ import { exportFilename } from "~/organisations/export-filename";
 import { membershipContext } from "~/organisations/membership.server";
 import { BYTE_ORDER_MARK, csvLine, isoInstant } from "~/reports/csv";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/activity.export";
 
@@ -72,13 +72,13 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const { organisation } = membership;
 	const scope = organisationScope(env.DB, organisation.id);
 	const query = parseLogQuery(new URL(request.url).searchParams);
-	const log = query === null ? null : await logRequest(membership, query, Date.now(), scope);
+	const log = query === null ? null : await logRequest(membership, query, clock.now(), scope);
 	if (!log) return new Response("Those filters are not ones the log knows.", { status: 400 });
 	const body = bodyOf(csvChunks(log)).pipeThrough(new TextEncoderStream());
 	const filename = exportFilename(
 		organisation.name,
 		`activity-${log.first}-to-${log.last}`,
-		dayOf(Date.now(), organisation.timeZone),
+		dayOf(clock.now(), organisation.timeZone),
 		"csv",
 	);
 	return new Response(body, {

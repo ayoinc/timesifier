@@ -21,6 +21,7 @@ import { type PeriodDays, PeriodStatus, periodOfWeek, statusAfter } from "~/peri
 import { canSee } from "~/shell/destinations";
 import { type Person, peopleOf } from "~/teams/people.server";
 import { addDays, type Day, dayOf, daysFrom } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { zoneOf } from "~/time/zones";
 
 import type { PartStatus } from "./parts";
@@ -174,7 +175,7 @@ export async function approvalsFor(
 		list.flatMap((p) => (p.projectId === null ? [] : [p.projectId])),
 	);
 	const [over, bySystem, deciderNames, names] = await Promise.all([
-		daysOverOf(scope, waiting, Date.now()),
+		daysOverOf(scope, waiting, clock.now()),
 		submittedBySystem(
 			scope,
 			waiting.map((row) => row.id),
@@ -519,7 +520,7 @@ export async function pendingApprovalsOf(membership: Membership): Promise<number
 			scope,
 			[membership.user.id],
 			membership.organisation,
-			Date.now(),
+			clock.now(),
 		);
 		if (away.has(membership.user.id)) return 0;
 	}
@@ -712,7 +713,7 @@ export async function decide(
 	periodId: string,
 	decision: Decision,
 	{
-		at = new Date(),
+		at = new Date(clock.now()),
 		overLimitConfirmed = false,
 		projectId = null,
 	}: { at?: Date; overLimitConfirmed?: boolean; projectId?: string | null } = {},
@@ -819,7 +820,7 @@ export async function approveAll(
 	access: Access,
 	people: readonly Person[],
 	startsOn: Day,
-	at = new Date(),
+	at = new Date(clock.now()),
 ): Promise<ApprovedAll> {
 	const ids = people.filter((p) => mayDecidePeriodOf(access, p.id)).map((p) => p.id);
 	const none = { approved: 0, over: 0, running: 0 };
@@ -882,7 +883,7 @@ export async function approveAllParts(
 	organisation: { timeZone: string },
 	access: Access,
 	period: PeriodDays,
-	at = new Date(),
+	at = new Date(clock.now()),
 ): Promise<ApprovedAll> {
 	const groups = await projectApprovals(scope, organisation, access, period, at.getTime());
 	const waiting = groups.flatMap((g) =>

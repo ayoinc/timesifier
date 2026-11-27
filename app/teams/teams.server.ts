@@ -1,9 +1,9 @@
 import { and, asc, eq, ne, sql } from "drizzle-orm";
-
 import { changes, record, recordStatement } from "~/activity/activity.server";
 import { among, type OrganisationScope, uuidv7 } from "~/db";
 import { nameKey } from "~/lib/names";
 import { remembered } from "~/organisations/request-memo.server";
+import * as clock from "~/time/clock";
 
 /**
  * Teams and their managers (TS-038, docs/decisions.md entry 29). A manager is
@@ -145,8 +145,9 @@ export async function renameTeam(
 	if (!team) return "missing";
 	try {
 		await scope.batch([
-			scope.teams.statements.update({ name, nameKey: nameKey(name), updatedAt: new Date() }, (t) =>
-				eq(t.id, teamId),
+			scope.teams.statements.update(
+				{ name, nameKey: nameKey(name), updatedAt: new Date(clock.now()) },
+				(t) => eq(t.id, teamId),
 			),
 			recordStatement(
 				scope,
@@ -252,8 +253,9 @@ export async function setManager(
 	);
 	if (!place) return "missing";
 	if (place.isManager === isManager) return "done";
-	const changed = await scope.teamMembers.update({ isManager, updatedAt: new Date() }, (t) =>
-		and(eq(t.teamId, teamId), eq(t.userId, userId)),
+	const changed = await scope.teamMembers.update(
+		{ isManager, updatedAt: new Date(clock.now()) },
+		(t) => and(eq(t.teamId, teamId), eq(t.userId, userId)),
 	);
 	if (changed.length === 0) return "missing";
 	await record(

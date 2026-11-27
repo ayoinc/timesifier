@@ -10,7 +10,6 @@ import {
 	useSearchParams,
 } from "react-router";
 import * as z from "zod";
-
 import { BudgetBar, budgetFigure } from "~/budgets/BudgetBar";
 import { activeClients } from "~/clients/clients.server";
 import { managedClientIds, mayCreateAnyProject, mayCreateProject } from "~/clients/managers.server";
@@ -80,6 +79,7 @@ import { ACTION_LINK } from "~/shell/links";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
 import { mayKeep, onlyQueryMoved } from "~/shell/revalidation";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import {
 	hasClients,
 	hasWorkCodes,
@@ -133,7 +133,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const query = searchIn(search);
 	const access = await accessOf(membership);
 	const whose = timeScopeOf(access);
-	const now = Date.now();
+	const now = clock.now();
 	// Delivery and account managers see their projects' hours and budgets in hours (TS-115c).
 	const { overseen } = await oversightOf(scope, user.id, dayOf(now, organisation.timeZone));
 	const [projects, hours, clients, pinned, managed, codes] = await Promise.all([

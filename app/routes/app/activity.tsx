@@ -17,6 +17,7 @@ import { ACTION_LINK, TEXT_LINK } from "~/shell/links";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
 import { peopleOf } from "~/teams/people.server";
 import { addDays } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatRange } from "~/time/format";
 
 import type { Route } from "./+types/activity";
@@ -42,7 +43,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const { organisation } = membership;
 	const scope = organisationScope(env.DB, organisation.id);
 	const url = new URL(request.url);
-	const now = Date.now();
+	const now = clock.now();
 	const query = parseLogQuery(url.searchParams) ?? {};
 	const log =
 		(await logRequest(membership, query, now, scope)) ??

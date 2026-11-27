@@ -28,20 +28,24 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import * as clock from "../time/clock";
 import { uuidv7 } from "./uuidv7";
 
 const id = () => text("id").primaryKey().$defaultFn(uuidv7);
 
+// TEST_NOW's instant where the Worker has it (app/time/clock.ts), so a time
+// written and a time compared with it come from one clock; otherwise `new Date()`,
+// as before, which a test's spy on `Date.now` leaves alone.
 const createdAt = () =>
 	integer("created_at", { mode: "timestamp_ms" })
 		.notNull()
-		.$defaultFn(() => new Date());
+		.$defaultFn(() => clock.writtenAt());
 
 const updatedAt = () =>
 	integer("updated_at", { mode: "timestamp_ms" })
 		.notNull()
-		.$defaultFn(() => new Date())
-		.$onUpdateFn(() => new Date());
+		.$defaultFn(() => clock.writtenAt())
+		.$onUpdateFn(() => clock.writtenAt());
 
 export const users = sqliteTable("users", {
 	id: id(),

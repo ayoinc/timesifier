@@ -1,8 +1,8 @@
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
-
 import { changes, record, recordStatement } from "~/activity/activity.server";
 import { among, type OrganisationScope, uuidv7 } from "~/db";
 import { isNameClash, nameKey, RECORD_NAME_PROBLEM, recordName } from "~/lib/names";
+import * as clock from "~/time/clock";
 
 /**
  * Tags (TS-085): words an organisation categorises its entries, expenses
@@ -128,8 +128,9 @@ export async function setTagArchived(
 	id: string,
 	archived: boolean,
 ): Promise<TagResult> {
-	const [changed] = await scope.tags.update({ archivedAt: archived ? new Date() : null }, (t) =>
-		eq(t.id, id),
+	const [changed] = await scope.tags.update(
+		{ archivedAt: archived ? new Date(clock.now()) : null },
+		(t) => eq(t.id, id),
 	);
 	if (!changed) return null;
 	await record(scope, actor, archived ? "tag.archived" : "tag.restored", { type: "tag", id });

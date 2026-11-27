@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
-
 import { organisationScope } from "~/db";
 import { downloadExport } from "~/exports/job.server";
 import { membershipContext, notFound } from "~/organisations/membership.server";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/export-everything.download";
 
@@ -14,7 +14,7 @@ export async function loader({ context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
 	if (membership.role !== "owner") throw notFound();
 	const scope = organisationScope(env.DB, membership.organisation.id);
-	const download = await downloadExport(scope, membership.user.id, new Date());
+	const download = await downloadExport(scope, membership.user.id, new Date(clock.now()));
 	if (!download) throw notFound();
 	return download;
 }

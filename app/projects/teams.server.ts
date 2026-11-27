@@ -8,6 +8,7 @@ import { among, type OrganisationScope, organisations, type TenantRow } from "~/
 import { isAdministrator } from "~/organisations/access";
 import type { Role } from "~/organisations/roles";
 import { addDays, type Day } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import { namesOf } from "./project.server";
 import {
@@ -377,7 +378,7 @@ export async function changeStretch(
 		try {
 			await scope.batch([
 				scope.projectMembers.statements.update(
-					{ endsOn: change.endsOn, updatedAt: new Date() },
+					{ endsOn: change.endsOn, updatedAt: new Date(clock.now()) },
 					(m) => eq(m.id, id),
 				),
 				recordStatement(
@@ -401,8 +402,9 @@ export async function changeStretch(
 	}
 	if (change.from <= stretch.startsOn) {
 		await scope.batch([
-			scope.projectMembers.statements.update({ role: change.role, updatedAt: new Date() }, (m) =>
-				eq(m.id, id),
+			scope.projectMembers.statements.update(
+				{ role: change.role, updatedAt: new Date(clock.now()) },
+				(m) => eq(m.id, id),
 			),
 			recordStatement(
 				scope,
@@ -427,8 +429,9 @@ export async function changeStretch(
 	};
 	const ended = { ...stretch, endsOn: addDays(change.from, -1) };
 	const [, [added]] = await scope.batch([
-		scope.projectMembers.statements.update({ endsOn: ended.endsOn, updatedAt: new Date() }, (m) =>
-			eq(m.id, id),
+		scope.projectMembers.statements.update(
+			{ endsOn: ended.endsOn, updatedAt: new Date(clock.now()) },
+			(m) => eq(m.id, id),
 		),
 		scope.projectMembers.statements.insert(next),
 		recordStatement(

@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
-
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { organisationScope } from "~/db";
 import { membershipContext, notFound } from "~/organisations/membership.server";
 import { EmptySheet, PageHeading, PageLead, Section } from "~/shell/PageHeading";
+import * as clock from "~/time/clock";
 import { LEAVE_DAYS, MINIMUM_GROUP, REGULARLY, WEEKS } from "~/wellbeing/wellbeing";
 import { wellbeingSignals } from "~/wellbeing/wellbeing.server";
 import type { Route } from "./+types/wellbeing";
@@ -24,7 +24,7 @@ export function meta() {
 export async function loader({ context }: Route.LoaderArgs) {
 	const { role, organisation } = context.get(membershipContext);
 	if (role !== "owner") throw notFound();
-	return wellbeingSignals(organisationScope(env.DB, organisation.id), new Date());
+	return wellbeingSignals(organisationScope(env.DB, organisation.id), new Date(clock.now()));
 }
 
 /** Roughly six months, as the leave share's sentence says it. */

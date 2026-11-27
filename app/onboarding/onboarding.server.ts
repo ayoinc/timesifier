@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { and, asc, desc, eq, gt, isNull, type SQLWrapper, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-
 import { changes, recordStatement, recordStatementWhen } from "~/activity/activity.server";
 import { sendEmail } from "~/auth/email.server";
 import { INVITATION_LIFETIME_SECONDS, invitationEmail } from "~/auth/invitation-email";
@@ -26,6 +25,7 @@ import { capLeft, mailOrigin } from "~/platform/mail.server";
 import { assignSchedule } from "~/schedules/schedules.server";
 import { addToTeam, setManager } from "~/teams/teams.server";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import {
 	capProblem,
@@ -128,7 +128,7 @@ export async function sendInvitations(
 	{ fromImport, origin }: { fromImport?: FromImport; origin: string },
 ): Promise<Sent> {
 	if (plans.length === 0) return { ok: true, sent: 0 };
-	const now = new Date();
+	const now = new Date(clock.now());
 	const room = await roomFor(scope.organisationId, senderId, now);
 	if (plans.length > room.seatsLeft)
 		return { ok: false, problem: seatsProblem(plans.length, room.seatsLeft) };
@@ -241,7 +241,7 @@ export async function sendInvitations(
 		if (fromImport && (await findPeopleImport(scope, fromImport.id))?.status !== "previewed") {
 			return { ok: false, problem: "This import is no longer waiting to be imported." };
 		}
-		const again = await roomFor(scope.organisationId, senderId, new Date());
+		const again = await roomFor(scope.organisationId, senderId, new Date(clock.now()));
 		return {
 			ok: false,
 			problem:
@@ -315,7 +315,7 @@ export async function sendWaitingInvitations(
 		const scope = organisationScope(env.DB, plan.organisation_id);
 		await scope.invitationPlans.update(
 			delivered
-				? { mailState: "sent", mailedAt: new Date() }
+				? { mailState: "sent", mailedAt: new Date(clock.now()) }
 				: { mailState: "waiting", mailedAt: null },
 			(p) => eq(p.id, plan.id),
 		);
@@ -474,7 +474,7 @@ export async function previewPeopleImport(
 ): Promise<PeoplePreview | { problem: string }> {
 	const read = readPeopleFile(source);
 	if (!read.ok) return { problem: read.problem };
-	const now = Date.now();
+	const now = clock.now();
 	const [known, room] = await Promise.all([
 		knownOf(scope, now),
 		roomFor(scope.organisationId, senderId, new Date(now)),

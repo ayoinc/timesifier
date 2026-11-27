@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 import { SIGNED_IN } from "./e2e/auth-state";
+import { E2E_NOW, E2E_TZ } from "./e2e/clock";
 import { PLATFORM_OWNERS } from "./e2e/platform-owners";
 
 // Browser tests run against a production build served by `vite preview`, so they
@@ -53,6 +54,9 @@ const SERVER_ENV = {
 	TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
 	PLATFORM_OWNERS: PLATFORM_OWNERS.join(","),
 };
+// With E2E_NOW, the instant the server's clock reads (app/time/clock.ts,
+// e2e/clock.ts), written into the build's configuration below.
+const TEST_NOW = E2E_NOW === undefined ? undefined : new Date(E2E_NOW).toISOString();
 
 // The steps that bring the server up, in order:
 // 1. build, which copies the secrets above into build/server/.dev.vars and the
@@ -61,7 +65,10 @@ const SERVER_ENV = {
 //    trusts localhost and nothing else, and Turnstile's published test site key;
 // 2. name the console's owner in that .dev.vars. The build copies only the
 //    declared secrets there, and PLATFORM_OWNERS is a variable locally
-//    (wrangler.jsonc), which a line of .dev.vars replaces;
+//    (wrangler.jsonc), which a line of .dev.vars replaces. With E2E_NOW, write
+//    TEST_NOW into the build's own configuration as a variable: neither
+//    declared as a secret nor among wrangler.jsonc's variables, a line of
+//    .dev.vars for it never reaches the Worker;
 // 3. create the local D1 database from the migrations, where it does not exist;
 // 4. serve. Wrangler's local EMAIL binding sends nothing: it writes each message
 //    under .wrangler/tmp/email/, where e2e/auth.ts reads the sign-in codes.
@@ -70,6 +77,11 @@ const SERVER_ENV = {
 const BUILD = [
 	"pnpm exec react-router build",
 	`printf 'PLATFORM_OWNERS=%s\\n' "${SERVER_ENV.PLATFORM_OWNERS}" >> build/server/.dev.vars`,
+	...(TEST_NOW
+		? [
+				`node -e 'const fs = require("node:fs"); const file = "build/server/wrangler.json"; const config = JSON.parse(fs.readFileSync(file, "utf8")); config.vars = { ...config.vars, TEST_NOW: process.argv[1] }; fs.writeFileSync(file, JSON.stringify(config))' "${TEST_NOW}"`,
+			]
+		: []),
 ];
 const SERVE = ["pnpm db:migrate:local", `pnpm exec vite preview --port ${PORT} --strictPort`];
 
@@ -133,6 +145,9 @@ export default defineConfig({
 	use: {
 		baseURL: ORIGIN,
 		trace: "retain-on-failure",
+		// The browser's zone, where E2E_TZ names one (e2e/clock.ts); a test that
+		// needs its own sets it with `test.use`.
+		...(E2E_TZ && { timezoneId: E2E_TZ }),
 	},
 	projects: [
 		{

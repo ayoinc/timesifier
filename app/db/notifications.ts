@@ -1,5 +1,6 @@
 import { and, asc, eq, isNull, lt, lte, ne, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import * as clock from "~/time/clock";
 
 import { among } from "./among";
 import {
@@ -128,7 +129,7 @@ export async function setNotificationChoice(
 		.values({ userId, kind, email })
 		.onConflictDoUpdate({
 			target: [notificationChoices.userId, notificationChoices.kind],
-			set: { email, updatedAt: new Date() },
+			set: { email, updatedAt: new Date(clock.now()) },
 		});
 }
 

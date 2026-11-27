@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
 import { and, eq, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-
 import { among, type OrganisationScope, users, uuidv7 } from "~/db";
 import { addressLine, shownName } from "~/organisations/people";
+import * as clock from "~/time/clock";
 
 import { readSavedQuery, type SavedView } from "./saved";
 
@@ -140,8 +140,9 @@ export async function changeSavedReport(
 ): Promise<boolean> {
 	const report = await savedReportFor(scope, viewerId, id);
 	if (!report?.canEdit) return false;
-	const changed = await scope.savedReports.update({ ...change, updatedAt: new Date() }, (r) =>
-		eq(r.id, id),
+	const changed = await scope.savedReports.update(
+		{ ...change, updatedAt: new Date(clock.now()) },
+		(r) => eq(r.id, id),
 	);
 	return changed.length === 1;
 }

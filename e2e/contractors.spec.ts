@@ -64,9 +64,9 @@ async function tabTo(page: Page, target: Locator, most = 60) {
 	throw new Error("Tab never reached the control.");
 }
 
-test("an owner marks themselves a contractor on Members with the keyboard alone", async ({
-	page,
-}) => {
+test("an owner marks themselves a contractor on Members with the keyboard alone", {
+	tag: "@clock",
+}, async ({ page }) => {
 	await openMembers(page, slug);
 	const actions = page.getByRole("button", { name: `Actions for ${NAME}` });
 	await tabTo(page, actions);
@@ -86,9 +86,9 @@ test("an owner marks themselves a contractor on Members with the keyboard alone"
 	await page.keyboard.press("Escape");
 });
 
-test("time tracked on the Timesheet is on the Contractors report, unrounded, with its missing rate", async ({
-	page,
-}) => {
+test("time tracked on the Timesheet is on the Contractors report, unrounded, with its missing rate", {
+	tag: "@clock",
+}, async ({ page }) => {
 	// A past weekday: regular time, which fits on it at any hour of the run (TS-095, W08).
 	await openShell(page, `${organisationPath(slug)}?day=${await pastWeekday(page)}`);
 	await tabTo(page, page.getByRole("button", { name: "Track time", exact: true }));

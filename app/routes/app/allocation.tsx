@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-
 import { CLIENT_PARAM, PROJECT_PARAM, planLine, TEAM_PARAM } from "~/allocations/allocations";
 import { allocationView } from "~/allocations/view.server";
 import { cx } from "~/components/cx";
@@ -16,6 +15,7 @@ import { TEXT_LINK } from "~/shell/links";
 import { EmptySheet, PageHeading, PageLead } from "~/shell/PageHeading";
 import { TeamTabs } from "~/teams/TeamTabs";
 import { WEEK_PARAM } from "~/teams/words";
+import * as clock from "~/time/clock";
 import { formatDuration } from "~/time/format";
 
 import type { Route } from "./+types/allocation";
@@ -39,7 +39,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const view = await allocationView(
 		context.get(membershipContext),
 		new URL(request.url),
-		Date.now(),
+		clock.now(),
 	);
 	if (!view) throw notFound();
 	return view;

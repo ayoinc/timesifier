@@ -1,5 +1,4 @@
 import { data } from "react-router";
-
 import { exportFilename } from "~/organisations/export-filename";
 import { membershipContext } from "~/organisations/membership.server";
 import { BYTE_ORDER_MARK, csvLine } from "~/reports/csv";
@@ -7,6 +6,7 @@ import { daysCell, LEAVE_CSV_COLUMNS, leaveYearOf } from "~/reports/leave";
 import { leaveBalances } from "~/reports/leave.server";
 import { reportRequest } from "~/reports/reports.server";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/reports.leave.export";
 
@@ -18,7 +18,7 @@ import type { Route } from "./+types/reports.leave.export";
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
 	const url = new URL(request.url);
-	const report = await reportRequest(membership, url, Date.now());
+	const report = await reportRequest(membership, url, clock.now());
 	const year = leaveYearOf(url.searchParams.get("year"), report.today);
 	if (year === null) throw data("Bad Request", { status: 400 });
 	const lines = await leaveBalances(report, year, report.today);
@@ -39,7 +39,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	return new Response(body, {
 		headers: {
 			"Content-Type": "text/csv; charset=utf-8; header=present",
-			"Content-Disposition": `attachment; filename="${exportFilename(membership.organisation.name, `leave-${year}`, dayOf(Date.now(), membership.organisation.timeZone), "csv")}"`,
+			"Content-Disposition": `attachment; filename="${exportFilename(membership.organisation.name, `leave-${year}`, dayOf(clock.now(), membership.organisation.timeZone), "csv")}"`,
 			"Cache-Control": "no-store",
 		},
 	});

@@ -1,5 +1,6 @@
 import { membershipContext } from "~/organisations/membership.server";
 import { Day } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { pickerMonthData } from "~/timesheet/timesheet.server";
 
 import type { Route } from "./+types/timesheet.month";
@@ -12,6 +13,6 @@ export async function loader({ url, context }: Route.LoaderArgs) {
 	return pickerMonthData(
 		context.get(membershipContext),
 		date.success ? date.data : null,
-		Date.now(),
+		clock.now(),
 	);
 }

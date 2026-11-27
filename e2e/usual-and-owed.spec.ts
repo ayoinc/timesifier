@@ -9,6 +9,7 @@ import { destinationPath } from "../app/shell/destinations";
 import { newPerson, ownAddress, setName, signIn } from "./auth";
 import { SIGNED_OUT } from "./auth-state";
 import { EMPTY_INPUT, OVER_SEVERAL_ELEMENTS, problems, UNDER_AN_OVERLAY } from "./axe";
+import { testNow } from "./clock";
 import { expect, openShell, test } from "./fixtures";
 import { createOrganisation } from "./organisation";
 
@@ -53,7 +54,7 @@ const noCategories = () =>
 
 /** A day in UTC, the organisation's zone. */
 const iso = (instant: number) => new Date(instant).toISOString().slice(0, 10);
-const now = Date.now();
+const now = testNow();
 const TODAY = iso(now);
 const year = Number(TODAY.slice(0, 4));
 const month = Number(TODAY.slice(5, 7)) - 1;
@@ -168,11 +169,9 @@ async function expectNoProblems(page: Page, heading: string, unmeasurable: strin
 
 const usualSheet = (page: Page) => page.getByRole("dialog", { name: "Add the usual categories" });
 
-test("an owner adds the usual categories from Expenses with the keyboard; a member is told whom to ask", async ({
-	page,
-	browser,
-	baseURL,
-}) => {
+test("an owner adds the usual categories from Expenses with the keyboard; a member is told whom to ask", {
+	tag: "@clock",
+}, async ({ page, browser, baseURL }) => {
 	noCategories();
 	// The member: no settings to open, the owner named instead.
 	const theirs = await memberOnExpenses(browser, baseURL);
@@ -224,9 +223,9 @@ test("an owner adds the usual categories from Expenses with the keyboard; a memb
 	await expect(add).toHaveCount(0);
 });
 
-test("Invoices opens on what is owed, and each figure leads to its list from the keyboard", async ({
-	page,
-}) => {
+test("Invoices opens on what is owed, and each figure leads to its list from the keyboard", {
+	tag: "@clock",
+}, async ({ page }) => {
 	await openShell(page, destinationPath(slug, "invoices"));
 	const main = page.getByRole("main");
 	await expect(main).toContainText("Outstanding£420.00");

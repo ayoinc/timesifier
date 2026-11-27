@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { platformBrand } from "~/db";
 import { EMAIL_COLOURS } from "~/styles/email-colours";
+import * as clock from "~/time/clock";
 import { BUILT_IN_IMAGES } from "./built-in-images";
 import { normaliseColour, platformColourProblem } from "./colour";
 import { fromBase64, imageSize, imageTypeOf, toBase64 } from "./images";
@@ -234,7 +235,7 @@ export async function setPlatformBrand(
 	if (Object.keys(problems).length > 0) return { ok: false, problems };
 
 	const current = await getPlatformBrand(env);
-	const stamp = { updatedAt: Date.now(), updatedBy: actor };
+	const stamp = { updatedAt: clock.now(), updatedBy: actor };
 	await drizzle(env.DB)
 		.insert(platformBrand)
 		.values({

@@ -50,12 +50,15 @@ export default defineConfig({
 		name: "workers",
 		// Vitest reports development mode by default. Tests check the browser policy
 		// that ships, so they run with the production values of these two flags.
-		env: { DEV: "", PROD: "1" },
+		// TEST_NOW, where it is set, is the instant every test file starts at
+		// (test/clock.ts, decision 81).
+		env: { DEV: "", PROD: "1", ...(process.env.TEST_NOW && { TEST_NOW: process.env.TEST_NOW }) },
 		include: ["test/**/*.test.ts", "app/**/*.test.ts"],
 		exclude: ["test/node/**"],
 		// Each test waits for the work its requests left running, and no test can
-		// reach Email Service's binding (test/setup.ts).
-		setupFiles: ["./test/setup.ts"],
+		// reach Email Service's binding (test/setup.ts). With TEST_NOW, each file's
+		// clock starts there (test/clock.ts).
+		setupFiles: ["./test/setup.ts", "./test/clock.ts"],
 		// Vite transforms the whole application before the first file starts, so no
 		// file's first request waits on that (test/warm-up.ts).
 		globalSetup: ["./test/warm-up.ts"],

@@ -1,5 +1,4 @@
 import { and, eq, ne, or } from "drizzle-orm";
-
 import { changes, recordStatement } from "~/activity/activity.server";
 import { among, type OrganisationScope, type ScopedStatement, uuidv7 } from "~/db";
 import { limitsWords, mileageWords } from "~/expenses/rules";
@@ -15,6 +14,7 @@ import {
 } from "~/schedules/schedules";
 import { formerPlace, placesOf, scheduleBookOf } from "~/schedules/schedules.server";
 import { addDays, type Day, dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import {
 	type Contract,
@@ -584,7 +584,7 @@ async function plannedTimetable(
 			effectiveFrom: a.from,
 			sourceKind: "contract" as const,
 			sourceId: a.sourceId,
-			createdAt: Date.now(),
+			createdAt: clock.now(),
 		})),
 	];
 	const place = places.get(userId) ?? formerPlace(userId);
@@ -733,7 +733,7 @@ export async function changeContract(
 			scope,
 			[
 				scope.contracts.statements.update(
-					{ endsOn: ended.endsOn, endReason: "replaced", updatedAt: new Date() },
+					{ endsOn: ended.endsOn, endReason: "replaced", updatedAt: new Date(clock.now()) },
 					(c) => eq(c.id, contract.id),
 				),
 				recordStatement(
@@ -793,8 +793,9 @@ export async function changeContract(
 		[
 			...(endsOn !== contract.endsOn || worksNumber !== contract.worksNumber
 				? [
-						scope.contracts.statements.update({ endsOn, worksNumber, updatedAt: new Date() }, (c) =>
-							eq(c.id, contract.id),
+						scope.contracts.statements.update(
+							{ endsOn, worksNumber, updatedAt: new Date(clock.now()) },
+							(c) => eq(c.id, contract.id),
 						),
 					]
 				: []),
@@ -846,7 +847,7 @@ export async function endContract(
 		scope,
 		[
 			scope.contracts.statements.update(
-				{ endsOn: lastDay, endReason: reason, updatedAt: new Date() },
+				{ endsOn: lastDay, endReason: reason, updatedAt: new Date(clock.now()) },
 				(c) => eq(c.id, contract.id),
 			),
 			...(await assignmentStatements(

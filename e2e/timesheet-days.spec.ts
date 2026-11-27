@@ -21,9 +21,9 @@ const WEEK = [
 	{ today: "2026-11-15", before: "2026-11-13" },
 ];
 
-test("the past weekday is the latest Monday to Friday before today, at either end of each day of the week", async ({
-	page,
-}) => {
+test("the past weekday is the latest Monday to Friday before today, at either end of each day of the week", {
+	tag: "@clock",
+}, async ({ page }) => {
 	for (const { today, before } of WEEK) {
 		for (const time of ["00:05", "23:55"]) {
 			await page.clock.setFixedTime(new Date(`${today}T${time}:00Z`));
@@ -32,12 +32,14 @@ test("the past weekday is the latest Monday to Friday before today, at either en
 	}
 });
 
-test("a day's week starts on its Monday", () => {
+test("a day's week starts on its Monday", { tag: "@clock" }, () => {
 	for (const { today } of WEEK) expect(mondayOf(today), today).toBe("2026-11-09");
 	expect(mondayOf("2026-11-06")).toBe("2026-11-02");
 });
 
-test("the afternoon zone is in the afternoon of UTC's date at every hour of the week", () => {
+test("the afternoon zone is in the afternoon of UTC's date at every hour of the week", {
+	tag: "@clock",
+}, () => {
 	for (const { today } of WEEK) {
 		for (let hour = 0; hour < 24; hour++) {
 			for (const minute of [0, 59]) {

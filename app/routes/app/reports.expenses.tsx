@@ -1,5 +1,4 @@
 import { data, type To } from "react-router";
-
 import { DownloadLink } from "~/components/DownloadLink";
 import { Ledger, LedgerRow, LedgerRows, LedgerTotal } from "~/components/Ledger";
 import { EXPENSE_GROUP_LABELS, EXPENSE_GROUPS, type ExpenseGrouping } from "~/expenses/expenses";
@@ -21,6 +20,7 @@ import { destination } from "~/shell/destinations";
 import { ACTION_LINK } from "~/shell/links";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
 import { tagOptions } from "~/tags/tags.server";
+import * as clock from "~/time/clock";
 import { hasClients, inTerms } from "~/workspace/work-model";
 
 import type { Route } from "./+types/reports.expenses";
@@ -62,7 +62,7 @@ function withGroup(to: To, group: ExpenseGrouping, tag: string | undefined): str
 
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
-	const report = await expenseReportRequest(membership, new URL(request.url), Date.now());
+	const report = await expenseReportRequest(membership, new URL(request.url), clock.now());
 	const { query, choices, seesEveryone, expenseGroup, tag } = report;
 	const { slug } = membership.organisation;
 	const frame = viewFrame(report, { grouped: false, tags: await tagOptions(report.scope) });

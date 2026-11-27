@@ -1,5 +1,4 @@
 import { Link } from "react-router";
-
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { formatMoney } from "~/money/money";
 import { ROLE_LABELS } from "~/organisations/people";
@@ -9,6 +8,7 @@ import { ORGANISATION_ID_PARAM, organisationConsolePath } from "~/platform/paths
 import { supportView } from "~/platform/support.server";
 import { TEXT_LINK } from "~/shell/links";
 import { PageHeading, Section } from "~/shell/PageHeading";
+import * as clock from "~/time/clock";
 import { formatDuration } from "~/time/format";
 
 import type { Route } from "./+types/support";
@@ -37,7 +37,7 @@ const INVOICE_STATUS: Record<string, string> = {
 export async function loader({ params, context }: Route.LoaderArgs) {
 	const { user } = context.get(platformOwnerContext);
 	const organisationId = params[ORGANISATION_ID_PARAM];
-	const view = await supportView(organisationId, user.id, new Date());
+	const view = await supportView(organisationId, user.id, new Date(clock.now()));
 	// No grant in force is the same 404 as an organisation that is not there.
 	if (!view) throw notFound();
 	return {

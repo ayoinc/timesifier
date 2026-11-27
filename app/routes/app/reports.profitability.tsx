@@ -3,7 +3,6 @@ import { and, eq, isNull } from "drizzle-orm";
 import { useState } from "react";
 import { data } from "react-router";
 import * as z from "zod";
-
 import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows, LedgerTotal } from "~/components/Ledger";
 import { TextField } from "~/components/TextField";
@@ -37,6 +36,7 @@ import { destination } from "~/shell/destinations";
 import { DEFAULT_LOCALE } from "~/shell/locale";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
 import { Day } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { hasClients, inTerms } from "~/workspace/work-model";
 import type { Route } from "./+types/reports.profitability";
 import { FormSheet } from "./FormSheet";
@@ -113,7 +113,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
 	if (!maySeeRates(membership.role)) throw notFound();
 	const url = new URL(request.url);
-	const report = await reportRequest(membership, url, Date.now());
+	const report = await reportRequest(membership, url, clock.now());
 	const scope = report.scope;
 	const [profit, opened, fixedFee, money] = await Promise.all([
 		// A custom range that makes no report: the fields again, with the reason (TS-091, W05).

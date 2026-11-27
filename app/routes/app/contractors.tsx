@@ -29,6 +29,7 @@ import { ACTION_LINK, TEXT_LINK } from "~/shell/links";
 import { negotiateLocale } from "~/shell/locale";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/contractors";
 
@@ -65,7 +66,7 @@ function searchOf(range: Range, days: ReportDays): string {
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
 	const { organisation } = membership;
-	const now = Date.now();
+	const now = clock.now();
 	const report = await contractorReport(membership, new URL(request.url), now);
 	const page = {
 		organisation: organisation.name,

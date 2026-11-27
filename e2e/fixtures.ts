@@ -1,6 +1,49 @@
-import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import {
+	type BrowserContext,
+	test as base,
+	expect,
+	type Locator,
+	type Page,
+} from "@playwright/test";
 
 import { COLOR_SCHEME_COOKIE, type ColorSchemeChoice } from "../app/shell/color-scheme.server";
+import { E2E_NOW } from "./clock";
+
+/** Turnstile's script, as app/routes/auth/RobotCheck.tsx fetches it. */
+const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+
+/**
+ * Turnstile's API as RobotCheck calls it, standing in for Cloudflare's script
+ * while E2E_NOW fixes the page's clock. Cloudflare's widget gives no token to a
+ * page whose clock is not now, so nobody could sign in at another instant.
+ * Each check passes at once with the dummy token Cloudflare's test site keys
+ * give, which the server's test secret accepts. Without E2E_NOW the tests run
+ * Cloudflare's own widget.
+ * https://developers.cloudflare.com/turnstile/troubleshooting/testing/
+ */
+const TURNSTILE_STAND_IN = `{
+	const widgets = new Map();
+	const pass = (id) => setTimeout(() => widgets.get(id)?.callback?.("XXXX.DUMMY.TOKEN.XXXX"));
+	window.turnstile = {
+		render(container, options) {
+			const id = "stand-in-" + (widgets.size + 1);
+			widgets.set(id, options);
+			pass(id);
+			return id;
+		},
+		reset: pass,
+		remove: (id) => widgets.delete(id),
+	};
+}`;
+
+/** With E2E_NOW, sets `context`'s clock at that instant and stands in for Turnstile there. */
+async function atTestNow(context: BrowserContext) {
+	if (E2E_NOW === undefined) return;
+	await context.route(TURNSTILE_SCRIPT, (route) =>
+		route.fulfill({ contentType: "text/javascript", body: TURNSTILE_STAND_IN }),
+	);
+	await context.clock.setFixedTime(E2E_NOW);
+}
 
 type PolicyViolation = { directive: string; blocked: string; sample: string };
 
@@ -34,14 +77,47 @@ export type Thrown = readonly string[];
  * the device prefers. A test of a page in another scheme is a test of a person
  * who chose it: `test.use({ chosenScheme: "dark" })` gives the browser the
  * cookie My account would have set.
+ *
+ * With E2E_NOW, every page's clock reads that instant, as the server's does
+ * (e2e/clock.ts): the page a test is given and every page of a context a test
+ * makes itself with `browser.newContext`. `setFixedTime` fixes `Date` and
+ * leaves the page's timers running; a test that moves time itself calls
+ * `page.clock.install` with `testNow()`, which takes over from it. Turnstile is
+ * stood in for then (`TURNSTILE_STAND_IN`).
  */
-export const test = base.extend<{
-	pageHealth: undefined;
-	refusals: Refusals;
-	thrown: Thrown;
-	chosenScheme: ColorSchemeChoice | undefined;
-	schemeCookie: undefined;
-}>({
+export const test = base.extend<
+	{
+		pageHealth: undefined;
+		refusals: Refusals;
+		thrown: Thrown;
+		chosenScheme: ColorSchemeChoice | undefined;
+		schemeCookie: undefined;
+		fixedClock: undefined;
+	},
+	{ clockedContexts: undefined }
+>({
+	// Every context made in this worker, by a fixture or by a test, starts at E2E_NOW.
+	clockedContexts: [
+		async ({ browser }, use) => {
+			if (E2E_NOW !== undefined) {
+				const newContext = browser.newContext.bind(browser);
+				browser.newContext = async (options) => {
+					const context = await newContext(options);
+					await atTestNow(context);
+					return context;
+				};
+			}
+			await use(undefined);
+		},
+		{ scope: "worker", auto: true },
+	],
+	fixedClock: [
+		async ({ context }, use) => {
+			await atTestNow(context);
+			await use(undefined);
+		},
+		{ auto: true },
+	],
 	refusals: [{}, { option: true }],
 	thrown: [[], { option: true }],
 	chosenScheme: [undefined, { option: true }],

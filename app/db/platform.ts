@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, gte, isNull, lt, max, or, sql } from "drizzl
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { SIGN_IN_DAYS } from "~/platform/limits";
+import * as clock from "~/time/clock";
 import { among } from "./among";
 import {
 	invitationPlans,
@@ -249,7 +250,7 @@ export async function setOrganisationPlan(
 ): Promise<boolean> {
 	const changed = await drizzle(database)
 		.update(organisations)
-		.set({ ...plan, updatedAt: new Date() })
+		.set({ ...plan, updatedAt: new Date(clock.now()) })
 		.where(eq(organisations.id, organisationId))
 		.returning({ id: organisations.id });
 	return changed.length > 0;
@@ -447,7 +448,7 @@ export async function setAccountClosed(
 	const db = drizzle(database);
 	const [changed] = await db
 		.update(users)
-		.set({ closedAt, updatedAt: new Date() })
+		.set({ closedAt, updatedAt: new Date(clock.now()) })
 		.where(eq(users.id, userId))
 		.returning({ id: users.id });
 	if (!changed) return false;
@@ -523,7 +524,7 @@ export async function deleteAccount(
 	const { blocking, alone } = await organisationsLeftWithoutOwner(database, userId);
 	if (blocking.length > 0) return { ok: false, blocking };
 	const db = drizzle(database);
-	const now = new Date();
+	const now = new Date(clock.now());
 	await db.batch([
 		db.delete(sessions).where(eq(sessions.userId, userId)),
 		db.delete(invitations).where(eq(invitations.inviterId, userId)),
@@ -667,7 +668,7 @@ export async function keepStepUpCode(
 		expiresAt,
 	}: { sessionId: string; userId: string; codeHash: string; expiresAt: Date },
 ) {
-	const now = new Date();
+	const now = new Date(clock.now());
 	await drizzle(database)
 		.insert(platformStepUps)
 		.values({ sessionId, userId, codeHash, codeExpiresAt: expiresAt, attempts: 0, sent: 1 })
@@ -687,7 +688,7 @@ export async function keepStepUpCode(
 export async function countStepUpAttempt(database: D1Database, sessionId: string) {
 	await drizzle(database)
 		.update(platformStepUps)
-		.set({ attempts: sql`${platformStepUps.attempts} + 1`, updatedAt: new Date() })
+		.set({ attempts: sql`${platformStepUps.attempts} + 1`, updatedAt: new Date(clock.now()) })
 		.where(eq(platformStepUps.sessionId, sessionId));
 }
 

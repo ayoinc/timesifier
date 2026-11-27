@@ -3,7 +3,6 @@ import { eq } from "drizzle-orm";
 import { useEffect, useState } from "react";
 import { data, Link, redirect, useNavigate } from "react-router";
 import * as z from "zod";
-
 import {
 	type ApprovedAll,
 	approvalsFor,
@@ -90,6 +89,7 @@ import { viewedPeriod } from "~/teams/viewed-period.server";
 import { timeByProject } from "~/teams/week.server";
 import { hours, periodLabel, regularAndOvertime, WEEK_PARAM } from "~/teams/words";
 import { Day, dayOf, daysFrom } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDay, formatDayAndTime, formatDuration, formatRange } from "~/time/format";
 
 import type { Route } from "./+types/approvals";
@@ -166,7 +166,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// With no week asked for, the latest week with something pending, else the
 	// current one (W13). A decision that empties it adds `?week=` to its
 	// address, so the page stays where it is; other weeks waiting are linked above.
-	const now = Date.now();
+	const now = clock.now();
 	const opened = new URL(url);
 	const latestWaiting = waiting[0];
 	if (!url.searchParams.has(WEEK_PARAM) && latestWaiting) {
@@ -515,7 +515,7 @@ async function projectsView(
 ) {
 	const { organisation } = membership;
 	const scope = organisationScope(env.DB, organisation.id);
-	const now = Date.now();
+	const now = clock.now();
 	const waiting = await pendingProjectWeeks(scope, access);
 	const opened = new URL(url);
 	const latest = waiting[0];
@@ -593,7 +593,7 @@ async function remindToSubmit(
 	const scope = organisationScope(env.DB, membership.organisation.id);
 	const url = new URL(request.url);
 	url.searchParams.set(WEEK_PARAM, day.data);
-	const now = Date.now();
+	const now = clock.now();
 	const viewed = await viewedPeriod(membership, url, 0, now);
 	const people = await decidablePeople(scope, membership.organisation, access);
 	const ids = people.map((p) => p.id);

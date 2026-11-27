@@ -103,9 +103,9 @@ async function track(page: Page, slug: string, day: string, field: string, hours
 	await expect(sheet).toBeHidden();
 }
 
-test("where overtime is allowed, a full day asks for Overtime, the keyboard alone doing it; Day, Week and Calendar show it apart", async ({
-	page,
-}) => {
+test("where overtime is allowed, a full day asks for Overtime, the keyboard alone doing it; Day, Week and Calendar show it apart", {
+	tag: "@clock",
+}, async ({ page }) => {
 	const { slug, day } = await owner(page);
 
 	// The owner allows overtime with the keyboard: arrows move the choice within the radios.
@@ -178,9 +178,9 @@ test("where overtime is allowed, a full day asks for Overtime, the keyboard alon
 	await expect(main(page).getByRole("link", { name: /9:00, 1:30 of it overtime/ })).toBeVisible();
 });
 
-test("where overtime is not allowed, a full day takes no more, and the Week grid has no overtime row", async ({
-	page,
-}) => {
+test("where overtime is not allowed, a full day takes no more, and the Week grid has no overtime row", {
+	tag: "@clock",
+}, async ({ page }) => {
 	const { slug, day } = await owner(page);
 	await track(page, slug, day, "Hours", "7:30");
 

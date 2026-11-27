@@ -1,5 +1,6 @@
 import { membershipContext } from "~/organisations/membership.server";
 import { personalDataResponse } from "~/platform/personal-data.server";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/account.data";
 
@@ -10,5 +11,5 @@ import type { Route } from "./+types/account.data";
 // asked for at.
 
 export function loader({ context }: Route.LoaderArgs) {
-	return personalDataResponse(context.get(membershipContext).user.id, new Date());
+	return personalDataResponse(context.get(membershipContext).user.id, new Date(clock.now()));
 }

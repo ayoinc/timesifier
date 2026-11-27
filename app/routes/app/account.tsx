@@ -3,7 +3,6 @@ import { eq } from "drizzle-orm";
 import { useEffect, useMemo, useState } from "react";
 import { Link, redirect, replace, useFetcher, useRouteLoaderData } from "react-router";
 import * as z from "zod";
-
 import { changes, record } from "~/activity/activity.server";
 import { changeName } from "~/auth/auth.server";
 import { PERSON_NAME_MAX, PersonName } from "~/auth/person-name";
@@ -58,6 +57,7 @@ import {
 import { ACTION_LINK, TEXT_LINK } from "~/shell/links";
 import { PageHeading, Section } from "~/shell/PageHeading";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDayWithYear } from "~/time/format";
 import { isTimeZone, TimeZone } from "~/time/zones";
 import { ownZoneOf, setTimeZone, zoneOfMember } from "~/time/zones.server";
@@ -99,7 +99,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			contractsOf(scope, [user.id]),
 			leaveYearSettingsOf(organisation.id),
 		]);
-	const today = dayOf(Date.now(), zone);
+	const today = dayOf(clock.now(), zone);
 	// Their own contracts in full, pay included (TS-098a).
 	const contract = contractsView(
 		contracts.get(user.id) ?? [],

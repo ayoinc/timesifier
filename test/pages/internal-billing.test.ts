@@ -21,6 +21,7 @@ import {
 	uninvoicedPath,
 } from "~/invoices/paths";
 import { openRetainer } from "~/invoices/retainers.server";
+import { addDays, dayOf } from "~/time/calendar";
 import worker from "../../workers/app";
 import { captureEmail } from "../auth/harness";
 import { freshDatabase } from "../db/database";
@@ -170,16 +171,21 @@ const OFFERS = () =>
 
 describe("switching from Both to Internal work while holding invoices and estimates", () => {
 	it("under Both, each page offers to make one: what the switch takes away was there", async () => {
-		// A billable hour, so Uninvoiced has Globex to invoice.
+		// A billable hour, so Uninvoiced has Globex to invoice. On the latest weekday
+		// before today, 10:00 to 11:00 UTC: time on a weekend day is over Ada's
+		// scheduled hours and Uninvoiced leaves it out, so an hour "two hours ago"
+		// was missing all weekend and on Monday before 02:00 (TS-124's time matrix).
 		const scope = organisationScope(env.DB, acme.id);
-		const started = Date.now() - 2 * 3_600_000;
+		let day = addDays(dayOf(Date.now(), "UTC"), -1);
+		while ([0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay())) day = addDays(day, -1);
+		const started = Date.parse(`${day}T10:00:00Z`);
 		await scope.timeEntries.insert({
 			userId: ada.user.id,
 			projectId: held.project,
 			billable: true,
 			description: null,
 			startedAt: new Date(started),
-			spentOn: new Date(started).toISOString().slice(0, 10),
+			spentOn: day,
 			endedAt: new Date(started + 3_600_000),
 		});
 		for (const [path, offer] of OFFERS()) expect(await wordsOf(path), path).toContain(offer);

@@ -29,6 +29,7 @@ import { negotiateLocale } from "~/shell/locale";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
 import { tagOptions } from "~/tags/tags.server";
 import { daysFrom, isoWeekday } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDuration, formatTimeRange } from "~/time/format";
 import { inTerms } from "~/workspace/work-model";
 import type { Route } from "./+types/reports";
@@ -71,7 +72,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
 	const url = new URL(request.url);
-	const report = await reportRequest(membership, url, Date.now());
+	const report = await reportRequest(membership, url, clock.now());
 	const { query, grouping, zone, choices, showClients, seesEveryone } = report;
 	// Whether the viewer may see anybody's time but their own.
 	const others = choices.length > 1;

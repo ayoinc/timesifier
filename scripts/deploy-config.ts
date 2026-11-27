@@ -120,6 +120,17 @@ type Values = Record<Variable, string> & Partial<Record<OptionalVariable, string
  */
 const SECRETS = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
 
+/**
+ * Settings no deployment may have. `TEST_NOW` fixes the application's clock
+ * for the tests (app/time/clock.ts, decision 81): a deployment that had it
+ * would tell everyone the same instant for ever. It is refused as a variable of
+ * the pipeline and as a value in the committed configuration, which the
+ * previews' variables are made from.
+ */
+const NEVER_DEPLOYED = {
+	TEST_NOW: "fixes the application's clock for tests, and no deployment has it",
+};
+
 /** The values, or one line for each setting that is missing or is not what it must be. */
 function readSettings(env: NodeJS.ProcessEnv): { values: Values } | { problems: string[] } {
 	const values: Partial<Values> = {};
@@ -138,6 +149,9 @@ function readSettings(env: NodeJS.ProcessEnv): { values: Values } | { problems: 
 	}
 	for (const name of SECRETS) {
 		if (env[`${name}_IS_SET`] !== "true") problems.push(`${name}: the secret is not set.`);
+	}
+	for (const [name, is] of Object.entries(NEVER_DEPLOYED)) {
+		if ((env[name] ?? "") !== "") problems.push(`${name}: the variable is set. It ${is}.`);
 	}
 	// Previews run code nobody has reviewed. They never share production's data.
 	if (values.D1_DATABASE_ID && values.D1_DATABASE_ID === values.D1_PREVIEW_DATABASE_ID) {
@@ -265,6 +279,13 @@ console.log(`ok: ${names} are set`);
 
 if (args.includes("--write")) {
 	const base = readConfig(join(directory, "wrangler.jsonc"));
+	const carried = Object.keys(NEVER_DEPLOYED).filter(
+		(name) => name in base.vars || name in base.previews.vars,
+	);
+	if (carried.length > 0) {
+		console.error(`FAIL: wrangler.jsonc sets ${carried.join(", ")}, which no deployment may have.`);
+		process.exit(1);
+	}
 	const { config, previewMigrations, hostSuffix } = deploymentConfig(base, settings.values);
 	const files = {
 		"wrangler.jsonc": config,

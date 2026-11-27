@@ -1,5 +1,5 @@
 import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SECURITY_EMAIL, SECURITY_PATH } from "~/landing/Site";
 import { SECURITY_TXT_EXPIRES, SECURITY_TXT_SET } from "~/routes/security-txt";
 
@@ -63,14 +63,18 @@ describe("security.txt", () => {
 		const expires = Date.parse(Object.fromEntries(await securityTxt()).Expires);
 		expect(expires).toBe(Date.parse(SECURITY_TXT_EXPIRES));
 
+		// The renewal is due by the calendar the file is served in, so this reads the
+		// machine's own clock, not the instant a test run is set to (TEST_NOW,
+		// test/clock.ts): at an instant before the file was set it could only fail.
+		const today = vi.getRealSystemTime();
 		// Less than a year after it was set (RFC 9116, 2.5.5), and set no later than today.
 		const set = Date.parse(SECURITY_TXT_SET);
-		expect(set).toBeLessThanOrEqual(Date.now());
+		expect(set).toBeLessThanOrEqual(today);
 		expect(expires - set).toBeLessThan(365 * DAY);
 		// From 30 days before it lapses this fails, so the date is moved before it does:
 		// a new SECURITY_TXT_EXPIRES and SECURITY_TXT_SET in app/routes/security-txt.ts.
 		expect(
-			expires - Date.now(),
+			expires - today,
 			`security.txt expires on ${SECURITY_TXT_EXPIRES}: renew it`,
 		).toBeGreaterThan(30 * DAY);
 	});

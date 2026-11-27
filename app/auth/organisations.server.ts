@@ -28,6 +28,7 @@
  *
  * See docs/security.md, "Organisations and roles".
  */
+
 import { env } from "cloudflare:workers";
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { organization } from "better-auth/plugins/organization";
@@ -61,6 +62,7 @@ import {
 	applyWaitingAssignments,
 	dropWaitingAssignments,
 } from "~/setup-import/setup-import.server";
+import * as clock from "~/time/clock";
 import { sendEmail } from "./email.server";
 import { isOurHost } from "./hosts";
 import { valid } from "./input.server";
@@ -286,6 +288,7 @@ function recipient(
 			});
 			const theirs =
 				invitation?.status === "pending" &&
+				// Better Auth set the expiry with its own clock, so it is read against that one.
 				invitation.expiresAt > new Date() &&
 				invitation.email.toLowerCase() === user.email.toLowerCase() &&
 				user.emailVerified;
@@ -472,7 +475,7 @@ export function organisationPlugins() {
 				// accepted the data processing agreement for it, as the gate checked
 				// (TS-105): the organisation keeps that, and the Activity log says so too.
 				async afterCreateOrganization({ organization, user }) {
-					await acceptDpa(organization.id, user.id, new Date());
+					await acceptDpa(organization.id, user.id, new Date(clock.now()));
 					const { currency } = await termsOf(organization.id);
 					await addUsualCategories(
 						organisationScope(env.DB, organization.id),
@@ -488,7 +491,7 @@ export function organisationPlugins() {
 				// the organisation, gives nothing back.
 				async beforeCreateInvitation({ inviter, organization }) {
 					// The plan's seats come first (TS-099): a refusal there uses up nothing.
-					if (!(await seatForOneMore(organization.id, new Date()))) {
+					if (!(await seatForOneMore(organization.id, new Date(clock.now())))) {
 						throw new APIError("FORBIDDEN", { code: "SEATS_FULL", message: SEATS_FULL });
 					}
 					if (!(await takeOne(env.DB, invitationsKey(inviter.id), INVITATIONS_PER_SENDER))) {
@@ -502,7 +505,12 @@ export function organisationPlugins() {
 				// and a schedule for the person: they are given them now they are in;
 				// and a set-up import (TS-115d) may have put them on project teams.
 				async afterAcceptInvitation({ invitation, user }) {
-					await applyInvitationPlan(invitation.organizationId, invitation.id, user, new Date());
+					await applyInvitationPlan(
+						invitation.organizationId,
+						invitation.id,
+						user,
+						new Date(clock.now()),
+					);
 					await applyWaitingAssignments(invitation.organizationId, invitation.id, user);
 				},
 				// Cancelled or rejected, an invitation keeps its row, so the

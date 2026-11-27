@@ -1,5 +1,4 @@
 import { data, Link } from "react-router";
-
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { dashboardOf } from "~/dashboards/dashboard.server";
 import { newInvoicePath, receivablesPath, uninvoicedPath } from "~/invoices/paths";
@@ -19,6 +18,7 @@ import { TEXT_LINK } from "~/shell/links";
 import { DEFAULT_LOCALE } from "~/shell/locale";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
 import { regularAndOvertime } from "~/teams/words";
+import * as clock from "~/time/clock";
 import { formatDuration } from "~/time/format";
 import { inTerms } from "~/workspace/work-model";
 import type { Route } from "./+types/dashboards";
@@ -42,7 +42,7 @@ export function meta() {
 
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
-	const report = await reportRequest(membership, new URL(request.url), Date.now());
+	const report = await reportRequest(membership, new URL(request.url), clock.now());
 	const frame = { ...viewFrame(report, { grouped: false }), choices: [] };
 	// A custom range that makes no report: the fields again, with the reason (TS-091, W05).
 	if ("problem" in report) return data({ ...frame, board: null }, { status: 400 });

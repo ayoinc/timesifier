@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { useState } from "react";
 import { Link } from "react-router";
 import * as z from "zod";
-
 import { Button } from "~/components/Button";
 import { Checkbox } from "~/components/Checkbox";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
@@ -51,6 +50,7 @@ import { TEXT_LINK } from "~/shell/links";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
 import { peopleOf } from "~/teams/people.server";
 import { Day, dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDayWithYear, formatDuration } from "~/time/format";
 import { zoneOfMember } from "~/time/zones.server";
 
@@ -136,7 +136,7 @@ export async function loader({ context }: Route.LoaderArgs) {
 		scope.teams.select(),
 		zoneOfMember(membership),
 	]);
-	const today = dayOf(Date.now(), zone);
+	const today = dayOf(clock.now(), zone);
 	const counts = new Map<string, number>();
 	const rows = people.map((person) => {
 		const place = places.get(person.id) ?? formerPlace(person.id);
@@ -228,7 +228,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 	const { organisation, role, user } = membership;
 	if (!isAdministrator(role)) return declined(NOT_ALLOWED, 403);
 	const scope = organisationScope(env.DB, organisation.id);
-	const today = dayOf(Date.now(), await zoneOfMember(membership));
+	const today = dayOf(clock.now(), await zoneOfMember(membership));
 	const answer = (change: ScheduleChange, said: string) =>
 		change === "done" ? done(said) : declined(REFUSALS[change], change === "missing" ? 404 : 409);
 

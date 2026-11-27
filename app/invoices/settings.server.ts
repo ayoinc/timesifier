@@ -1,6 +1,6 @@
 import { eq, isNull } from "drizzle-orm";
-
 import { type OrganisationScope, uuidv7 } from "~/db";
+import * as clock from "~/time/clock";
 
 import { ensureInvoiceSettings, type InvoiceDetails } from "./documents.server";
 import type { Result } from "./invoices.server";
@@ -20,7 +20,7 @@ export async function saveInvoiceDetails(
 	details: InvoiceDetails,
 ): Promise<void> {
 	await ensureInvoiceSettings(scope);
-	await scope.invoiceSettings.update({ ...details, updatedAt: new Date() }, (s) =>
+	await scope.invoiceSettings.update({ ...details, updatedAt: new Date(clock.now()) }, (s) =>
 		eq(s.organisationId, scope.organisationId),
 	);
 }
@@ -52,7 +52,9 @@ export async function changeTax(
 	id: string,
 	tax: TaxInput,
 ): Promise<Result> {
-	const changed = await scope.taxes.update({ ...tax, updatedAt: new Date() }, (t) => eq(t.id, id));
+	const changed = await scope.taxes.update({ ...tax, updatedAt: new Date(clock.now()) }, (t) =>
+		eq(t.id, id),
+	);
 	return changed.length > 0 ? { ok: true, id } : null;
 }
 
@@ -66,8 +68,9 @@ export async function setTaxArchived(
 		const active = await scope.taxes.select((t) => isNull(t.archivedAt));
 		if (active.length >= MOST_ACTIVE_TAXES) return { ok: false, problem: TOO_MANY_TAXES };
 	}
-	const changed = await scope.taxes.update({ archivedAt: archived ? new Date() : null }, (t) =>
-		eq(t.id, id),
+	const changed = await scope.taxes.update(
+		{ archivedAt: archived ? new Date(clock.now()) : null },
+		(t) => eq(t.id, id),
 	);
 	return changed.length > 0 ? { ok: true, id } : null;
 }

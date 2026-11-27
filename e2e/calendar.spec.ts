@@ -96,9 +96,9 @@ async function tabTo(page: Page, target: Locator, most = 80) {
 	throw new Error("Tab never reached the control.");
 }
 
-test("the week calendar shows each entry as a block with the Week view's totals; a block opens Edit entry, and a slot tracks time from its start", async ({
-	page,
-}) => {
+test("the week calendar shows each entry as a block with the Week view's totals; a block opens Edit entry, and a slot tracks time from its start", {
+	tag: "@clock",
+}, async ({ page }) => {
 	const { slug, day } = await personWithTime(page);
 	await views(page).getByRole("link", { name: "Calendar" }).click();
 	await expect(page).toHaveURL(new RegExp(`${organisationPath(slug)}\\?view=calendar$`));
@@ -136,9 +136,9 @@ test("the week calendar shows each entry as a block with the Week view's totals;
 	await expect(page.getByRole("table").getByText("3:30").last()).toBeVisible();
 });
 
-test("zooms from the week in detail out to the week and the month, and in to the Day view, by its control and by - and +, the address keeping it", async ({
-	page,
-}) => {
+test("zooms from the week in detail out to the week and the month, and in to the Day view, by its control and by - and +, the address keeping it", {
+	tag: "@clock",
+}, async ({ page }) => {
 	const { slug } = await personWithTime(page);
 	const base = `${organisationPath(slug)}\\?view=calendar`;
 	await openShell(page, `${organisationPath(slug)}?view=calendar`);
@@ -174,7 +174,9 @@ test("zooms from the week in detail out to the week and the month, and in to the
 	await expect(page.getByRole("button", { name: "Track time", exact: true })).toBeVisible();
 });
 
-test("the week opens at the working hours; compact, the whole day is in view", async ({ page }) => {
+test("the week opens at the working hours; compact, the whole day is in view", {
+	tag: "@clock",
+}, async ({ page }) => {
 	const { slug, day } = await personWithTime(page);
 	await openShell(page, `${organisationPath(slug)}?view=calendar&date=${day}`);
 	const scroller = weekGrid(page).locator("..");
@@ -189,9 +191,9 @@ test("the week opens at the working hours; compact, the whole day is in view", a
 	expect(fits).toBe(true);
 });
 
-test("the month shows each day's total, today marked and the month's total; Previous, Next and Today step by month; a day opens the Day view and a week the week calendar", async ({
-	page,
-}) => {
+test("the month shows each day's total, today marked and the month's total; Previous, Next and Today step by month; a day opens the Day view and a week the week calendar", {
+	tag: "@clock",
+}, async ({ page }) => {
 	const { slug, day } = await personWithTime(page);
 	await openShell(page, `${organisationPath(slug)}?view=calendar&scale=month&date=${day}`);
 	const grid = monthGrid(page);
@@ -227,7 +229,7 @@ test("the month shows each day's total, today marked and the month's total; Prev
 	await expect(page).toHaveURL(new RegExp(`\\?day=${day}$`));
 });
 
-test("the week steps by week, and Today returns", async ({ page }) => {
+test("the week steps by week, and Today returns", { tag: "@clock" }, async ({ page }) => {
 	const { slug, day } = await personWithTime(page);
 	// From the week of the day with time, so the week before it has none, whatever day the run is on.
 	await openShell(page, `${organisationPath(slug)}?view=calendar&date=${day}&zoom=compact`);
@@ -241,9 +243,9 @@ test("the week steps by week, and Today returns", async ({ page }) => {
 	await expect(todayLink(weekGrid(page))).toBeVisible();
 });
 
-test("with the keyboard alone: arrows move between days, Enter opens a day, a slot and an entry", async ({
-	page,
-}) => {
+test("with the keyboard alone: arrows move between days, Enter opens a day, a slot and an entry", {
+	tag: "@clock",
+}, async ({ page }) => {
 	const { slug, day } = await personWithTime(page);
 	await openShell(page, `${organisationPath(slug)}?view=calendar&scale=month`);
 

@@ -14,6 +14,7 @@ import {
 } from "./auth";
 import { SIGNED_OUT } from "./auth-state";
 import { contrast, EMPTY_INPUT, OVER_SEVERAL_ELEMENTS, problems, UNDER_AN_OVERLAY } from "./axe";
+import { testNow } from "./clock";
 import { destinationLinks, expect, openShell, test } from "./fixtures";
 import { createOrganisation, INVITATION_LINK } from "./organisation";
 import { createProject, mondayOf, workEveryDay, zoneIsTheBrowsers } from "./timesheet";
@@ -37,7 +38,7 @@ test.beforeEach(async ({ context, baseURL }) => {
 
 /** The local date `offset` days from today in UTC. A run of three around it holds everybody's today. */
 function dayFromToday(offset: number): string {
-	const at = new Date();
+	const at = new Date(testNow());
 	at.setUTCDate(at.getUTCDate() + offset);
 	return at.toISOString().slice(0, 10);
 }
@@ -92,11 +93,9 @@ async function adaAndBob(page: Page, browser: Browser, baseURL: string | undefin
 	return { slug, bob, other };
 }
 
-test("a member asks for leave and records sick leave; the owner approves; both see who is on leave", async ({
-	page,
-	browser,
-	baseURL,
-}) => {
+test("a member asks for leave and records sick leave; the owner approves; both see who is on leave", {
+	tag: "@clock",
+}, async ({ page, browser, baseURL }) => {
 	const { slug, bob, other } = await adaAndBob(page, browser, baseURL);
 
 	// Bob asks for two days of annual leave, ten days from now.
@@ -113,8 +112,15 @@ test("a member asks for leave and records sick leave; the owner approves; both s
 	const mine = other.getByRole("list", { name: "Your requests" });
 	await expect(mine).toContainText("Annual leave · Waiting for approval");
 	await expect(mine).toContainText("2 days");
-	// Waiting days are taken from the balance at once.
-	await expect(other.getByRole("list", { name: /Your balance/ })).toContainText("23 days left");
+	// Waiting days are taken from the balance at once: from the balance of the leave
+	// year they fall in, and Time off shows the person's this year. In December days a
+	// month on are next year's, and leave this year's 25 days as they were (TS-124's
+	// time matrix, 31 December).
+	const year = await other.evaluate(() => String(new Date().getFullYear()));
+	const taken = [dayFromToday(30), dayFromToday(31)].filter((day) => day.startsWith(year)).length;
+	await expect(other.getByRole("list", { name: /Your balance/ })).toContainText(
+		`${25 - taken} days left`,
+	);
 	// A member has no Requests tab: nobody's leave is theirs to decide.
 	await expect(other.getByRole("link", { name: /^Requests/ })).toHaveCount(0);
 
@@ -209,9 +215,9 @@ test("a member asks for leave and records sick leave; the owner approves; both s
 	await other.context().close();
 });
 
-test("an owner whom nobody else can decide for is told so, and their leave is approved as it is sent", async ({
-	page,
-}) => {
+test("an owner whom nobody else can decide for is told so, and their leave is approved as it is sent", {
+	tag: "@clock",
+}, async ({ page }) => {
 	await signIn(page, newPerson().email);
 	const { slug } = await createOrganisation(page);
 	await openShell(page, destinationPath(slug, "time-off"));

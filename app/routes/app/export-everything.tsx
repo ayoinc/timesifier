@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { useEffect, useRef, useState } from "react";
 import { Link, useRevalidator } from "react-router";
 import * as z from "zod";
-
 import { Button } from "~/components/Button";
 import { organisationScope } from "~/db";
 import { advanceExport, exportStateOf, requestExport } from "~/exports/job.server";
@@ -14,6 +13,7 @@ import { declined, done } from "~/organisations/outcome.server";
 import { destinationPath } from "~/shell/destinations";
 import { ACTION_LINK, TEXT_LINK } from "~/shell/links";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
+import * as clock from "~/time/clock";
 import { formatDayAndTime } from "~/time/format";
 import { zoneOfMember } from "~/time/zones.server";
 import type { Route } from "./+types/export-everything";
@@ -51,7 +51,7 @@ function sizeText(bytes: number): string {
 export async function loader({ context }: Route.LoaderArgs) {
 	const membership = ownerOnly(context.get(membershipContext));
 	const scope = organisationScope(env.DB, membership.organisation.id);
-	const now = new Date();
+	const now = new Date(clock.now());
 	const [state, zone] = await Promise.all([exportStateOf(scope, now), zoneOfMember(membership)]);
 	// Times are written out here, in the person's own zone, so the page reads
 	// the same on the server and in the browser.
@@ -85,7 +85,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 	const membership = ownerOnly(context.get(membershipContext));
 	await parseRequest(request, form);
 	const scope = organisationScope(env.DB, membership.organisation.id);
-	const now = new Date();
+	const now = new Date(clock.now());
 	const requested = await requestExport(scope, membership.user.id, now);
 	if (!requested.ok) return declined(requested.problem, 409);
 	// The first step runs once the answer is sent; a small organisation's

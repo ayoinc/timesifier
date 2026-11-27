@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { and, desc, eq, gt, isNull, min } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-
 import { record } from "~/activity/activity.server";
 import { takeOne } from "~/auth/quota.server";
 import {
@@ -13,6 +12,7 @@ import {
 	verifications,
 } from "~/db";
 import { required } from "~/lib/deployment";
+import * as clock from "~/time/clock";
 
 import { type Caller, callerOf } from "./caller.server";
 import type { ApiScope } from "./scopes";
@@ -94,7 +94,7 @@ export async function revokeToken(
 	actorId: string,
 	id: string,
 ): Promise<boolean> {
-	const [revoked] = await scope.apiTokens.update({ revokedAt: new Date() }, (t) =>
+	const [revoked] = await scope.apiTokens.update({ revokedAt: new Date(clock.now()) }, (t) =>
 		and(eq(t.id, id), isNull(t.revokedAt)),
 	);
 	if (!revoked) return false;

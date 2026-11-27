@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { useState } from "react";
 import { Link } from "react-router";
 import * as z from "zod";
-
 import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { Radio, RadioGroup } from "~/components/Radio";
@@ -15,6 +14,7 @@ import { activeGrant, grantHistory, grantSupport, revokeSupport } from "~/platfo
 import { destinationPath } from "~/shell/destinations";
 import { TEXT_LINK } from "~/shell/links";
 import { EmptySheet, PageHeading, PageLead, Section } from "~/shell/PageHeading";
+import * as clock from "~/time/clock";
 import { formatDayAndTime } from "~/time/format";
 import { zoneOfMember } from "~/time/zones.server";
 import type { Route } from "./+types/support-access";
@@ -42,7 +42,7 @@ function ownerOnly(membership: Membership): Membership {
 export async function loader({ context }: Route.LoaderArgs) {
 	const membership = ownerOnly(context.get(membershipContext));
 	const scope = organisationScope(env.DB, membership.organisation.id);
-	const now = new Date();
+	const now = new Date(clock.now());
 	const [grant, history, zone] = await Promise.all([
 		activeGrant(scope, now),
 		grantHistory(scope),
@@ -82,7 +82,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 	const membership = ownerOnly(context.get(membershipContext));
 	const input = await parseRequest(request, form);
 	const scope = organisationScope(env.DB, membership.organisation.id);
-	const now = new Date();
+	const now = new Date(clock.now());
 	switch (input.intent) {
 		case "grant": {
 			await grantSupport(scope, membership.user.id, input.hours, now);
