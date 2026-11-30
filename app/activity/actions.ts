@@ -163,6 +163,11 @@ export const ActivityAction = z.enum([
 	// TS-150: a hold on a person's records placed, with its reason, and lifted.
 	"record_hold.placed",
 	"record_hold.lifted",
+	// TS-152: a working time finding explained with an exception, given
+	// compensatory rest, or acknowledged with a note.
+	"compliance_finding.explained",
+	"compliance_finding.compensated",
+	"compliance_finding.acknowledged",
 ]);
 export type ActivityAction = z.infer<typeof ActivityAction>;
 
@@ -203,6 +208,7 @@ export const SubjectType = z.enum([
 	"leave_adjustment",
 	"toil",
 	"record_hold",
+	"compliance_finding",
 ]);
 export type SubjectType = z.infer<typeof SubjectType>;
 

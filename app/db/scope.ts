@@ -30,6 +30,7 @@ import {
 	clientContacts,
 	clientManagers,
 	clients,
+	complianceFindings,
 	contractExpenseLimits,
 	contracts,
 	contractVersions,
@@ -482,6 +483,7 @@ export const tenantTables = {
 	contractExpenseLimits,
 	leaveAdjustments,
 	recordHolds,
+	complianceFindings,
 } as const;
 
 type Accessors = {

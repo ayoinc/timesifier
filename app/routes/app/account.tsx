@@ -12,6 +12,8 @@ import { Radio, RadioGroup } from "~/components/Radio";
 import { Select } from "~/components/Select";
 import { Switch } from "~/components/Switch";
 import { TextField } from "~/components/TextField";
+import { decisionLine, findingSentence, findingSpan } from "~/compliance/findings";
+import { findingsOf } from "~/compliance/findings.server";
 import { contractsOf } from "~/contracts/read.server";
 import { contractsView } from "~/contracts/view";
 import {
@@ -56,7 +58,7 @@ import {
 } from "~/shell/destinations";
 import { ACTION_LINK, TEXT_LINK } from "~/shell/links";
 import { PageHeading, Section } from "~/shell/PageHeading";
-import { dayOf } from "~/time/calendar";
+import { addDays, dayOf } from "~/time/calendar";
 import * as clock from "~/time/clock";
 import { formatDayWithYear } from "~/time/format";
 import { isTimeZone, TimeZone } from "~/time/zones";
@@ -83,8 +85,21 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
 	const { role, user, organisation } = membership;
 	const scope = organisationScope(env.DB, organisation.id);
-	const [organisations, ownZone, zone, book, places, owners, mail, choices, contracts, leaveYear] =
-		await Promise.all([
+	// A year back from today, for their working time findings: a day either way is no matter.
+	const yearAgo = addDays(dayOf(Date.now(), organisation.timeZone), -365);
+	const [
+		organisations,
+		ownZone,
+		zone,
+		book,
+		places,
+		owners,
+		mail,
+		choices,
+		contracts,
+		leaveYear,
+		findings,
+	] = await Promise.all([
 			listOrganisations(request),
 			ownZoneOf(membership),
 			zoneOfMember(membership),
@@ -98,6 +113,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			notificationChoicesOf(env.DB, user.id),
 			contractsOf(scope, [user.id]),
 			leaveYearSettingsOf(organisation.id),
+			// Their own working time findings (TS-152): those still open, and those of the past year.
+			findingsOf(scope, [user.id], yearAgo, addDays(yearAgo, 365)),
 		]);
 	const today = dayOf(clock.now(), zone);
 	// Their own contracts in full, pay included (TS-098a).
@@ -131,6 +148,14 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		schedule: scheduleView(book, places.get(user.id) ?? formerPlace(user.id), today, true),
 		/** Their contract today or the next to begin, its changes, and their others (TS-098a). */
 		contract: { current: contract.current, others: contract.others },
+		/** What the working time checks found in their hours (TS-152). */
+		workingTime: findings.map((f) => ({
+			id: f.id,
+			sentence: findingSentence(f, null),
+			span: findingSpan(f),
+			decision: decisionLine(f),
+			note: f.note,
+		})),
 		/** Which kinds of mail from Timesifier the person takes (TS-099). */
 		mail: mail ?? { newsletter: false, announcements: false },
 		/** Each kind of notification that can reach them, and whether its email is on (TS-049). */
@@ -280,7 +305,8 @@ const SCHEMES: { value: ColorSchemeChoice; label: string }[] = [
 type Task = "name" | "time-zone" | "leave";
 
 export default function Account({ loaderData }: Route.ComponentProps) {
-	const { person, role, hasOthers, onlyOwner, timeZone, schedule, contract } = loaderData;
+	const { person, role, hasOthers, onlyOwner, timeZone, schedule, contract, workingTime } =
+		loaderData;
 	const organisation = useOrganisation();
 	const [task, setTask] = useState<Task | null>(null);
 	const [said, setSaid] = useState<string | null>(null);
@@ -398,6 +424,37 @@ export default function Account({ loaderData }: Route.ComponentProps) {
 							</Ledger>
 						))}
 					</div>
+				)}
+			</Section>
+
+			<Section
+				id="working-time"
+				heading="Your working time"
+				lead={
+					workingTime.length > 0
+						? "What the working time checks found in your hours this past year, and what was done about it."
+						: "The working time checks found nothing in your hours this past year."
+				}
+				className="max-w-200"
+			>
+				{workingTime.length > 0 && (
+					<Ledger heading="Findings">
+						<LedgerRows label="Your findings">
+							{workingTime.map((f) => (
+								<LedgerRow
+									key={f.id}
+									title={f.sentence}
+									detail={
+										<>
+											<span className="block">{f.span}</span>
+											{f.decision && <span className="block">{f.decision}</span>}
+											{f.note && <span className="block wrap-anywhere">“{f.note}”</span>}
+										</>
+									}
+								/>
+							))}
+						</LedgerRows>
+					</Ledger>
 				)}
 			</Section>
 

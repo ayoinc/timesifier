@@ -1,4 +1,5 @@
 import { deleteExpiredActivity } from "~/activity/activity.server";
+import { runWorkingTimeChecks } from "~/compliance/findings.server";
 import { deleteExpiredRecords } from "~/compliance/keeping.server";
 import { deleteExpiredContracts } from "~/contracts/contracts.server";
 import { platformData } from "~/db";
@@ -43,7 +44,9 @@ import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
  *   expired unused is recorded in the activity log, once (TS-098c, decision 83).
  *   Every organisation's domains are looked up again (TS-104): the owners
  *   are told once after 7 days without the record, and the domain is
- *   unverified after 14.
+ *   unverified after 14. Then the working time checks run over every
+ *   organisation's days up to yesterday, opening and clearing findings
+ *   (TS-152, decision 88).
  *
  * The reminders make at most `REMINDER_QUERIES_PER_RUN` of the 1,000 queries
  * one invocation may make, and go last in theirs (decision 69).
@@ -107,6 +110,7 @@ export async function scheduled(controller: ScheduledController, env: Env): Prom
 			lapsedAssignments: () => deleteLapsedAssignments(env.DB, new Date(now)),
 			toilExpiries: () => recordToilExpiries(env.DB, new Date(now)),
 			domains: () => recheckDomains(new Date(now)),
+			workingTime: () => runWorkingTimeChecks(now),
 		});
 	}
 }

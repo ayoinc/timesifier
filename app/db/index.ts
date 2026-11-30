@@ -46,6 +46,7 @@ export {
 	type ActivitySummary,
 	type ActivityValue,
 	accounts,
+	type FindingFigures,
 	organisations,
 	platformBrand,
 	rateLimits,
