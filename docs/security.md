@@ -233,6 +233,7 @@ TS-150 (decision 86, `research/workforce/compliance.md` section 3.10) gives each
 - **The rest of the activity log**, two calendar years (`ACTIVITY_KEEP_YEARS`) from when each record was made: the same moment two years on, so a leap day never makes it a day short.
 - **Holds.** An owner or admin holds one person's records on Workspace settings › Records kept, with a reason of at most 500 characters (`record_holds`, migration `0050`); while it is open, none of the deletions above touches a row of that person's (`HELD`), and an activity record about them stays too. Placing and lifting are recorded as the organisation's own records (`record_hold.placed`, `record_hold.lifted`, `owner_id` null), so a manager of the person never reads the reason; owners, admins and Finance do. Anybody else opening the page gets the organisation's 404 (`test/pages/records.test.ts`).
 - Time entries, expenses, invoices and self-bills are never deleted for their age.
+- **Leaving.** `leave_requests` and `work_requests` refer to the person's account (migrations `0051` and `0052`), so leaving, removal or the account's deletion no longer deletes them; they go by their class above. Owners and admins read a leaver's leave in Reports › Leave, named "(left)" (`app/reports/leave.server.ts`). The tables that still go with the membership hold no record a class covers: team places, client managers, notifications, saved reports and their shares, pins and calendar feeds (`test/db/requests-outlive-membership.test.ts`, `test/pages/leavers.test.ts`).
 
 ### Contracts
 

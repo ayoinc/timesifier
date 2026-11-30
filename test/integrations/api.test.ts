@@ -303,6 +303,41 @@ describe("the same role rules as the pages", () => {
 		expect(await kindSeenBy(await tokenFor(fin))).toBeNull();
 	});
 
+	it("a leaver's leave (TS-150): owners and admins read it; Finance, a manager, a member and a contractor do not", async () => {
+		const { ben, fin, mia, max, cy } = await people();
+		const leaver = await memberOfAcme("member", "lee@example.com", "Lee Leaver");
+		await seedTeam(acme.id, "Ops", { members: [leaver.user.id], managers: [mia.user.id] });
+		await seedLeave(acme.id, leaver.user.id, "sick", "2026-11-09", "2026-11-10");
+		await seedLeave(acme.id, max.user.id, "annual", "2026-11-16", "2026-11-16");
+		// Lee is removed: his requests stay, as the organisation's record.
+		await env.DB.prepare("delete from memberships where organisation_id = ? and user_id = ?")
+			.bind(acme.id, leaver.user.id)
+			.run();
+		const whoseLeave = async (who: Person) =>
+			(
+				await json<{ data: { user: { id: string } }[] }>(
+					await api("/leave?from=2026-11-01&to=2026-11-30", await tokenFor(who)),
+				)
+			).data.map((row) => row.user.id);
+		const leaverDays = async (who: Person) =>
+			(
+				await json<{ data: { kind: string }[] }>(
+					await api(
+						`/work_days?from=2026-11-09&to=2026-11-10&user_id=${leaver.user.id}`,
+						await tokenFor(who),
+					),
+				)
+			).data.map((day) => day.kind);
+		for (const who of [ada, ben]) {
+			expect(await whoseLeave(who), who.user.email).toEqual([leaver.user.id, max.user.id]);
+			expect(await leaverDays(who), who.user.email).toEqual(["leave", "leave"]);
+		}
+		for (const who of [fin, mia, max, cy]) {
+			expect(await whoseLeave(who), who.user.email).toEqual([max.user.id]);
+			expect(await leaverDays(who), who.user.email).toEqual([]);
+		}
+	});
+
 	it("writes: a person's own entries only, via API in the activity log, and locked days refused", async () => {
 		const { max, apollo, entries } = await people();
 		const token = await tokenFor(max);

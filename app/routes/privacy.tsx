@@ -680,8 +680,9 @@ export default function Privacy({
 							<li>
 								When a person leaves an organisation or is removed from it, their time entries and
 								expenses stay with it, so that its totals still add up, and so do their contracts,
-								which are payroll records. Their requests for leave and for overtime, their places
-								in teams, their saved reports and their calendar feeds are deleted with their
+								which are payroll records, and their requests for leave and for overtime, which are
+								holiday and pay records; owners and admins still read their leave in Reports. Their
+								places in teams, their saved reports and their calendar feeds are deleted with their
 								membership.
 							</li>
 							<li>
@@ -781,9 +782,10 @@ export default function Privacy({
 						it. Your name, address, sessions, sign-ins and mail choices go, with your memberships
 						and the invitations you sent, and an organisation you are alone in goes with you. The
 						organisations' time entries and expenses stay, under "Deleted person", so their totals
-						still add up; the receipts of your expenses are deleted unless an issued invoice holds
-						them. An only owner of an organisation with other members makes another member an owner
-						first.
+						still add up, and so do your requests for leave and for work, which are their holiday
+						and pay records, without the notes and reasons you wrote in them; the receipts of your
+						expenses are deleted unless an issued invoice holds them. An only owner of an
+						organisation with other members makes another member an owner first.
 					</Row>
 				</Rows>
 				<p>

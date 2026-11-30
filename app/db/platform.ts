@@ -8,6 +8,7 @@ import {
 	invitationPlans,
 	invitations,
 	invoices,
+	leaveRequests,
 	mailingDeliveries,
 	mailings,
 	memberships,
@@ -19,6 +20,7 @@ import {
 	signIns,
 	timeEntries,
 	users,
+	workRequests,
 } from "./schema";
 
 // The platform console's reads and writes across organisations (TS-099).
@@ -514,7 +516,9 @@ export async function organisationsLeftWithoutOwner(database: D1Database, userId
  * invitations the person sent and their memberships go, an organisation they
  * were alone in goes with them, and the `users` row stays with its name
  * "Deleted person" and an address that identifies nobody, so their time still
- * adds up in their organisations' reports. Refused, changing nothing, while
+ * adds up in their organisations' reports. Their requests for leave and for
+ * work stay too, as the organisations' holiday and pay records (TS-150), with
+ * the words they wrote in them taken out. Refused, changing nothing, while
  * they are the only owner of an organisation with other members.
  */
 export async function deleteAccount(
@@ -531,6 +535,11 @@ export async function deleteAccount(
 		...alone.map(({ id }) => db.delete(organisations).where(eq(organisations.id, id))),
 		db.delete(memberships).where(eq(memberships.userId, userId)),
 		db.delete(signIns).where(eq(signIns.userId, userId)),
+		db
+			.update(leaveRequests)
+			.set({ note: null, noticeReason: null })
+			.where(eq(leaveRequests.userId, userId)),
+		db.update(workRequests).set({ reason: null }).where(eq(workRequests.userId, userId)),
 		db
 			.update(users)
 			.set({
