@@ -645,10 +645,11 @@ const ROLE_TABLE: Record<string, Row> = {
 		page: every(200),
 		form: savesItsReport("utilisation"),
 	},
-	// Planned (TS-116): every role's, each shown the shares they may see; it is not saved yet.
+	// Planned (TS-116): every role's, each shown the shares they may see, and saved as Utilisation is.
 	"routes/app/reports.planned": {
 		address: () => `${REPORTS_AT}/planned${RANGE}`,
 		page: every(200),
+		form: savesItsReport("planned"),
 	},
 	"routes/app/reports.leave": {
 		address: () => `${REPORTS_AT}/leave${RANGE}`,

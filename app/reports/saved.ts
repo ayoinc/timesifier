@@ -10,12 +10,13 @@ import { parseReportQuery } from "./query";
  * December shows November. Its name is a record name (`recordName`).
  */
 
-export const SAVED_VIEWS = ["time", "utilisation", "profitability", "leave"] as const;
+export const SAVED_VIEWS = ["time", "utilisation", "planned", "profitability", "leave"] as const;
 export type SavedView = (typeof SAVED_VIEWS)[number];
 
 export const SAVED_VIEW_LABELS: Record<SavedView, string> = {
 	time: "Time",
 	utilisation: "Utilisation",
+	planned: "Planned",
 	profitability: "Profitability",
 	leave: "Leave",
 };

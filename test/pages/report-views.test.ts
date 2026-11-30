@@ -335,6 +335,65 @@ describe("Saved and shared reports (TS-080)", () => {
 		await save(grace, `${BASE}?${WEEK}`, "Private");
 		expect(await read(`${BASE}/saved`, hedy)).not.toContain("Private");
 	});
+
+	describe("Planned", () => {
+		const PLANNED = `${BASE}/planned`;
+		/** The people of the four with time whose address the page shows. */
+		const listed = (text: string) =>
+			["ada", "grace", "hedy", "linus"].filter((name) => text.includes(`${name}@example.com`));
+
+		it("is saved with its range and person, and reopens at Planned with both", async () => {
+			const id = await save(grace, `${PLANNED}?${WEEK}&person=${linus.user.id}`, "Linus's plan");
+			const stored = await env.DB.prepare("select query from saved_reports where id = ?")
+				.bind(id)
+				.first<{ query: string }>();
+			expect(stored?.query).toBe(
+				`view=planned&range=custom&from=2026-10-05&to=2026-10-11&person=${linus.user.id}`,
+			);
+			const list = await pageBody(await open(`${BASE}/saved`, grace));
+			expect(list).toContain(
+				`${PLANNED}?range=custom&amp;from=2026-10-05&amp;to=2026-10-11&amp;person=${linus.user.id}&amp;saved=${id}`,
+			);
+			const opened = await read(`${PLANNED}?${WEEK}&person=${linus.user.id}&saved=${id}`, grace);
+			expect(opened).toContain("Saved report: Linus's plan");
+			expect(headline(opened, "Tracked against planned")).toBe("2:00");
+			expect(listed(opened)).toEqual(["linus"]);
+		});
+
+		it("opened later by someone with narrower rights shows only the people they can see now", async () => {
+			const everyone = await save(grace, `${PLANNED}?${WEEK}`, "Everyone's plan");
+			const adas = await save(grace, `${PLANNED}?${WEEK}&person=${ada.user.id}`, "Ada's plan");
+			expect(listed(await read(`${PLANNED}?${WEEK}&saved=${everyone}`, grace))).toEqual([
+				"ada",
+				"hedy",
+				"linus",
+			]);
+			for (const reportId of [everyone, adas]) {
+				const shared = await submit(
+					`${BASE}/saved`,
+					{ intent: "share", reportId, userId: linus.user.id, access: "view" },
+					grace,
+				);
+				expect(shared.status).toBeLessThan(400);
+			}
+
+			// Linus, a member, sees himself alone; Ada's is listed without a link, and is a 404.
+			expect(listed(await read(`${PLANNED}?${WEEK}&saved=${everyone}`, linus))).toEqual(["linus"]);
+			const saved = await read(`${BASE}/saved`, linus);
+			expect(saved).toContain("Ada's plan");
+			expect(saved).toContain("It names someone whose time you can't see.");
+			await read(`${PLANNED}?${WEEK}&person=${ada.user.id}&saved=${adas}`, linus, 404);
+
+			// Grace, an admin when she saved them, is a member now: her own reports narrow with her.
+			await env.DB.prepare(
+				"update memberships set role = 'member' where organisation_id = ? and user_id = ?",
+			)
+				.bind(acme.id, grace.user.id)
+				.run();
+			expect(listed(await read(`${PLANNED}?${WEEK}&saved=${everyone}`, grace))).toEqual([]);
+			await read(`${PLANNED}?${WEEK}&person=${ada.user.id}&saved=${adas}`, grace, 404);
+		});
+	});
 });
 
 describe("Dashboards (TS-086): each panel equals its report", () => {

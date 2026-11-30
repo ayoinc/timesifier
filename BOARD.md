@@ -872,9 +872,9 @@ From TS-115a (decision 67). Waits until the release with migration 0034 has run 
 
 ### Save Planned as a report (after TS-116)
 
-From TS-116 (decision 78). Reports › Planned cannot be saved yet: `SAVED_VIEWS` in `app/reports/saved.ts` holds Time, Utilisation, Profitability and Leave.
+From TS-116 (decision 78). `SAVED_VIEWS` in `app/reports/saved.ts` now holds Planned beside Time, Utilisation, Profitability and Leave, through the same storage, list, rename, share and delete; no migration.
 
-- [ ] Reports › Planned offers "Save report" like Utilisation, and a saved Planned report reopens at Planned with its range and person (`test/pages/report-views.test.ts`, `e2e/report-views.spec.ts`).
+- [x] Reports › Planned offers "Save report" like Utilisation, and a saved Planned report reopens at Planned with its range and person; opened by someone with narrower rights, now or later, it shows only the people they can see, and one naming someone they can't is listed without a link and answers 404 (`test/pages/report-views.test.ts` "Saved and shared reports › Planned", `e2e/report-views.spec.ts` "Planned is saved and opened from Saved", with screenshots in `cmux-assets/browser/timesifier/planned-report/`).
 
 ### TS-113b · Fast at company size, the rest
 
