@@ -321,6 +321,18 @@ Branch `ts-107-monitoring`. Decision 61; `docs/operations.md`. Status repository
 - [ ] Owner: the four Cloudflare Monitors and the drill, with its date (`docs/operations.md`).
 - [x] Owner accepted the footer and notice screenshots (`cmux-assets/browser/timesifier/TS-107/`): the owner's form, about 10:45 UTC on 2026-11-23, "Screenshots accepted".
 
+### TS-109 · Email domain
+
+Branch `ts-107-status-link`. `docs/operations.md`, "The domain's mail and certificate records"; decision 80 (#122).
+
+- [x] DMARC reports: Cloudflare DMARC Management, `p=none` with `rua` to Cloudflare, on since 30 November 2026. _`dig +short TXT _dmarc.timesifier.com @elias.ns.cloudflare.com`._
+- [x] CAA: `0 issue "letsencrypt.org"` and `0 iodef "mailto:security@timesifier.com"`, checked on 30 November 2026. _`dig +short CAA timesifier.com @elias.ns.cloudflare.com`._
+- [x] DNSSEC signing on in Cloudflare since 30 November 2026 (key tag 2371, algorithm 13, digest type 2). _`dig +short DNSKEY timesifier.com @elias.ns.cloudflare.com`._
+- [ ] Owner: the DS record at Namecheap. _`dig +short DS timesifier.com @a.gtld-servers.net` returns it; `dig +dnssec timesifier.com @1.1.1.1` shows `ad`._
+- [ ] DMARC to `quarantine` after two weeks of reports reviewed with the owner (target 14 December 2026).
+- [ ] DMARC to `reject` after that.
+- [ ] BIMI: needs the `reject` policy and a square SVG logo.
+
 ### TS-104 · Company sign-in
 
 Builder: AI sessions on branch `ts-104-company-sign-in`. From `research/corporate/cards.md` › TS-104 and the owner's answers 6 and 7 there. In review: pull request #89 against `main`; Google and Microsoft are offered only once the owner has created the two clients (steps in the pull request). Migration `0030_company_sign_in.sql`. Decisions 62 and 63 (entry 23 reads "Amended by 62"); `docs/security.md` (21 endpoints, company sign-in, the four provider settings). Slice 104d, SAML or OIDC per organisation, waits for a customer who asks (question 8).

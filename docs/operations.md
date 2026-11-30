@@ -58,3 +58,31 @@ For each monitor: Cloudflare dashboard → **Observability** → **Alerts** → 
    ```
 
    The endpoint logs at most 20 a minute from one address, so all 20 are logged. Write the date on card TS-107.
+
+## The domain's mail and certificate records
+
+Live on `timesifier.com`, checked on 30 November 2026 against Cloudflare's name server.
+
+| Record                              | Value                                                                                                                                                                                         | Why                                                                                                                                                                                                                                                 |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MX                                  | `route1.mx.cloudflare.net` and `route2.mx.cloudflare.net` (priority 15), `route3.mx.cloudflare.net` (41)                                                                                      | Cloudflare Email Routing, since 27 November 2026, 08:32 UTC. Its catch-all forwards every address to the company's mailbox (#122, decision 80).                                                                                                     |
+| SPF (TXT on `@`)                    | `v=spf1 include:_spf.mx.cloudflare.net include:spf.efwd.registrar-servers.com include:icloud.com include:spf.protection.outlook.com ~all`                                                     | Names who may send as the domain. 5 DNS lookups; the limit is 10.                                                                                                                                                                                   |
+| DKIM (TXT on `cf2024-1._domainkey`) | Email Routing's key                                                                                                                                                                           | Signs forwarded mail. Cloudflare manages and locks it.                                                                                                                                                                                              |
+| DMARC (TXT on `_dmarc`)             | `v=DMARC1; p=none; rua=mailto:168cda07a1ba4122b9ff2f7c6c6a0b2e@dmarc-reports.cloudflare.net;`                                                                                                 | Cloudflare DMARC Management, on since 30 November 2026. The policy moves to `quarantine` only after two weeks of reports are reviewed with the owner.                                                                                               |
+| CAA                                 | `0 issue "letsencrypt.org"`, `0 iodef "mailto:security@timesifier.com"`                                                                                                                       | Limits who may issue certificates. Cloudflare adds its own authorities to the answer (`comodoca.com`, `digicert.com`, `pki.goog`, `ssl.com`) for `issue` and `issuewild`. `status.timesifier.com` is a CNAME to GitHub, so GitHub's CAA governs it. |
+| DNSSEC                              | Signing on in Cloudflare since 30 November 2026. DS for Namecheap: key tag `2371`, algorithm `13`, digest type `2`, digest `CD33D8F36C527D803F20B951BFBE75FB1FFE6B9436EA584B327D5897F3D8FCD3` | Signed answers. The DS is not at Namecheap yet: the owner adds it.                                                                                                                                                                                  |
+
+How to check each:
+
+```sh
+dig +short MX timesifier.com @elias.ns.cloudflare.com
+dig +short TXT timesifier.com @elias.ns.cloudflare.com              # SPF
+dig +short TXT cf2024-1._domainkey.timesifier.com @elias.ns.cloudflare.com
+dig +short TXT _dmarc.timesifier.com @elias.ns.cloudflare.com
+dig +short CAA timesifier.com @elias.ns.cloudflare.com
+dig +short DNSKEY timesifier.com @elias.ns.cloudflare.com           # signing
+dig +short DS timesifier.com @a.gtld-servers.net                    # once the DS is live, returns it
+dig +dnssec timesifier.com @1.1.1.1                                 # once the DS is live, shows the `ad` flag
+```
+
+**Warning.** Do not disable DNSSEC in Cloudflare while a DS is at the registrar, or the domain stops resolving. Remove the DS at Namecheap first and wait out its TTL.
