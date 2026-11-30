@@ -71,6 +71,9 @@ function version(effectiveFrom: Day, more: Partial<ContractVersion> = {}): Contr
 		toilExpiresAfterDays: null,
 		toilCapMinutes: null,
 		optedOutOf48On: null,
+		mileagePence: null,
+		expenseCheck: "with_week",
+		limits: [],
 		...more,
 	};
 }

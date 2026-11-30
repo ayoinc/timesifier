@@ -920,3 +920,72 @@ describe("the cost rate a contract sets (TS-098d)", () => {
 		]);
 	});
 });
+
+describe("the contract's expense rules (TS-098e)", () => {
+	const travel = async () =>
+		(await value<string>(
+			"select id from expense_categories where organisation_id = ? and name = 'Travel'",
+			acme.id,
+		)) ?? "";
+
+	it("are set in the sheet by owners and admins, read by those who see pay, and never sent to a manager", async () => {
+		const category = await travel();
+		const rules = {
+			mileage: "0.60",
+			expenseCheck: "finance",
+			limitCategory: category,
+			limitClaim: "50",
+			limitMonth: "200",
+		};
+		expect((await give(roles.people.owner, rules)).status).toBe(200);
+		const [contract] = await theirs();
+		const version = contract?.versions[0];
+		expect(version?.mileagePence).toBe(60);
+		expect(version?.expenseCheck).toBe("finance");
+		expect(version?.limits).toEqual([
+			{ categoryId: category, claimMaxMinor: 5_000, monthMaxMinor: 20_000 },
+		]);
+		expect(await recorded("contract_pay.changed")).toBe(1);
+
+		for (const kind of ["owner", "admin", "finance"] as const) {
+			const page_ = await text(page(), roles.people[kind]);
+			expect(page_, kind).toContain("Mileage is paid at £0.60 a mile.");
+			expect(page_, kind).toContain("Expense limits: Travel: £50.00 a claim, £200.00 a month.");
+		}
+		// The sheet's expenses section, with the categories and the contract's own rules, for owners and admins alone.
+		for (const kind of ["owner", "admin"] as const) {
+			const data = await (await openData(page(), roles.people[kind])).text();
+			expect(data, kind).toContain('"categories"');
+			expect(data, kind).toContain('"0.60"');
+		}
+		const finance = await (await openData(page(), roles.people.finance)).text();
+		expect(finance).not.toContain('"categories"');
+
+		const manager = roles.people.manager;
+		for (const response of [await open(page(), manager), await openData(page(), manager)]) {
+			const body = await response.text();
+			expect(response.status).toBe(200);
+			expect(body).toContain("Reimbursable expenses are then accepted for payroll by Finance.");
+			expect(body).not.toMatch(
+				/0\.60|60p|Mileage is paid|Expense limits|50\.00|200\.00|limits|mileage/i,
+			);
+		}
+		// Linus reads his own in full on My account.
+		const mine = await text(`/app/${acme.slug}/account`, linus);
+		expect(mine).toContain("Mileage is paid at £0.60 a mile.");
+	});
+
+	it("refuses a mileage rate or a limit that is not an amount", async () => {
+		const category = await travel();
+		const mileage = await give(roles.people.owner, { mileage: "lots" });
+		expect(mileage.status).toBe(409);
+		expect(mileage.said).toContain("mileage rate");
+		const limit = await give(roles.people.owner, {
+			limitCategory: category,
+			limitClaim: "fifty",
+			limitMonth: "",
+		});
+		expect(limit.status).toBe(409);
+		expect(limit.said).toContain("each limit");
+	});
+});

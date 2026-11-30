@@ -11,8 +11,10 @@ import {
 } from "~/contracts/contracts";
 import { contractsOf } from "~/contracts/read.server";
 import { notificationChoicesOf, organisationScope, platformData, users } from "~/db";
+import { EXPENSE_CHECK_LABELS, limitsWords } from "~/expenses/rules";
 import { type ZipEntry, zip } from "~/lib/zip";
 import { minorDigits } from "~/money/money";
+import { moneyText } from "~/money/typed";
 import { BYTE_ORDER_MARK, csvLine, isoInstant } from "~/reports/csv";
 
 // A person's data, as one ZIP of JSON and CSV files (TS-099, data requests).
@@ -105,6 +107,9 @@ async function* personalFiles(userId: string, now: Date): AsyncGenerator<ZipEntr
 		const kindOf = new Map(kinds.map((k) => [k.id, k.name]));
 		const scheduleOf = new Map(schedules.map((s) => [s.id, s.name]));
 		// Their contracts (TS-098a), pay included: one row for each version, from its day.
+		const categoryNames = new Map(
+			(await scope.expenseCategories.select()).map((c) => [c.id, c.name] as const),
+		);
 		for (const c of theirs.get(userId) ?? []) {
 			for (const v of c.versions) {
 				contracts.push([
@@ -132,6 +137,10 @@ async function* personalFiles(userId: string, now: Date): AsyncGenerator<ZipEntr
 					v.toilExpiresAfterDays === null ? "" : String(v.toilExpiresAfterDays),
 					v.toilCapMinutes === null ? "" : String(v.toilCapMinutes),
 					v.optedOutOf48On ?? "",
+					// The expense rules (TS-098e).
+					v.mileagePence === null ? "" : moneyText(v.mileagePence, v.currency),
+					EXPENSE_CHECK_LABELS[v.expenseCheck],
+					limitsWords(v.limits, categoryNames, v.currency) ?? "",
 				]);
 			}
 		}
@@ -236,6 +245,9 @@ async function* personalFiles(userId: string, now: Date): AsyncGenerator<ZipEntr
 				"Time off in lieu lasts (days)",
 				"Time off in lieu cap (minutes)",
 				"Opted out of the 48-hour week on",
+				"Mileage a mile",
+				"Reimbursable expenses are checked",
+				"Expense limits",
 			],
 			contracts,
 		),

@@ -15,6 +15,7 @@ import {
 	RECEIPT_ACCEPT,
 	UNIT_NAME_MAX_LENGTH,
 } from "./expenses";
+import { contractMileageOn, isMileage, type MileageSpan } from "./rules";
 
 // The fields of an expense (TS-070, B9), in the sheet that records one and the
 // one that changes it: its day, project and category, an amount in the
@@ -65,6 +66,7 @@ export function ExpenseFields({
 	currency,
 	recent,
 	values,
+	mileage,
 }: {
 	projects: ProjectChoice[];
 	categories: CategoryChoice[];
@@ -75,6 +77,8 @@ export function ExpenseFields({
 	/** The person's recent projects from their time, most recent first, for the head of the list. */
 	recent: readonly string[];
 	values: ExpenseValues;
+	/** Where the person's contract prices their mileage itself (TS-098e). */
+	mileage: readonly MileageSpan[];
 }) {
 	const [spentOn, setSpentOn] = useState(values.spentOn);
 	const [projectId, setProjectId] = useState(values.projectId);
@@ -85,7 +89,11 @@ export function ExpenseFields({
 
 	const project = projects.find((p) => p.id === projectId);
 	const category = categories.find((c) => c.id === categoryId);
-	const price = category?.unitName ? priceOn(category.prices, spentOn || values.spentOn) : null;
+	const day = spentOn || values.spentOn;
+	const price = category?.unitName
+		? ((isMileage(category) ? contractMileageOn(mileage, day) : null) ??
+			priceOn(category.prices, day))
+		: null;
 
 	return (
 		<>

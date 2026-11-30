@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import type { ExpenseCheck, ExpenseLimit } from "~/expenses/rules";
 import { BASIS_POINTS, formatMoney } from "~/money/money";
 import { versionOn } from "~/schedules/schedules";
 import { addDays, type Day } from "~/time/calendar";
@@ -140,6 +141,12 @@ export interface ContractTerms {
 	toilCapMinutes: number | null;
 	/** The day the person signed an opt-out of the 48-hour week; null when they have not. */
 	optedOutOf48On: Day | null;
+	/** The price of a mile of this person's mileage, in minor units of the organisation's currency; null for the category's own (TS-098e). */
+	mileagePence: number | null;
+	/** Who checks a reimbursable expense before payroll (TS-098e). */
+	expenseCheck: ExpenseCheck;
+	/** Limits on categories, for a claim and for a calendar month (TS-098e). */
+	limits: readonly ExpenseLimit[];
 }
 
 /** One version of a contract. */

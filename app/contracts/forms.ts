@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { ExpenseCheck } from "~/expenses/rules";
 import { CurrencyCode } from "~/money/money";
 import { Day } from "~/time/calendar";
 
@@ -32,6 +33,13 @@ const MultiplierField = z.preprocess(
 		.optional(),
 );
 
+/** Fields the sheet sends once a row: one value, several, or none (a form with no rows sends none). */
+const Rows = <T extends z.ZodType>(schema: T) =>
+	z.preprocess(
+		(value) => (value === undefined || Array.isArray(value) ? value : [value]),
+		z.array(schema).max(500).optional(),
+	);
+
 /** The terms as the contract sheets send them; amounts are read with the currency afterwards. */
 export const TermsFields = z.object({
 	jobTitle: Optional(z.string().trim().min(1).max(JOB_TITLE_MAX_LENGTH)),
@@ -55,6 +63,14 @@ export const TermsFields = z.object({
 	toilCap: Optional(z.string().trim().max(10)),
 	// The day they signed an opt-out of the 48-hour week; empty when they have not.
 	optedOutOf48On: Optional(Day),
+	// The expense rules (TS-098e). Empty prices mileage at its category's price.
+	mileage: Optional(z.string().trim().min(1).max(30)),
+	// Empty checks expenses with the week, as before.
+	expenseCheck: ExpenseCheck.optional(),
+	// A row a category: its id and its limits for a claim and a month, empty for none.
+	limitCategory: Rows(z.string().min(1).max(64)),
+	limitClaim: Rows(z.string().trim().max(30)),
+	limitMonth: Rows(z.string().trim().max(30)),
 });
 export type TermsFields = z.infer<typeof TermsFields>;
 

@@ -50,6 +50,7 @@ import { Select } from "~/components/Select";
 import { TextField } from "~/components/TextField";
 import { type OrganisationScope, organisationScope } from "~/db";
 import { expenseTotalsOf } from "~/expenses/expenses.server";
+import { expenseNotesOf } from "~/expenses/rules.server";
 import { nothingExpected } from "~/leave/days";
 import { halfDaysLabel, LEAVE_TEXT_MAX_LENGTH } from "~/leave/kinds";
 import {
@@ -174,7 +175,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const viewed = await viewedPeriod(membership, opened, 0, now);
 	const leavePeople = await leaveDecidablePeople(scope, organisation, access);
 	const todayOf = (person: { timeZone: string }) => dayOf(now, person.timeZone);
-	const [approvals, time, leave, leaveRequests, work, spent] = await Promise.all([
+	const [approvals, time, leave, leaveRequests, work, spent, expenseNotes] = await Promise.all([
 		approvalsFor(scope, people, viewed.period, viewed.today),
 		timeByProject(scope, people, viewed.period, now),
 		leaveContext(
@@ -192,6 +193,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			viewed.period.startsOn,
 			viewed.period.endsOn,
 		),
+		// Over a contract's limit, and waiting for payroll (TS-098e).
+		expenseNotesOf(scope, access, people, viewed.period.startsOn, viewed.period.endsOn),
 	]);
 	// Overtime that the cap of their time off in lieu keeps from earning, flagged on a waiting week (TS-098c).
 	const capFlags = await capFlagsOf(
@@ -270,6 +273,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		periodId: string | null;
 		/** What their expenses in the week come to, or null when they have none (TS-070). */
 		expenses: string | null;
+		/** Their expenses over a contract's limit, and those waiting to be accepted for payroll (TS-098e). */
+		expenseNotes: string[];
 		/** What Submit would have refused, "Over by 7:30 on Tue 10"; null when no day is over (TR-01). */
 		overLimit: string | null;
 		/** Why it waits for an owner or admin, when its managers are on leave (D6). */
@@ -319,6 +324,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		comment,
 		periodId,
 		expenses: expensesOf(person.id),
+		expenseNotes: expenseNotes.get(person.id) ?? [],
 		overLimit,
 		waits: periodId !== null && query.status === "pending" ? awayNote(person.id) : null,
 		parts:
@@ -1266,6 +1272,11 @@ function PeopleApprovals({ loaderData }: { loaderData: PeopleLoaded }) {
 															</Link>
 														</span>
 													)}
+													{p.expenseNotes.map((note) => (
+														<span key={note} className="block">
+															{note}
+														</span>
+													))}
 												</>
 											}
 											value={

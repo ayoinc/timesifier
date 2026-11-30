@@ -45,6 +45,8 @@ import { ContractFields, PriorDaysField } from "~/contracts/forms";
 import { contractsOf, joinedOnOf } from "~/contracts/read.server";
 import { type ContractDefaults, contractsView, defaultsOf } from "~/contracts/view";
 import { type OrganisationScope, organisationScope, users } from "~/db";
+import { listCategories } from "~/expenses/categories.server";
+import { EXPENSE_CHECK_LABELS, EXPENSE_CHECKS } from "~/expenses/rules";
 import {
 	ADJUSTMENT_REASON_MAX_LENGTH,
 	BELOW_STATUTORY,
@@ -132,13 +134,14 @@ export async function loader({ params, context }: Route.LoaderArgs) {
 	// Somebody this person may not read the contracts of is as absent as somebody who does not exist.
 	if (!maySeeContractOf(access, personId)) throw notFound();
 	const scope = organisationScope(env.DB, organisation.id);
-	const [contracts, book, zone, others, money, annualLeave] = await Promise.all([
+	const [contracts, book, zone, others, money, annualLeave, categories] = await Promise.all([
 		contractsOf(scope, [personId]),
 		scheduleBookOf(scope),
 		zoneOfMember(membership),
 		otherAdministrators(scope, personId),
 		organisationMoney(organisation.id),
 		annualLeaveOf(scope, personId),
+		listCategories(scope),
 	]);
 	const theirs = contracts.get(personId) ?? [];
 	const person = await personOf(scope, organisation, personId, theirs.length > 0);
@@ -151,7 +154,14 @@ export async function loader({ params, context }: Route.LoaderArgs) {
 		current,
 		others: earlier,
 		currentContract,
-	} = contractsView(theirs, book, today, seesPay, settings.holidaysFromAllowance);
+	} = contractsView(
+		theirs,
+		book,
+		today,
+		seesPay,
+		settings.holidaysFromAllowance,
+		new Map(categories.map((c) => [c.id, c.name])),
+	);
 	// Their annual leave this leave year, where a contract gives it (TS-098b); a leaver's is no longer counted, though its adjustments are kept.
 	const year = leaveYearOf(settings.leaveYearStarts, today);
 	const counted = annualLeave && person.isMember ? contractBalance(annualLeave.leave, year) : null;
@@ -197,6 +207,14 @@ export async function loader({ params, context }: Route.LoaderArgs) {
 					schedules: [...book.schedules.values()]
 						.filter((s) => !s.archived)
 						.map((s) => ({ id: s.id, name: s.name })),
+					// The categories a limit may be set on (TS-098e): the active ones, and any the contract limits.
+					categories: categories
+						.filter(
+							(c) =>
+								!c.archived ||
+								open?.versions.some((v) => v.limits.some((l) => l.categoryId === c.id)),
+						)
+						.map((c) => ({ id: c.id, name: c.name })),
 					floor: {
 						holidays: (annualLeave?.holidays ?? []).filter(
 							(d) => d >= thisYear.first && d <= thisYear.last,
@@ -270,6 +288,10 @@ function refusal(change: Exclude<ContractChange, { change: "done" }>): string {
 			return "A contractor's overtime is paid or not paid; it is never time off in lieu.";
 		case "toil-cap":
 			return "Enter the most time off in lieu as hours, such as 22:30 or 37.5, or leave it empty.";
+		case "mileage":
+			return "Enter the mileage rate as an amount a mile, such as 0.45, or leave it empty.";
+		case "limit":
+			return "Enter each limit as an amount, such as 50 or 12.50, or leave it empty.";
 		case "fixed-term-end":
 			return "A fixed term needs its last day.";
 		case "ends-before-start":
@@ -908,6 +930,51 @@ function TermsSheet({
 				maxLength={WORKS_NUMBER_MAX_LENGTH}
 				description="Their number in your payroll software, if it has one."
 			/>
+			<fieldset className="flex flex-col gap-4">
+				<legend className="mb-2 text-title-small">Expenses</legend>
+				<TextField
+					label={`Mileage, ${sheets.currency} a mile`}
+					name="mileage"
+					defaultValue={defaults?.mileage ?? ""}
+					inputMode="decimal"
+					description="Their price of a mile from this day, such as 0.45. Empty keeps the mileage category's price."
+				/>
+				<Select
+					label="Reimbursable expenses are checked"
+					name="expenseCheck"
+					defaultValue={defaults?.expenseCheck ?? "with_week"}
+					isRequired
+					options={EXPENSE_CHECKS.map((id) => ({ id, label: EXPENSE_CHECK_LABELS[id] }))}
+					description="With Finance, each waits after its week is approved until Finance, an owner or an admin accepts it for payroll."
+				/>
+				{sheets.categories.map((category) => (
+					// A group a category, named by it, so each field's own label stays short enough to read whole.
+					<fieldset key={category.id} className="flex flex-col gap-2">
+						<legend className="mb-2 text-body-medium wrap-anywhere">{category.name}</legend>
+						<input type="hidden" name="limitCategory" value={category.id} />
+						<div className="flex flex-wrap gap-4 *:min-w-0 *:grow *:basis-44">
+							<TextField
+								label={`Most a claim, ${sheets.currency}`}
+								name="limitClaim"
+								defaultValue={defaults?.limits[category.id]?.claim ?? ""}
+								inputMode="decimal"
+							/>
+							<TextField
+								label={`Most a month, ${sheets.currency}`}
+								name="limitMonth"
+								defaultValue={defaults?.limits[category.id]?.month ?? ""}
+								inputMode="decimal"
+							/>
+						</div>
+					</fieldset>
+				))}
+				{sheets.categories.length > 0 && (
+					<p className="text-body-medium text-on-surface-variant">
+						A claim or a month over its limit is flagged on Approvals and on the expense, never
+						refused. Empty sets no limit.
+					</p>
+				)}
+			</fieldset>
 		</FormSheet>
 	);
 }
@@ -922,8 +989,19 @@ interface KeptFields {
 	leaveDays: string;
 }
 
-/** Fields of the sheet the preview does not read, kept out of its address: pay above all. */
-const UNREAD_BY_PREVIEW = ["intent", "pay", "costRate", "jobTitle", "worksNumber"];
+/** Fields of the sheet the preview does not read, kept out of its address: pay above all, and the expense rules (TS-098e), which give no leave. */
+const UNREAD_BY_PREVIEW = [
+	"intent",
+	"pay",
+	"costRate",
+	"jobTitle",
+	"worksNumber",
+	"mileage",
+	"expenseCheck",
+	"limitCategory",
+	"limitClaim",
+	"limitMonth",
+];
 
 /**
  * What the sheet's fields would make of this leave year's balance, "This

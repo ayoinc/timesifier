@@ -3,6 +3,7 @@ import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { changes, recordStatement } from "~/activity/activity.server";
+import { contractsOf } from "~/contracts/read.server";
 import { among, type OrganisationScope, organisations, uuidv7 } from "~/db";
 import type { LockReason } from "~/locks/locks";
 import { invoicedIds, lockNoticeOf, lockReasonsOn } from "~/locks/locks.server";
@@ -25,6 +26,7 @@ import {
 	putReceipt,
 	receiptKey,
 } from "./receipts.server";
+import { expenseTermsOn, isMileage } from "./rules";
 
 /**
  * A person's expenses (TS-070, B9). Only the person adds, changes and deletes
@@ -147,17 +149,20 @@ interface Resolved {
  * The input checked against the organisation: an active project and category
  * (or the ones the expense already has, which may since have been archived),
  * an amount in the project's currency or a quantity at the category's price on
- * the day, and a receipt that is one.
+ * the day, and a receipt that is one. Mileage is priced by `userId`'s contract
+ * on the day where it sets a rate (TS-098e), else by its category.
  */
 async function resolve(
 	scope: OrganisationScope,
+	userId: string,
 	currency: string,
 	input: ExpenseInput,
 	before: ExpenseRow | null,
 ): Promise<Resolved | Refusal> {
-	const [[project], categories] = await Promise.all([
+	const [[project], categories, contracts] = await Promise.all([
 		scope.projects.select((p) => eq(p.id, input.projectId), { limit: 1 }),
 		categoriesById(scope, [input.categoryId]),
+		contractsOf(scope, [userId]),
 	]);
 	if (!project || (project.archivedAt !== null && project.id !== before?.projectId)) {
 		return refusal("Choose an active project.");
@@ -179,7 +184,10 @@ async function resolve(
 	let quantityMilli: number | null = null;
 	let unitPriceMinor: number | null = null;
 	if (category.unitName !== null) {
-		unitPriceMinor = priceOn(category.prices, input.spentOn);
+		unitPriceMinor =
+			(isMileage(category)
+				? expenseTermsOn(contracts.get(userId) ?? [], input.spentOn)?.mileagePence
+				: null) ?? priceOn(category.prices, input.spentOn);
 		if (unitPriceMinor === null) return refusal("That category has no price yet.");
 		if (expenseCurrency !== currency) {
 			return refusal(
@@ -245,7 +253,7 @@ export async function recordExpense(
 	input: ExpenseInput,
 ): Promise<{ ok: true; id: string } | Refusal> {
 	const terms = await termsOf(scope.organisationId);
-	const resolved = await resolve(scope, terms.currency, input, null);
+	const resolved = await resolve(scope, userId, terms.currency, input, null);
 	if ("ok" in resolved) return resolved;
 	const { values, receipt } = resolved;
 
@@ -302,7 +310,7 @@ export async function changeExpense(
 	const before = await ownExpense(scope, userId, id);
 	if (!before) return MISSING;
 	const terms = await termsOf(scope.organisationId);
-	const resolved = await resolve(scope, terms.currency, input, before);
+	const resolved = await resolve(scope, userId, terms.currency, input, before);
 	if ("ok" in resolved) return resolved;
 	const { values, receipt } = resolved;
 
@@ -313,8 +321,11 @@ export async function changeExpense(
 	if (!(await tagsAllowed(scope, current, tagIds))) return refusal(TAG_NOT_OFFERED);
 
 	const removes = receipt === null && input.removeReceipt && before.receiptKey !== null;
+	// A change takes away its acceptance for payroll: what was accepted is no longer what it says (TS-098e).
 	const after = {
 		...values,
+		acceptedAt: null,
+		acceptedBy: null,
 		...(receipt
 			? {
 					receiptKey: receiptKey(scope.organisationId, id),
@@ -392,6 +403,9 @@ export interface ExpenseView {
 	tagIds: string[];
 	/** Why it cannot change, or null when its person may change it. */
 	lock: LockReason | null;
+	/** When it was accepted for payroll, and by whom (TS-098e); null while it waits, or where nothing waits. */
+	acceptedAt: Date | null;
+	acceptedBy: string | null;
 }
 
 /** `userId`'s expenses dated `first` to `last`, by day, each with why it is locked. */
@@ -439,6 +453,8 @@ export async function expensesOf(
 			receiptName: row.receiptName,
 			tagIds: tags.get(row.id) ?? [],
 			lock: invoiced.has(row.id) ? "invoiced" : (reasons.get(row.spentOn) ?? null),
+			acceptedAt: row.acceptedAt,
+			acceptedBy: row.acceptedBy,
 		};
 	});
 }

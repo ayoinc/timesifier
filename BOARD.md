@@ -135,6 +135,18 @@ Builder: an AI session on branch `ts-115d-setup-import`, stacked on TS-115c (`ts
 - [x] Browser spec, keyboard and axe at 390 and 1280 px, light and dark: `e2e/setup-import.spec.ts`, 4 passed on port 5432; screenshots in `cmux-assets/browser/timesifier/TS-115d/`.
 - [ ] The owner looks at the result.
 
+### TS-098e · Expense rules
+
+Builder: an AI session on branch `ts-098e-expense-rules`, pull request #132. Decision 85; `research/contracts-model.md` section 9. Migration `0049_expense_rules`, after 0045 to 0048 on main; its snapshot is generated from 0048's. HMRC's rate comes from TS-119's dated seed: gov.uk gives "55p from 6 April 2026 (45p before 6 April 2026)" (decision 85).
+
+- [x] Mileage from the contract: a contract's mileage rate prices this person's mileage from the version's day; before it, and for others, the category's price. Test: `test/pages/expenses.test.ts`, "mileage from the contract".
+- [x] Limits: a claim, or a month, over its limit is flagged on Approvals and on the expense with §3's sentence, never refused; a manager reads it without the amount; `expenseFlagsOf` gives payroll a person's month. Test: `test/pages/expenses.test.ts`, "over the limit".
+- [x] Accepted for payroll: with `finance`, a reimbursable expense waits for Finance, an owner or an admin once its week is approved; manager, member and contractor are refused, a stranger is not found; Approvals and Expenses show the waiting state; a non-reimbursable expense never waits; acceptance is recorded once in the Activity log under a double click and cleared by an edit; nobody accepts their own while another could. Tests: `test/pages/expenses.test.ts`, "accepted for payroll", "nobody accepts their own while another could", "with the week, as before, nothing waits for payroll".
+- [x] The tax year's miles: miles in the tax year to date and the amount above HMRC's approved amount, 55p to 10,000 miles and 25p after, from the dated seed; gov.uk's 12,000 miles is £6,000; the approved amount never exceeds the rate × the miles and a claim crossing 10,000 splits at it (property); 5 and 6 April; a claim on 5 April 2026 at 45p. Test: `test/expenses/mileage.test.ts`.
+- [x] Contract sheet: an Expenses section with the mileage rate, the expense check and each category's limits, for owners and admins; those who see pay read them; a manager's page and data carry no rate or limit. Tests: `test/pages/contracts.test.ts`, "the contract's expense rules (TS-098e)".
+- [x] `e2e/expense-rules.spec.ts`: the rate and a limit set by the keyboard with `fill()`, an over-limit mileage claim filed, and Finance accepting it for payroll by the keyboard; axe at 390px and 1280px in both schemes, 6 passed; screenshots in `cmux-assets/browser/timesifier/TS-098e/`.
+- [ ] The owner looks at the result.
+
 ### TS-098a · Contracts and their changes
 
 Builder: an AI session on branch `ts-098a-contracts`, pull request #111. Decision 74; `research/contracts-model.md` section 9. Migration `0039_contracts`, kept at 0039 for the merge train to renumber.
