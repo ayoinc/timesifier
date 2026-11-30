@@ -48,6 +48,8 @@ import { LinkTabs } from "~/components/LinkTabs";
 import { PeriodStepper } from "~/components/PeriodStepper";
 import { Select } from "~/components/Select";
 import { TextField } from "~/components/TextField";
+import { workingTimeFlag } from "~/contracts/working-time";
+import { overWorkingTimeOf } from "~/contracts/working-time.server";
 import { type OrganisationScope, organisationScope } from "~/db";
 import { expenseTotalsOf } from "~/expenses/expenses.server";
 import { nothingExpected } from "~/leave/days";
@@ -107,6 +109,8 @@ import { useOrganisation } from "./useOrganisation";
 // status now, and their addresses (`?tab=`) are sent to it. Time that is
 // overtime is shown apart from regular time under each figure, "7:30 + 1:00
 // overtime", so it is seen before it is approved (TS-095).
+// A person held to the 48-hour week whose tracked time over the 17 weeks
+// before this one averages more is flagged on their row (TS-098c).
 //
 // Time off waiting lists the requests for leave the viewer decides, each with
 // the notice it gave, and beside them the requests for overtime and weekend
@@ -171,7 +175,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const viewed = await viewedPeriod(membership, opened, 0, now);
 	const leavePeople = await leaveDecidablePeople(scope, organisation, access);
 	const todayOf = (person: { timeZone: string }) => dayOf(now, person.timeZone);
-	const [approvals, time, leave, leaveRequests, work, spent] = await Promise.all([
+	const [approvals, time, leave, leaveRequests, work, spent, overWorkingTime] = await Promise.all([
 		approvalsFor(scope, people, viewed.period, viewed.today),
 		timeByProject(scope, people, viewed.period, now),
 		leaveContext(
@@ -189,6 +193,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			viewed.period.startsOn,
 			viewed.period.endsOn,
 		),
+		// A 17-week average over 48 hours, flagged on each person's row (TS-098c).
+		overWorkingTimeOf(scope, access, people, viewed.current.startsOn, viewed.today, now),
 	]);
 	// What waits on managers who are on leave today waits on owners and admins,
 	// and they are told so (D6, decision 48).
@@ -262,6 +268,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		waits: string | null;
 		/** Of a week held in parts (TS-117), each project part and where it stands; null for one decided whole. */
 		parts: string[] | null;
+		/** What the person is flagged for, whatever their week: a 17-week average over 48 hours (TS-098c). */
+		flags: string[];
 		/** Whether the whole week is approved, so an owner or admin may reopen it. */
 		reopenable: boolean;
 	};
@@ -272,6 +280,14 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		if (!own) return null;
 		const billable = own.billable.length > 0 ? `, ${moneyWords(own.billable)} billable` : "";
 		return `Expenses: ${moneyWords(own.total)}${billable}`;
+	};
+	/** What `person` is flagged for, under the name their row shows. */
+	const flagsOf = (person: Pick<Person, "id" | "name" | "address">) => {
+		const tracked = overWorkingTime.get(person.id);
+		const name = person.address ? shownName({ email: person.address }) : person.name;
+		return [tracked === undefined ? null : workingTimeFlag(name, tracked)].filter(
+			(flag) => flag !== null,
+		);
 	};
 	const row = (
 		person: Pick<Person, "id" | "name" | "email" | "address">,
@@ -309,6 +325,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 							: `${PART_STATUS_LABELS[part.status].toLowerCase()} by ${part.decidedBy}`
 					}`,
 			) ?? null,
+		flags: flagsOf(person),
 		reopenable,
 	});
 	const decided = (p: (typeof approvals.decided)[number]) =>
@@ -1223,6 +1240,11 @@ function PeopleApprovals({ loaderData }: { loaderData: PeopleLoaded }) {
 													{p.detail}
 													{p.overLimit && <span className="block text-error">{p.overLimit}</span>}
 													{p.waits && <span className="block">{p.waits}</span>}
+													{p.flags.map((flag) => (
+														<span key={flag} className="block text-error">
+															{flag}
+														</span>
+													))}
 													{p.comment && <span className="block wrap-anywhere">“{p.comment}”</span>}
 													{p.parts?.map((part) => (
 														<span key={part} className="block wrap-anywhere">
