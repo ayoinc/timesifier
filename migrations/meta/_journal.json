@@ -358,6 +358,13 @@
 			"when": 1796082550608,
 			"tag": "0051_leave_requests_outlive_membership",
 			"breakpoints": true
+		},
+		{
+			"idx": 51,
+			"version": "6",
+			"when": 1796082559490,
+			"tag": "0052_work_requests_outlive_membership",
+			"breakpoints": true
 		}
 	]
 }
