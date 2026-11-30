@@ -514,9 +514,9 @@ describe("the export", () => {
 			endedAt: new Date(Date.parse("2026-10-09T00:00:00Z") + i * 120_000 + 90_000),
 			spentOn: "2026-10-09",
 		}));
-		// D1 binds at most 100 values a statement: eight entries an insert.
-		for (let at = 0; at < many.length; at += 8)
-			await scope.timeEntries.insert(many.slice(at, at + 8));
+		// D1 binds at most 100 values a statement, and an entry binds 16: six entries an insert.
+		for (let at = 0; at < many.length; at += 6)
+			await scope.timeEntries.insert(many.slice(at, at + 6));
 		const { rows } = await exported(linus, WEEK);
 		expect(rows).toHaveLength(451);
 		expect(new Set(rows.map((row) => row.entry_id)).size).toBe(451);

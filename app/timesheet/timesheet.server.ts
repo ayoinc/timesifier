@@ -546,7 +546,11 @@ async function dayData(
 		submission.state === "returned"
 			? await heldWeeksOn(scope, userId, daysFrom(period.startsOn, period.endsOn), zone)
 			: [];
-	const submitted = await everSubmittedDays(scope, userId, daysFrom(period.startsOn, period.endsOn));
+	const submitted = await everSubmittedDays(
+		scope,
+		userId,
+		daysFrom(period.startsOn, period.endsOn),
+	);
 	const { days, total } = weekSheet(ofPeriod, daysFrom(period.startsOn, period.endsOn), now);
 	const rule = rules.find((r) => r.day === day);
 	const fits =

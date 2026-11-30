@@ -682,7 +682,9 @@ describe("submitting a week (TS-046)", () => {
 
 		expect(await post({ intent: "withdraw", startsOn: "2026-11-09" })).toBe(200);
 		expect(await status()).toBe("withdrawn");
-		expect(await post({ intent: "delete", entryId: id })).toBe(200);
+		// The week was submitted, so a deletion now says why (TS-151).
+		expect(await post({ intent: "delete", entryId: id })).toBe(400);
+		expect(await post({ intent: "delete", entryId: id, reason: "Logged twice" })).toBe(200);
 		expect(await events()).toEqual([
 			{ action: "submitted", actor: ada.user.id },
 			{ action: "withdrawn", actor: ada.user.id },

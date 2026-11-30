@@ -1282,7 +1282,9 @@ function PeopleApprovals({ loaderData }: { loaderData: PeopleLoaded }) {
 															{part}
 														</span>
 													))}
-													{p.changes && <ChangesSinceReturn changes={p.changes} name={p.person.name} />}
+													{p.changes && (
+														<ChangesSinceReturn changes={p.changes} name={p.person.name} />
+													)}
 													{p.expenses && (
 														<span className="block">
 															<Link
@@ -1724,17 +1726,17 @@ function ChangesSinceReturn({
 	return (
 		<span className="mt-1 block">
 			<span className="block">Changed since it was returned:</span>
-			<span role="list" aria-label={`${name}'s changes since the return`} className="block">
+			<ul aria-label={`${name}'s changes since the return`} className="block">
 				{changes.map((change) => (
-					<span key={change.id} role="listitem" className="block wrap-anywhere">
+					<li key={change.id} className="block wrap-anywhere">
 						{change.when} · {change.what}
 						{change.changesText && `: ${change.changesText}`}
 						{change.reason && (
 							<span className="block text-on-surface">Reason: {change.reason}</span>
 						)}
-					</span>
+					</li>
 				))}
-			</span>
+			</ul>
 		</span>
 	);
 }

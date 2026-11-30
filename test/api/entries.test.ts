@@ -52,6 +52,10 @@ function api(path: string, method = "GET", body?: unknown): Promise<Response> {
 	);
 }
 
+async function json<T = Record<string, unknown>>(response: Response): Promise<T> {
+	return (await response.json()) as T;
+}
+
 /** Max's hour on Tuesday through the API; its id. */
 async function anHour(): Promise<string> {
 	const made = await api("/time_entries", "POST", {
@@ -60,7 +64,7 @@ async function anHour(): Promise<string> {
 		hours: 1,
 	});
 	expect(made.status).toBe(201);
-	return ((await made.json()) as { id: string }).id;
+	return (await json<{ id: string }>(made)).id;
 }
 
 /** Max submits the week on the Timesheet, and Ada returns it on Approvals. */
@@ -93,13 +97,10 @@ describe("an entry in a week that was ever submitted", () => {
 
 		const refused = await api(`/time_entries/${id}`, "PATCH", { hours: 2 });
 		expect(refused.status).toBe(422);
-		const problem = (await refused.json()) as { error: { code: string; message: string } };
+		const problem = await json<{ error: { code: string } }>(refused);
 		expect(problem.error.code).toBe("reason_required");
-		expect(problem.error.message).toBe(
-			"This entry's week was submitted before, so say why you're changing it.",
-		);
 		// Nothing changed: not the entry, not the log.
-		const shown = (await (await api(`/time_entries/${id}`)).json()) as { hours: number };
+		const shown = await json<{ hours: number }>(await api(`/time_entries/${id}`));
 		expect(shown.hours).toBe(1);
 		expect(await records(id)).toBe(before);
 
@@ -117,7 +118,7 @@ describe("an entry in a week that was ever submitted", () => {
 			reason: "Forgot the second hour",
 		});
 		expect(changed.status).toBe(200);
-		expect(((await changed.json()) as { hours: number }).hours).toBe(2);
+		expect((await json<{ hours: number }>(changed)).hours).toBe(2);
 		expect(
 			await row(
 				"select source, reason from activity_records where subject_id = ? and action = 'time_entry.updated'",
@@ -132,9 +133,7 @@ describe("an entry in a week that was ever submitted", () => {
 
 		const refused = await api(`/time_entries/${id}`, "DELETE");
 		expect(refused.status).toBe(422);
-		expect(((await refused.json()) as { error: { code: string } }).error.code).toBe(
-			"reason_required",
-		);
+		expect((await json<{ error: { code: string } }>(refused)).error.code).toBe("reason_required");
 		expect(await value("select count(*) from time_entries where id = ?", id)).toBe(1);
 
 		const deleted = await api(

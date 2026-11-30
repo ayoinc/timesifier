@@ -1589,3 +1589,37 @@ Decided on 2026-11-30, on card TS-150, from the owner's answer C1 of that day (`
 | Keep everything until the organisation deletes it         | Meets every minimum, and keeps personal data, sick leave among it, for no purpose: against storage limitation. |
 
 **What it costs.** Records live four years longer than before; at today's sizes, rows in the thousands. The privacy notice, `/security` and `/dpa` carry the date 30 November 2026.
+
+### 87. The entry's history: how its times were made, a reason for each correction, and a week "ever submitted" read from its steps
+
+Decided on 2026-11-30 for TS-151 (research/workforce/compliance.md §2.1, §2.2, §3.1 and §3.11; the owner's answer to compliance question C3; attendance §3.1).
+
+**How the times were made.** `time_entries.times_from` is one of `timer`, `set`, `typed`, `import` or `unknown` (migration `0053_entry_history`, added in place, with a column CHECK). Only `timer` and `set` are real instants; the rest and break checks to come read only those (compliance §3.1). Each writer sets it, and nobody writes it directly:
+
+| Writer                                                                       | `times_from`                     |
+| ---------------------------------------------------------------------------- | -------------------------------- |
+| The timer, and the overtime remainder its stop splits off                    | `timer`                          |
+| A calendar slot, or Track time with a start                                  | `set`                            |
+| The API's `POST /time_entries` with `started_at`                             | `set`                            |
+| The API's `POST` without `started_at`, a new grid cell, a copied day or week | `typed`                          |
+| A CSV import                                                                 | `import`                         |
+| An entry from before 0053                                                    | `unknown`, unless filled (below) |
+
+A change follows `timesFromAfter` (`app/time/times-from.ts`): times the person names (the Day view's sheet, the API's `started_at` or `ended_at`) make an entry `set`; a new length alone (a grid cell, the API's `hours`) keeps the start, so a `timer` entry becomes `set` (attendance §3.1, rule 3) and any other keeps its value; a start Timesifier moved to fit the day (`placeOnDay`) makes it `typed`; a change that moves neither keeps it. Undo puts a deleted entry back with its value.
+
+**The backfill.** 0053 makes an entry `timer` where the activity log has its `time_entry.started` row, or `set` where a later `time_entry.updated` row moved its start or end; every other entry stays `unknown`. Two kinds of timer entry stay `unknown`: invoiced ones, because 0016's backstop (`time_entries_invoiced_unchanged`) refuses any update of an invoiced row and lifting it would take a migration that ships alone; and those older than the log's 730 days. That is the conservative reading: `unknown` counts as placed, so a check skips the day rather than judge it.
+
+**A reason for each correction.** A change to, or a deletion of, an entry whose day lies in a week that was ever submitted needs a reason, on the web and through the API (`reasonRefusal`, `app/time/corrections.server.ts`). Without one the Timesheet refuses with 400 and the API with 422 `reason_required`, and nothing changes. The reason, at most 500 characters, goes into the change's row of the activity log, `activity_records.reason`, a column added in place; the trigger that refuses an UPDATE stays, so a reason is written with its row and never after. An import's rows carry its file name as their reason. Adding an entry needs none. The reason field appears only where it is needed: in the Day view's edit sheet, a "Delete entry?" sheet, and above the Week view's grid.
+
+**"Ever submitted", from stored state.** A day is in a week that was ever submitted when a period of its person holds it and that period has a `submitted` step in `period_events` (`everSubmittedDays`). A period row is written only when it is first submitted, and neither it nor its steps are deleted while its person is a member, so the answer survives a return, a reopening and a withdrawal. `periods.status` alone could not say it: a withdrawn or returned week reads the same as before. The days of a submitted or approved week are locked anyway, so in practice the reason is asked for in a week returned, reopened or withdrawn.
+
+**Reading it.** `ENTRY_FIELDS` gains `spentOn`, so a move to another day is recorded as one ("Day"). The entry's History page and the Activity log show each row's reason, and the activity CSV gains a `reason` column. A pending week on Approvals that was returned or reopened lists its person's entry changes on its days since the last return, each with its reason (`changesSinceReturn`, `app/approvals/changes.server.ts`), or says it was not changed. Who reads them is as before (compliance §5): owners, admins and Finance everyone's, a manager their teams' people, a person their own.
+
+**Tests.** `test/time/times-from.test.ts`, `test/activity/entries.test.ts` ("a move to another day is recorded"), `test/pages/timesheet-history.test.ts` ("reason after a return", and one case a role), `test/api/entries.test.ts` ("PATCH needs a reason"), and `e2e/timesheet.spec.ts` ("returned, corrected with a reason, approved, history shown").
+
+| Option                                          | Evidence                                                                            |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `period_events` has a `submitted` step (chosen) | Kept for good, only added to; one indexed read a writer.                            |
+| `periods.status`                                | Cannot tell a withdrawn week from one never decided, nor a returned week's history. |
+| A flag on `periods`                             | A new column saying what the steps already say.                                     |
+| A reason for every change                       | Owner question C3: only a week someone may have read asks why.                      |

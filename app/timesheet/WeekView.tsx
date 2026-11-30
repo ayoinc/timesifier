@@ -163,9 +163,7 @@ export function WeekView({ data, slug, aim }: { data: WeekData; slug: string; ai
 						<div className="mt-4 max-w-120">
 							<ReasonField
 								value={reason}
-								onChange={(text) =>
-									setReasonByWeek((all) => ({ ...all, [period.startsOn]: text }))
-								}
+								onChange={(text) => setReasonByWeek((all) => ({ ...all, [period.startsOn]: text }))}
 							/>
 						</div>
 					)}

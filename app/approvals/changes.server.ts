@@ -57,16 +57,11 @@ export async function changesSinceReturn(
 		const since = new Date(Math.max(...back));
 		const records = await scope.activityRecords.select(
 			(r) =>
-				and(
-					eq(r.ownerId, week.userId),
-					eq(r.subjectType, "time_entry"),
-					gt(r.createdAt, since),
-				),
+				and(eq(r.ownerId, week.userId), eq(r.subjectType, "time_entry"), gt(r.createdAt, since)),
 			{ orderBy: (r) => [r.createdAt, r.id] },
 		);
 		const ids = [...new Set(records.map((r) => r.subjectId))];
-		const entries =
-			ids.length === 0 ? [] : await scope.timeEntries.select((e) => among(e.id, ids));
+		const entries = ids.length === 0 ? [] : await scope.timeEntries.select((e) => among(e.id, ids));
 		const dayOf = new Map(entries.map((e) => [e.id, e.spentOn]));
 		const inWeek = records.filter((r) => {
 			const day = dayOfRecord(r.summary, dayOf.get(r.subjectId));

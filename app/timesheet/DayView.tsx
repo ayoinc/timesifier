@@ -41,8 +41,8 @@ import { dayNumber, useClockFormat, useDayFormat, usePeriodFormat } from "./form
 import { GettingStartedList, usePutAwayAnswer } from "./GettingStarted";
 import { elapsedSeconds, useNow } from "./live";
 import { PENDING_PROJECT_NAME, usePendingTimer } from "./pending";
-import { PeriodHeader } from "./Submission";
 import { ReasonField } from "./ReasonField";
+import { PeriodHeader } from "./Submission";
 import { durationOf, type SheetEntry } from "./sheets";
 import { ShortcutsSheet, useTimesheetKeys } from "./shortcuts";
 import { useTrackTime } from "./TrackTime";
@@ -395,8 +395,8 @@ export function DayView({ data, slug, aim }: { data: DayData; slug: string; aim:
 				{deleting && (
 					<>
 						<p>
-							{projectName(deleting.projectId, deleting.workPackageId)},{" "}
-							{clock(deleting.startedAt)}–{deleting.endedAt ? clock(deleting.endedAt) : ""}
+							{projectName(deleting.projectId, deleting.workPackageId)}, {clock(deleting.startedAt)}
+							–{deleting.endedAt ? clock(deleting.endedAt) : ""}
 						</p>
 						<ReasonField />
 					</>

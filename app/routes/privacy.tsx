@@ -310,9 +310,10 @@ export default function Privacy({
 		"The activity log": (
 			<>
 				A record of each change made in the organisation, by a person, through the API, by an import
-				or by Timesifier itself: who made it, how, what was changed, whose record it was, and the
-				values before and after. Words a person typed, such as a description, a note or a comment,
-				are never copied into it: the log says only that they changed.
+				or by Timesifier itself: who made it, how, what was changed, whose record it was, the values
+				before and after, and, for a correction to a week already submitted, the reason given for
+				it. Other words a person typed, such as a description, a note or a comment, are never copied
+				into it: the log says only that they changed.
 			</>
 		),
 		"Timesifier's brand": (

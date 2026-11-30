@@ -42,9 +42,7 @@ export async function everSubmittedDays(
 		),
 	);
 	const submitted = periods.filter((p) => steps.some((step) => step.periodId === p.id));
-	return new Set(
-		days.filter((day) => submitted.some((p) => p.startsOn <= day && day <= p.endsOn)),
-	);
+	return new Set(days.filter((day) => submitted.some((p) => p.startsOn <= day && day <= p.endsOn)));
 }
 
 /** A reason as it is kept: its text trimmed, or null when there is none. */

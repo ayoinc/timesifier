@@ -694,10 +694,10 @@ describe("hours to date (TS-057)", () => {
 					end: runs ? null : start + Math.floor(next() * 10 * 3_600_000),
 				});
 			}
-			// Nine rows at a time: D1 binds at most 100 values to a statement.
-			for (let at = 0; at < entries.length; at += 9) {
+			// Six rows at a time: D1 binds at most 100 values to a statement, and an entry binds 16.
+			for (let at = 0; at < entries.length; at += 6) {
 				await scope.timeEntries.insert(
-					entries.slice(at, at + 9).map((e) => ({
+					entries.slice(at, at + 6).map((e) => ({
 						userId: e.userId,
 						projectId: e.projectId,
 						startedAt: new Date(e.start),

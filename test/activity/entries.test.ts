@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { organisationScope } from "~/db";
-import { addHours, deleteEntry, editEntry, ENTRY_FIELDS } from "~/time/manual.server";
+import { addHours, deleteEntry, ENTRY_FIELDS, editEntry } from "~/time/manual.server";
 import { captureEmail } from "../auth/harness";
 import { freshDatabase } from "../db/database";
 import { createOrganisation, row } from "../organisations/harness";
@@ -73,9 +73,7 @@ describe("an entry's day in the activity log", () => {
 		expect(update.after.spentOn).toBe("2026-11-11");
 
 		// The entry's history says it in words.
-		const history = textOf(
-			await (await open(`/app/${acme.slug}/history?entry=${id}`, ada)).text(),
-		);
+		const history = textOf(await (await open(`/app/${acme.slug}/history?entry=${id}`, ada)).text());
 		expect(history).toMatch(/Day: [^·]*10 Nov[^·]*→[^·]*11 Nov/);
 
 		expect((await deleteEntry(scope, ada.user.id, id)).ok).toBe(true);

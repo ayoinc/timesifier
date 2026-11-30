@@ -395,6 +395,8 @@ describe("returning one part and submitting it again", () => {
 				minutes: 120,
 				zone,
 				now: NOW,
+				// The week was submitted, so its correction says why (TS-151).
+				reason: "Two hours, not one",
 			}),
 		).toMatchObject({ ok: true });
 		expect(
