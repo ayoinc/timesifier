@@ -1,5 +1,11 @@
 import type { SQL } from "drizzle-orm";
 
+import {
+	activityExpiry,
+	HELD,
+	PAY_CLASS_SUBJECTS,
+	payClassActivityExpiry,
+} from "~/compliance/keeping";
 import type { ActivitySummary, ActivityValue, OrganisationScope } from "~/db";
 
 import type { ActivityAction, ActivitySource, SubjectType } from "./actions";
@@ -10,19 +16,14 @@ import type { ActivityAction, ActivitySource, SubjectType } from "./actions";
  * is about, and what it was before and after. A write and its row go in the
  * same D1 batch where the write is batched (`recordStatement`), so neither
  * lands without the other; elsewhere the row is written once the change is.
- * Rows are never changed (a trigger refuses an UPDATE) and are kept for
- * `ACTIVITY_RETENTION_DAYS`.
+ * Rows are never changed (a trigger refuses an UPDATE) and are kept by their
+ * retention class (`app/compliance/keeping.ts`).
  *
  * Free text a person typed is never copied into the log: a description, a
  * note or a comment that changed is recorded as the marker `"changed"`. Two
  * administrators' statements are kept as `after.reason`: why the lock date
  * moved back, and why approved leave that had begun was cancelled (TR-04).
  */
-
-/** How long a row is kept: two years (owner decision, TS-064). */
-export const ACTIVITY_RETENTION_DAYS = 730;
-
-const DAY = 24 * 60 * 60 * 1000;
 
 /** The fields whose text is never recorded, only that it changed. */
 export const REDACTED_FIELDS: readonly string[] = ["description", "notes", "comment"];
@@ -189,21 +190,28 @@ export async function record(
 	await scope.activityRecords.insert(rowOf(actor, action, subject, summary, source));
 }
 
-/** The instant before which a row is no longer kept, for a clean-up running at `now`. */
-export function activityExpiry(now: Date): Date {
-	return new Date(now.getTime() - ACTIVITY_RETENTION_DAYS * DAY);
-}
-
 /**
- * Deletes the rows of every organisation older than `ACTIVITY_RETENTION_DAYS`
- * at `now`, and returns how many went. It is the one statement that crosses
- * organisations on purpose, so it is plain SQL rather than a scoped accessor.
- * TS-033's daily job runs it.
+ * Deletes the rows of every organisation whose class has run out at `now`
+ * (TS-150, `app/compliance/keeping.ts`), and returns how many went: a record
+ * about time, leave, requests for work, contracts, expenses, invoices,
+ * payments, memberships or holds is kept with the pay class, any other for
+ * two calendar years. A record about a person whose records are held stays.
+ * It is the one statement that crosses organisations on purpose, so it is
+ * plain SQL rather than a scoped accessor. TS-033's daily job runs it.
  */
 export async function deleteExpiredActivity(database: D1Database, now: Date): Promise<number> {
 	const result = await database
-		.prepare("delete from activity_records where created_at < ?1")
-		.bind(activityExpiry(now).getTime())
+		.prepare(
+			`delete from activity_records as a
+			where not ${HELD("a", "owner_id")}
+				and case when a.subject_type in (select value from json_each(?3))
+					then a.created_at < ?2 else a.created_at < ?1 end`,
+		)
+		.bind(
+			activityExpiry(now).getTime(),
+			payClassActivityExpiry(now).getTime(),
+			JSON.stringify(PAY_CLASS_SUBJECTS),
+		)
 		.run();
 	return result.meta.changes;
 }

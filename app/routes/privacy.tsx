@@ -1,11 +1,14 @@
 import { env } from "cloudflare:workers";
 import type { ReactNode } from "react";
-
-import { ACTIVITY_RETENTION_DAYS } from "~/activity/activity.server";
 import { INVITATION_LIFETIME_SECONDS } from "~/auth/invitation-email";
 import { configuredProviders, PROVIDER_NAMES, type Provider } from "~/auth/providers";
 import { CODE_LIFETIME_SECONDS } from "~/auth/sign-in-code-email";
 import { browserErrorNotice } from "~/browser-errors/report";
+import {
+	ABSENCE_KEEP_YEARS,
+	ACTIVITY_KEEP_YEARS,
+	PAY_CLASS_KEEP_YEARS,
+} from "~/compliance/keeping";
 import { PROCESSED_FOR_ORGANISATIONS, STORED, type StoredTerm } from "~/db/personal-data";
 import { EXPORT_KEEP_DAYS } from "~/exports/paths";
 import { ENTRY_DAYS_BACK, LEAVE_DAYS_BACK } from "~/integrations/feeds.server";
@@ -69,7 +72,6 @@ export function loader({ request }: Route.LoaderArgs) {
 		/** The providers this deployment offers to sign in with; none on a preview. */
 		providers: configuredProviders(env),
 		facts: {
-			activityDays: ACTIVITY_RETENTION_DAYS,
 			notificationDays: NOTIFICATION_RETENTION_DAYS,
 			webhookSwitchOff: SWITCH_OFF_AFTER,
 			documentEmails: DOCUMENT_EMAILS.max,
@@ -82,7 +84,7 @@ export function loader({ request }: Route.LoaderArgs) {
 }
 
 /** This version of the notice. */
-const VERSION = { date: "2026-11-27", inWords: "27 November 2026" };
+const VERSION = { date: "2026-11-30", inWords: "30 November 2026" };
 
 const INVITATION_DAYS = INVITATION_LIFETIME_SECONDS / (24 * 60 * 60);
 
@@ -186,11 +188,11 @@ export default function Privacy({
 		),
 		Leave: (
 			<>
-				Each request for leave: whose it is, the kind of leave (sick leave is one), its days and
-				half days, the note given with it, how much notice it gave and the reason given when that
-				was short, and who decided or cancelled it, when and what they said. The organisation's
-				kinds of leave with their allowances, its public holidays, and the working week it kept
-				before its work schedules.
+				Each request for leave: whose it is, the kind of leave (sick leave is one, and is data about
+				health), its days and half days, the note given with it, how much notice it gave and the
+				reason given when that was short, and who decided or cancelled it, when and what they said.
+				The organisation's kinds of leave with their allowances, its public holidays, and the
+				working week it kept before its work schedules.
 			</>
 		),
 		"Work schedules": (
@@ -216,6 +218,13 @@ export default function Privacy({
 				admin makes to a person's annual leave in a leave year: how much more or less, the reason
 				they give, who made it and when. Whoever reads the contract reads its adjustments, and the
 				person reads their own on Time off.
+			</>
+		),
+		"Holds on records": (
+			<>
+				A hold an owner or admin places on one person's records, for example while a tribunal claim
+				is open, so that nothing of theirs is deleted for its age: whose records, the reason given,
+				who placed it and when, and who lifted it and when.
 			</>
 		),
 		"Projects, tasks and budgets": (
@@ -664,8 +673,8 @@ export default function Privacy({
 					<Row term="Your organisation's work">
 						<p>
 							Until it is deleted in Timesifier, or the organisation is. Nothing in it is deleted
-							for its age, except the activity log, notifications, the exports of everything and
-							contracts.
+							for its age, except the activity log, notifications, the exports of everything,
+							contracts, leave and requests for work, as below.
 						</p>
 						<ul className="mt-2 list-disc ps-6">
 							<li>
@@ -676,11 +685,25 @@ export default function Privacy({
 								membership.
 							</li>
 							<li>
-								A contract that has ended is kept, with its changes, until three years after the end
-								of the tax year (5 April) in which it ended, as HMRC asks of payroll records, and
-								then deleted by a job that runs every day. A contract with no end is kept until it
-								has one. Adjustments to a person's leave stay after they leave, as their contracts
-								do, and are deleted with the last of their contracts in the organisation.
+								A contract that has ended is kept, with its changes, until 5 April{" "}
+								{PAY_CLASS_KEEP_YEARS} years after the end of the tax year in which it ended, as an
+								employer's pay, holiday and minimum wage records must be, and then deleted by a job
+								that runs every day. A contract with no end is kept until it has one. Adjustments to
+								a person's leave stay after they leave, as their contracts do, and each is deleted
+								on 5 April {PAY_CLASS_KEEP_YEARS} years after the end of the tax year its leave year
+								ends in.
+							</li>
+							<li>
+								A request for leave is deleted on 5 April {PAY_CLASS_KEEP_YEARS} years after the end
+								of the tax year of its last day, and a request for sick or parental leave{" "}
+								{ABSENCE_KEEP_YEARS} years after, as HMRC asks of absence records. A request for
+								overtime, weekend or holiday work is deleted {PAY_CLASS_KEEP_YEARS} years after, as
+								leave is. Each by a job that runs every day.
+							</li>
+							<li>
+								An owner or admin can hold a person's records, saying why, for example while a
+								tribunal claim is open. While the hold is open, nothing of that person's is deleted
+								for its age.
 							</li>
 							<li>
 								A person can delete their own time entry or expense while it is not locked by an
@@ -699,8 +722,10 @@ export default function Privacy({
 						</ul>
 					</Row>
 					<Row term="The activity log">
-						Each record is deleted {facts.activityDays} days after it was made, by a job that runs
-						every day.
+						A record about time, leave, requests for work, contracts, expenses, invoices, payments,
+						members or holds is deleted on 5 April {PAY_CLASS_KEEP_YEARS} years after the end of the
+						tax year it was made in; any other record {ACTIVITY_KEEP_YEARS} years after it was made.
+						Each by a job that runs every day, and none about a person whose records are held.
 					</Row>
 					<Row term="Deleting an organisation">
 						An owner can delete an organisation. Everything in it goes at once: its memberships,

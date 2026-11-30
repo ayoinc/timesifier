@@ -1,4 +1,5 @@
 import { deleteExpiredActivity } from "~/activity/activity.server";
+import { deleteExpiredRecords } from "~/compliance/keeping.server";
 import { deleteExpiredContracts } from "~/contracts/contracts.server";
 import { platformData } from "~/db";
 import { advanceExports, deleteExpiredExports } from "~/exports/job.server";
@@ -102,6 +103,7 @@ export async function scheduled(controller: ScheduledController, env: Env): Prom
 			signIns: () => platformData.deleteOldSignIns(env.DB, new Date(now)),
 			notifications: () => deleteExpiredNotifications(new Date(now)),
 			contracts: () => deleteExpiredContracts(env.DB, new Date(now)),
+			records: () => deleteExpiredRecords(env.DB, new Date(now)),
 			lapsedAssignments: () => deleteLapsedAssignments(env.DB, new Date(now)),
 			toilExpiries: () => recordToilExpiries(env.DB, new Date(now)),
 			domains: () => recheckDomains(new Date(now)),

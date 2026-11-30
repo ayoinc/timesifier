@@ -160,6 +160,9 @@ export const ActivityAction = z.enum([
 	"leave_adjustment.added",
 	// TS-098c: time off in lieu that expired unused, recorded by the daily job.
 	"toil.expired",
+	// TS-150: a hold on a person's records placed, with its reason, and lifted.
+	"record_hold.placed",
+	"record_hold.lifted",
 ]);
 export type ActivityAction = z.infer<typeof ActivityAction>;
 
@@ -199,6 +202,7 @@ export const SubjectType = z.enum([
 	"contract",
 	"leave_adjustment",
 	"toil",
+	"record_hold",
 ]);
 export type SubjectType = z.infer<typeof SubjectType>;
 

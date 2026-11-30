@@ -111,11 +111,17 @@ it("the privacy notice names contracts and pay: what is stored, who sees it, and
 	);
 	// How long it is kept, and that it stays when the person leaves.
 	expect(notice).toContain("and so do their contracts, which are payroll records.");
+	// TS-150: the pay class, seven years after the tax year.
 	expect(notice).toContain(
-		"A contract that has ended is kept, with its changes, until three years after the end of the tax year (5 April) in which it ended",
+		"A contract that has ended is kept, with its changes, until 5 April 7 years after the end of the tax year in which it ended",
 	);
 	expect(notice).toContain(
-		"Adjustments to a person's leave stay after they leave, as their contracts do, and are deleted with the last of their contracts in the organisation.",
+		"Adjustments to a person's leave stay after they leave, as their contracts do, and each is deleted on 5 April 7 years after the end of the tax year its leave year ends in.",
+	);
+	// Holds on records (TS-150): what is stored.
+	expect(notice).toContain("Holds on records");
+	expect(notice).toContain(
+		"While the hold is open, nothing of that person's is deleted for its age.",
 	);
 });
 

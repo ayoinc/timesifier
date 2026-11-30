@@ -9,7 +9,6 @@ import { getTableColumns, is } from "drizzle-orm";
 import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { expect, it, vi } from "vitest";
 import { ActivitySource } from "~/activity/actions";
-import { ACTIVITY_RETENTION_DAYS } from "~/activity/activity.server";
 import { signInCodeEmail } from "~/auth/sign-in-code-email";
 import { builtInPlatformBrand } from "~/brand/platform-brand.server";
 import {
@@ -21,7 +20,12 @@ import {
 } from "~/browser-errors/report";
 import { BrowserErrorReportSchema } from "~/browser-errors/report.server";
 import { mayCreateProject } from "~/clients/managers.server";
-import { CONTRACT_KEEP_YEARS, TAX_YEAR_END } from "~/contracts/contracts";
+import {
+	ABSENCE_KEEP_YEARS,
+	ACTIVITY_KEEP_YEARS,
+	PAY_CLASS_KEEP_YEARS,
+	TAX_YEAR_END,
+} from "~/compliance/keeping";
 import { STORED } from "~/db/personal-data";
 import * as schema from "~/db/schema";
 import { uuidv7 } from "~/db/uuidv7";
@@ -366,14 +370,17 @@ it("the notice says activity records are deleted after the retention the daily j
 	const acme = await createOrganisation(ada.cookie, "Acme");
 	const DAY = 24 * 60 * 60 * 1000;
 	const now = Date.parse("2026-11-12T03:17:00Z");
-	const record = (days: number) =>
+	const record = (days: number, subject = "project") =>
 		env.DB.prepare(
-			"insert into activity_records (id, organisation_id, actor_id, source, action, subject_type, subject_id, summary, created_at) values (?, ?, null, 'system', 'project.created', 'project', ?, '{}', ?)",
+			"insert into activity_records (id, organisation_id, actor_id, source, action, subject_type, subject_id, summary, created_at) values (?, ?, null, 'system', ?, ?, ?, '{}', ?)",
 		)
-			.bind(uuidv7(), acme.id, String(days), now - days * DAY)
+			.bind(uuidv7(), acme.id, `${subject}.created`, subject, String(days), now - days * DAY)
 			.run();
-	await record(ACTIVITY_RETENTION_DAYS - 1);
-	await record(ACTIVITY_RETENTION_DAYS + 1);
+	// Two calendar years: 729 days ago is kept, 731 is not.
+	await record(729);
+	await record(731);
+	// A time entry's record is the pay class's: three years ago is kept.
+	await record(3 * 365, "time_entry");
 
 	// The trigger is one wrangler.jsonc runs, and the Worker's own handler deletes on it.
 	expect(wrangler).toContain(`"${DAILY}"`);
@@ -381,21 +388,23 @@ it("the notice says activity records are deleted after the retention the daily j
 	await worker.scheduled(createScheduledController({ scheduledTime: now, cron: DAILY }), env, ctx);
 	await waitOnExecutionContext(ctx);
 	const left = await env.DB.prepare(
-		"select subject_id from activity_records where action = 'project.created'",
+		"select subject_id from activity_records where action in ('project.created', 'time_entry.created') order by subject_id",
 	).all<{
 		subject_id: string;
 	}>();
-	expect(left.results.map((row) => row.subject_id)).toEqual([String(ACTIVITY_RETENTION_DAYS - 1)]);
+	expect(left.results.map((row) => row.subject_id)).toEqual(["1095", "729"]);
 
+	expect(ACTIVITY_KEEP_YEARS).toBe(2);
+	expect(PAY_CLASS_KEEP_YEARS).toBe(7);
 	expect(words(await page(PRIVACY_PATH))).toContain(
-		`Each record is deleted ${ACTIVITY_RETENTION_DAYS} days after it was made, by a job that runs every day.`,
+		`A record about time, leave, requests for work, contracts, expenses, invoices, payments, members or holds is deleted on 5 April ${PAY_CLASS_KEEP_YEARS} years after the end of the tax year it was made in; any other record ${ACTIVITY_KEEP_YEARS} years after it was made. Each by a job that runs every day, and none about a person whose records are held.`,
 	);
 	const security = words(await page(SECURITY_PATH));
 	expect(security).toContain(
-		`the only deletion is the daily job's: each record is deleted ${ACTIVITY_RETENTION_DAYS} days after it was made.`,
+		`the only deletion is the daily job's: a record about time, leave, requests for work, contracts, expenses, invoices, payments, members or holds is deleted on 5 April ${PAY_CLASS_KEEP_YEARS} years after the end of the tax year it was made in, any other record ${ACTIVITY_KEEP_YEARS} years after it was made, and none about a person whose records are held.`,
 	);
 	expect(security).toContain(
-		`The activity log Each record is deleted ${ACTIVITY_RETENTION_DAYS} days after it was made.`,
+		`The activity log About time, leave, requests for work, contracts, expenses, invoices, payments, members or holds: on 5 April ${PAY_CLASS_KEEP_YEARS} years after the end of the tax year it was made in. Any other: ${ACTIVITY_KEEP_YEARS} years after it was made.`,
 	);
 });
 
@@ -1044,6 +1053,7 @@ const sources = import.meta.glob<string>(
 		"../e2e/landing.spec.ts",
 		"../app/db/platform.ts",
 		"../app/contracts/contracts.ts",
+		"../app/compliance/keeping.ts",
 		"../app/**/*.server.ts",
 		"../workers/scheduled.ts",
 		"../workers/security-headers.ts",
@@ -1118,21 +1128,36 @@ it("the security page says how long each thing is kept from the constant that ke
 	expect(retention).toContain(
 		`Exports of everything Each is deleted ${EXPORT_KEEP_DAYS} days after it is made, by a job that runs every hour.`,
 	);
-	// Contracts (TS-098a): the daily job deletes those ended CONTRACT_KEEP_YEARS
-	// years before the end of a tax year ending on TAX_YEAR_END (5 April).
+	// Contracts, leave and requests for work (TS-150): the daily job deletes
+	// them by their class, years after the end of a tax year ending on
+	// TAX_YEAR_END (5 April).
 	expect(TAX_YEAR_END).toBe("04-05");
-	expect(source("../app/contracts/contracts.ts")).toMatch(
-		/return `\$\{lastOver - CONTRACT_KEEP_YEARS\}-\$\{TAX_YEAR_END\}`;/,
+	expect(PAY_CLASS_KEEP_YEARS).toBe(7);
+	expect(ABSENCE_KEEP_YEARS).toBe(3);
+	expect(source("../app/compliance/keeping.ts")).toMatch(
+		/return `\$\{lastOver - years\}-\$\{TAX_YEAR_END\}`;/,
 	);
 	expect(source("../workers/scheduled.ts")).toContain(
 		"contracts: () => deleteExpiredContracts(env.DB, new Date(now)),",
 	);
-	expect(retention).toContain(
-		`Contracts Each that has ended is deleted, with its changes, ${CONTRACT_KEEP_YEARS} years after the end of the tax year (5 April) in which it ended, by a job that runs every day.`,
+	expect(source("../workers/scheduled.ts")).toContain(
+		"records: () => deleteExpiredRecords(env.DB, new Date(now)),",
 	);
-	expect(CONTRACT_KEEP_YEARS).toBe(3);
-	expect(words(await page(PRIVACY_PATH))).toContain(
-		"A contract that has ended is kept, with its changes, until three years after the end of the tax year (5 April) in which it ended, as HMRC asks of payroll records, and then deleted by a job that runs every day.",
+	expect(retention).toContain(
+		`Contracts Each that has ended is deleted, with its changes, on 5 April ${PAY_CLASS_KEEP_YEARS} years after the end of the tax year in which it ended, by a job that runs every day. So are adjustments to leave, by their leave year.`,
+	);
+	expect(retention).toContain(
+		`Leave and requests for work Each request is deleted on 5 April ${PAY_CLASS_KEEP_YEARS} years after the end of the tax year of its last day; sick and parental leave ${ABSENCE_KEEP_YEARS} years after. By a job that runs every day.`,
+	);
+	expect(retention).toContain(
+		"Holds While an owner or admin holds a person's records, nothing of theirs is deleted for its age.",
+	);
+	const notice = words(await page(PRIVACY_PATH));
+	expect(notice).toContain(
+		`A contract that has ended is kept, with its changes, until 5 April ${PAY_CLASS_KEEP_YEARS} years after the end of the tax year in which it ended, as an employer's pay, holiday and minimum wage records must be, and then deleted by a job that runs every day.`,
+	);
+	expect(notice).toContain(
+		`A request for leave is deleted on 5 April ${PAY_CLASS_KEEP_YEARS} years after the end of the tax year of its last day, and a request for sick or parental leave ${ABSENCE_KEEP_YEARS} years after, as HMRC asks of absence records.`,
 	);
 	const copies = `Timesifier keeps no other copy of the database, a receipt or a logo, besides the export of everything an owner asks for, which is deleted ${EXPORT_KEEP_DAYS} days after it is made.`;
 	expect(words(await page(SECURITY_PATH))).toContain(copies);
@@ -1282,8 +1307,8 @@ it("the company's mail is received by Cloudflare and kept by Google in Gmail, wi
 	}
 });
 
-it("the data processing agreement binds by contract only the sub-processor it has a contract with, and is the version of 27 November 2026", async () => {
-	expect(DPA_VERSION).toEqual({ date: "2026-11-27", inWords: "27 November 2026" });
+it("the data processing agreement binds by contract only the sub-processor it has a contract with, and is the version of 30 November 2026", async () => {
+	expect(DPA_VERSION).toEqual({ date: "2026-11-30", inWords: "30 November 2026" });
 	const processor = await part(DPA_PATH, "processor");
 	expect(processor).not.toContain("binds each sub-processor");
 	expect(processor).toContain(
@@ -1296,6 +1321,13 @@ it("the data processing agreement binds by contract only the sub-processor it ha
 	const text = words(await page(DPA_PATH));
 	expect(text).toContain(`This version ${DPA_VERSION.inWords} ; first version 23 November 2026`);
 	expect(text).toContain(`This is the version of ${DPA_VERSION.inWords}.`);
+	// Sick leave is stored, and is data concerning health (TS-150): the agreement says so.
+	expect(text).toContain(
+		"One kind is data concerning health, a special category of personal data (Article 9): that a person is or was on sick leave, and when, as their requests for leave say.",
+	);
+	expect(text).toContain(
+		"contracts, leave, requests for work and the activity log are kept for as long as an employer's pay, holiday, minimum wage and working time records must be, then deleted, unless an owner or admin holds the person's records.",
+	);
 });
 
 it("the data processing agreement gives the owner's notice periods from their constants", async () => {

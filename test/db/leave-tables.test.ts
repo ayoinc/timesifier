@@ -187,21 +187,6 @@ describe("a request for leave", () => {
 		).toContain("FOREIGN KEY");
 	});
 
-	it("cannot be made for a person who is not a member", async () => {
-		const { acme, bola, acmeAnnual } = await seed();
-		expect(
-			await refusal(
-				organisationScope(database, acme.id).leaveRequests.insert({
-					userId: bola.id,
-					kindId: acmeAnnual.id,
-					startsOn: "2026-11-16",
-					endsOn: "2026-11-20",
-					status: "pending",
-				}),
-			),
-		).toContain("FOREIGN KEY");
-	});
-
 	it.each([
 		["a status that is not one", { status: "maybe" }, "leave_requests_status_known"],
 		[
@@ -228,20 +213,6 @@ describe("a request for leave", () => {
 				}),
 			),
 		).toContain(constraint);
-	});
-
-	it("goes when its person leaves the organisation, or its kind goes", async () => {
-		const { acme, ada, acmeAnnual } = await seed();
-		const scope = organisationScope(database, acme.id);
-		await scope.leaveRequests.insert({
-			userId: ada.id,
-			kindId: acmeAnnual.id,
-			startsOn: "2026-11-16",
-			endsOn: "2026-11-20",
-			status: "approved",
-		});
-		await drizzle(database).delete(memberships).where(eq(memberships.userId, ada.id));
-		expect(await scope.leaveRequests.select()).toEqual([]);
 	});
 });
 

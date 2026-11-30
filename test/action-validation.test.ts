@@ -212,6 +212,9 @@ const malformedInput: Record<string, () => Request | Promise<Request>> = {
 	// Support access lasts 24 or 72 hours; 48 is neither.
 	"routes/app/support-access": () =>
 		formFromAMember("/app/acme/settings/support", "intent=grant&hours=48"),
+	// A hold on records (TS-150) needs a reason; this sends none.
+	"routes/app/records": () =>
+		formFromAMember("/app/acme/settings/records", "intent=place&userId=x&reason="),
 	// The export of everything (TS-126) is asked for with the intent `export`; this asks for another.
 	"routes/app/export-everything": () =>
 		formFromAMember("/app/acme/settings/export", "intent=delete"),

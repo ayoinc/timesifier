@@ -4092,3 +4092,43 @@ export const leaveAdjustments = sqliteTable(
 		check("leave_adjustments_reason_length", sql`length(trim(${table.reason})) BETWEEN 1 AND 200`),
 	],
 );
+
+/**
+ * A hold on one person's records (TS-150, decision 86): while it is open
+ * (`lifted_at` null), no retention job deletes anything of theirs in the
+ * organisation, whatever its age; for example during a tribunal claim. An
+ * owner or admin places it with a reason, and lifts it; a person has at most
+ * one open hold. It refers to `users`, not `memberships`, so it outlives the
+ * membership, as the records it holds do.
+ */
+export const recordHolds = sqliteTable(
+	"record_holds",
+	{
+		id: id(),
+		organisationId: text("organisation_id")
+			.notNull()
+			.references(() => organisations.id, { onDelete: "cascade" }),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		/** Why it is held, at most 500 characters: an administrator's statement, kept as written. */
+		reason: text("reason").notNull(),
+		placedBy: text("placed_by").references(() => users.id, { onDelete: "set null" }),
+		placedAt: integer("placed_at", { mode: "timestamp_ms" }).notNull(),
+		liftedBy: text("lifted_by").references(() => users.id, { onDelete: "set null" }),
+		liftedAt: integer("lifted_at", { mode: "timestamp_ms" }),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(table) => [
+		uniqueIndex("record_holds_organisation_id_id_unique").on(table.organisationId, table.id),
+		uniqueIndex("record_holds_one_open_per_person")
+			.on(table.organisationId, table.userId)
+			.where(sql`${table.liftedAt} IS NULL`),
+		check("record_holds_reason_length", sql`length(trim(${table.reason})) BETWEEN 1 AND 500`),
+		check(
+			"record_holds_lifted_after_placed",
+			sql`${table.liftedAt} IS NULL OR ${table.liftedAt} >= ${table.placedAt}`,
+		),
+	],
+);

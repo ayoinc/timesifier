@@ -1,7 +1,10 @@
 import { env } from "cloudflare:workers";
 
-import { ACTIVITY_RETENTION_DAYS } from "~/activity/activity.server";
-import { CONTRACT_KEEP_YEARS } from "~/contracts/contracts";
+import {
+	ABSENCE_KEEP_YEARS,
+	ACTIVITY_KEEP_YEARS,
+	PAY_CLASS_KEEP_YEARS,
+} from "~/compliance/keeping";
 import { EXPORT_KEEP_DAYS } from "~/exports/paths";
 import { Document, DocumentSection, Row, Rows } from "~/landing/Document";
 import { deploymentOperator, icoReference, OperatorDetails } from "~/landing/operator";
@@ -44,24 +47,21 @@ export function meta({ matches }: Route.MetaArgs) {
 	});
 }
 
-/** The company that runs this deployment, its ICO reference if it names one, and the activity log's retention. */
+/** The company that runs this deployment, and its ICO reference if it names one. */
 export function loader() {
 	return {
 		operator: deploymentOperator(env),
 		ico: icoReference(env),
-		activityDays: ACTIVITY_RETENTION_DAYS,
 	};
 }
 
 /** The first version of the page. */
 const FIRST = { date: "2026-11-23", inWords: "23 November 2026" };
 
-/** This version of the page: the company's mail through Cloudflare Email Routing to Gmail (TS-127). */
-const VERSION = { date: "2026-11-27", inWords: "27 November 2026" };
+/** This version of the page: records kept by retention class, and holds (TS-150). */
+const VERSION = { date: "2026-11-30", inWords: "30 November 2026" };
 
-export default function Security({
-	loaderData: { operator, ico, activityDays },
-}: Route.ComponentProps) {
+export default function Security({ loaderData: { operator, ico } }: Route.ComponentProps) {
 	return (
 		<Document
 			path={SECURITY_PATH}
@@ -116,8 +116,11 @@ export default function Security({
 				</p>
 				<p>
 					The log is only added to. The database refuses any change to a record, and the only
-					deletion is the daily job's: each record is deleted {activityDays} days after it was made.
-					Who reads which records is the role's, as above.
+					deletion is the daily job's: a record about time, leave, requests for work, contracts,
+					expenses, invoices, payments, members or holds is deleted on 5 April{" "}
+					{PAY_CLASS_KEEP_YEARS} years after the end of the tax year it was made in, any other
+					record {ACTIVITY_KEEP_YEARS} years after it was made, and none about a person whose
+					records are held. Who reads which records is the role's, as above.
 				</p>
 			</DocumentSection>
 
@@ -134,7 +137,9 @@ export default function Security({
 			<DocumentSection id="retention" title="How long data is kept">
 				<Rows>
 					<Row term="The activity log">
-						Each record is deleted {activityDays} days after it was made.
+						About time, leave, requests for work, contracts, expenses, invoices, payments, members
+						or holds: on 5 April {PAY_CLASS_KEEP_YEARS} years after the end of the tax year it was
+						made in. Any other: {ACTIVITY_KEEP_YEARS} years after it was made.
 					</Row>
 					<Row term="Sign-ins">Each is deleted {SIGN_IN_DAYS} days after it was made.</Row>
 					<Row term="Notifications">
@@ -145,8 +150,18 @@ export default function Security({
 						Each is deleted {EXPORT_KEEP_DAYS} days after it is made, by a job that runs every hour.
 					</Row>
 					<Row term="Contracts">
-						Each that has ended is deleted, with its changes, {CONTRACT_KEEP_YEARS} years after the
-						end of the tax year (5 April) in which it ended, by a job that runs every day.
+						Each that has ended is deleted, with its changes, on 5 April {PAY_CLASS_KEEP_YEARS}{" "}
+						years after the end of the tax year in which it ended, by a job that runs every day. So
+						are adjustments to leave, by their leave year.
+					</Row>
+					<Row term="Leave and requests for work">
+						Each request is deleted on 5 April {PAY_CLASS_KEEP_YEARS} years after the end of the tax
+						year of its last day; sick and parental leave {ABSENCE_KEEP_YEARS} years after. By a job
+						that runs every day.
+					</Row>
+					<Row term="Holds">
+						While an owner or admin holds a person's records, nothing of theirs is deleted for its
+						age.
 					</Row>
 					<Row term="What is deleted">
 						Gone from the database at once; gone for good {TIME_TRAVEL_DAYS} days later, when Time

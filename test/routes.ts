@@ -179,6 +179,8 @@ const NARROWER: Record<string, (role: Role) => boolean> = {
 	"routes/app/reports.profitability": maySeeRates,
 	"routes/app/support-access": (role) => role === "owner",
 	"routes/app/wellbeing": (role) => role === "owner",
+	// Records kept and holds (TS-150), below Workspace settings, are the owners' and admins'.
+	"routes/app/records": (role) => role === "owner" || role === "admin",
 	// The export of everything and its ZIP (TS-126), below Workspace settings too.
 	"routes/app/export-everything": (role) => role === "owner",
 	"routes/app/export-everything.download": (role) => role === "owner",

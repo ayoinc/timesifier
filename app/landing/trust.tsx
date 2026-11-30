@@ -23,7 +23,7 @@ import {
  * in Settings. A new version is a new date here: every organisation is then
  * asked again (docs/decisions.md, entry 60).
  */
-export const DPA_VERSION = { date: "2026-11-27", inWords: "27 November 2026" } as const;
+export const DPA_VERSION = { date: "2026-11-30", inWords: "30 November 2026" } as const;
 
 /** How soon after becoming aware of a personal data breach the company tells an organisation's owners, at the latest (owner's answer 2, 23 November 2026). */
 export const BREACH_NOTICE_HOURS = 48;
