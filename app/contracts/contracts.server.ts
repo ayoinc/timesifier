@@ -2,6 +2,7 @@ import { and, eq, ne, or } from "drizzle-orm";
 
 import { changes, recordStatement } from "~/activity/activity.server";
 import { among, type OrganisationScope, type ScopedStatement, uuidv7 } from "~/db";
+import { minutesFrom } from "~/leave/entitlement";
 import { parseMoney } from "~/money/typed";
 import {
 	type Assignment,
@@ -21,8 +22,10 @@ import {
 	contractOwnsHours,
 	deletableEndedBy,
 	type EndReason,
+	LARGEST_TOIL_CAP_MINUTES,
 	MULTIPLIER_LABELS,
 	type Multiplier,
+	mayBankOvertime,
 	multipliersOf,
 	overlapOf,
 	type PriorDays,
@@ -31,7 +34,7 @@ import {
 	spansOf,
 } from "./contracts";
 import { costStatements } from "./cost.server";
-import type { ContractFields, TermsFields } from "./forms";
+import type { ContractFields } from "./forms";
 import { contractsOf, joinedOnOf } from "./read.server";
 
 /**
@@ -53,6 +56,8 @@ export type ContractChange =
 				| "schedule"
 				| "pay"
 				| "cost-rate"
+				| "contractor-toil"
+				| "toil-cap"
 				| "fixed-term-end"
 				| "ends-before-start"
 				| "outside"
@@ -91,12 +96,23 @@ export async function otherAdministrators(scope: OrganisationScope, userId: stri
 /** The terms a form gives, or the refusal of what it gives wrong. */
 async function termsOf(
 	scope: OrganisationScope,
-	fields: TermsFields,
-): Promise<ContractTerms | "pay" | "cost-rate" | "schedule"> {
+	fields: ContractFields,
+): Promise<ContractTerms | "pay" | "cost-rate" | "schedule" | "contractor-toil" | "toil-cap"> {
 	const payMinor = parseMoney(fields.pay, fields.currency);
 	if (payMinor === null) return "pay";
 	const costRateMinor = fields.costRate ? parseMoney(fields.costRate, fields.currency) : null;
 	if (fields.costRate && costRateMinor === null) return "cost-rate";
+	const banked = fields.overtimePay === "toil";
+	if (banked && !mayBankOvertime(fields.kind)) return "contractor-toil";
+	const toilCapMinutes =
+		banked && fields.toilCap ? minutesFrom(fields.toilCap, "hours", null) : null;
+	if (
+		banked &&
+		fields.toilCap &&
+		(toilCapMinutes === null || toilCapMinutes < 0 || toilCapMinutes > LARGEST_TOIL_CAP_MINUTES)
+	) {
+		return "toil-cap";
+	}
 	if (fields.scheduleId) {
 		const [schedule] = await scope.workSchedules.select((s) => eq(s.id, fields.scheduleId ?? ""), {
 			limit: 1,
@@ -118,6 +134,10 @@ async function termsOf(
 			? (fields.carryOverExpiresAfterDays ?? null)
 			: null,
 		costRateMinor,
+		// Overtime not banked has nothing to expire or cap.
+		toilExpiresAfterDays: banked ? (fields.toilExpiresAfterDays ?? null) : null,
+		toilCapMinutes: banked ? toilCapMinutes : null,
+		optedOutOf48On: fields.optedOutOf48On ?? null,
 	};
 }
 
@@ -208,6 +228,9 @@ const OPEN_FIELDS = [
 	"leaveDays",
 	"carryOverDays",
 	"carryOverExpiresAfterDays",
+	"toilExpiresAfterDays",
+	"toilCapMinutes",
+	"optedOutOf48On",
 	"endReason",
 	"changedAlone",
 	"priorDaysAtAllowance",
@@ -291,6 +314,9 @@ function openTerms(terms: ContractTerms) {
 		leaveDays: terms.leaveDays,
 		carryOverDays: terms.carryOverDays,
 		carryOverExpiresAfterDays: terms.carryOverExpiresAfterDays,
+		toilExpiresAfterDays: terms.toilExpiresAfterDays,
+		toilCapMinutes: terms.toilCapMinutes,
+		optedOutOf48On: terms.optedOutOf48On,
 	};
 }
 

@@ -68,6 +68,9 @@ function version(effectiveFrom: Day, more: Partial<ContractVersion> = {}): Contr
 		carryOverDays: 0,
 		carryOverExpiresAfterDays: null,
 		costRateMinor: null,
+		toilExpiresAfterDays: null,
+		toilCapMinutes: null,
+		optedOutOf48On: null,
 		...more,
 	};
 }

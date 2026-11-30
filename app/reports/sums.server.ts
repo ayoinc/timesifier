@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQLWrapper, sql } from "drizzle-orm";
 
 import { among, latestAmong } from "~/db";
 import type { Pricing } from "~/projects/money.server";
@@ -21,7 +21,8 @@ import { entriesIn, type ReportRequest } from "./reports.server";
  * the same rate, so pricing a line once (`priceTime`, by its minutes) is
  * pricing each of its entries and adding them up. How many lines there are is
  * bounded by people × projects × (tasks) × (rate changes in the range + 1),
- * whatever the number of entries. `byDay` adds the time of each day, alone,
+ * whatever the number of entries; Profitability keeps overtime apart by day,
+ * adding at most the days of the range. `byDay` adds the time of each day, alone,
  * by project for a week's timetable, by person for a day's people, or by
  * person and line (project and work package) for Allocation's weeks (TS-116).
  */
@@ -39,9 +40,15 @@ export interface SumsOptions {
 	/**
 	 * The rates money is priced by. Given, each line is the time of a span of
 	 * days in which none of them starts, counted on that span's first day; the
-	 * time of a project billed by task is kept apart by task.
+	 * time of a project billed by task is kept apart by task. With
+	 * `overtimeByDay`, overtime is kept apart by its day instead, for a cost
+	 * that depends on the day (TS-098c: a rest day's multiplier).
 	 */
-	money?: { rates: readonly Pick<RateRow, "effectiveFrom">[]; byTask: readonly string[] };
+	money?: {
+		rates: readonly Pick<RateRow, "effectiveFrom">[];
+		byTask: readonly string[];
+		overtimeByDay?: boolean;
+	};
 	byDay?: "day" | "day-and-project" | "day-and-person" | "day-person-and-line";
 }
 
@@ -77,6 +84,11 @@ export async function sumsOf(
 				.filter((day) => day > days.first && day <= days.last),
 		),
 	].sort();
+	// The first day of the span of rates `day` is in.
+	const spanOf = (day: SQLWrapper) =>
+		starts.length > 0
+			? sql`coalesce(${latestAmong(day, starts)}, ${days.first})`
+			: sql`${days.first}`;
 
 	const groupings: (readonly Key[])[] = [
 		money
@@ -102,10 +114,9 @@ export async function sumsOf(
 					money && money.byTask.length > 0
 						? sql`case when ${among(e.projectId, money.byTask)} then ${e.taskId} end`
 						: sql`null`,
-				span:
-					starts.length > 0
-						? sql`coalesce(${latestAmong(e.spentOn, starts)}, ${days.first})`
-						: sql`${days.first}`,
+				span: money?.overtimeByDay
+					? sql`case when ${e.overtime} = 1 then ${e.spentOn} else ${spanOf(e.spentOn)} end`
+					: spanOf(e.spentOn),
 				day: e.spentOn,
 			}),
 			(e) => ({

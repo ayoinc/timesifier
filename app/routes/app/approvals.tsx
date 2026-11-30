@@ -62,6 +62,7 @@ import {
 	type Stepped,
 } from "~/leave/leave.server";
 import { noticeLabel, WORK_KIND_LABELS } from "~/leave/rules";
+import { capFlagsOf } from "~/leave/toil.server";
 import { spanLabel } from "~/leave/words";
 import { decideWork, workToDecide } from "~/leave/work.server";
 import { parseRequest } from "~/lib/validate";
@@ -107,6 +108,8 @@ import { useOrganisation } from "./useOrganisation";
 // status now, and their addresses (`?tab=`) are sent to it. Time that is
 // overtime is shown apart from regular time under each figure, "7:30 + 1:00
 // overtime", so it is seen before it is approved (TS-095).
+// A waiting week whose overtime the cap of the person's time off in lieu
+// keeps from earning is flagged on their row (TS-098c).
 //
 // Time off waiting lists the requests for leave the viewer decides, each with
 // the notice it gave, and beside them the requests for overtime and weekend
@@ -190,6 +193,17 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			viewed.period.endsOn,
 		),
 	]);
+	// Overtime that the cap of their time off in lieu keeps from earning, flagged on a waiting week (TS-098c).
+	const capFlags = await capFlagsOf(
+		scope,
+		approvals.pending.map((p) => ({
+			id: p.person.id,
+			name: p.person.address ? shownName({ email: p.person.address }) : p.person.name,
+		})),
+		viewed.period.startsOn,
+		viewed.period.endsOn,
+		now,
+	);
 	// What waits on managers who are on leave today waits on owners and admins,
 	// and they are told so (D6, decision 48).
 	const away = isAdministrator(access.role)
@@ -262,6 +276,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		waits: string | null;
 		/** Of a week held in parts (TS-117), each project part and where it stands; null for one decided whole. */
 		parts: string[] | null;
+		/** What the person is flagged for: on a waiting week, overtime past their time off in lieu's cap (TS-098c). */
+		flags: string[];
 		/** Whether the whole week is approved, so an owner or admin may reopen it. */
 		reopenable: boolean;
 	};
@@ -272,6 +288,11 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		if (!own) return null;
 		const billable = own.billable.length > 0 ? `, ${moneyWords(own.billable)} billable` : "";
 		return `Expenses: ${moneyWords(own.total)}${billable}`;
+	};
+	/** What `person` is flagged for: on a waiting week, overtime past their time off in lieu's cap. */
+	const flagsOf = (person: Pick<Person, "id">) => {
+		const flag = query.status === "pending" ? capFlags.get(person.id) : undefined;
+		return flag ? [flag] : [];
 	};
 	const row = (
 		person: Pick<Person, "id" | "name" | "email" | "address">,
@@ -309,6 +330,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 							: `${PART_STATUS_LABELS[part.status].toLowerCase()} by ${part.decidedBy}`
 					}`,
 			) ?? null,
+		flags: flagsOf(person),
 		reopenable,
 	});
 	const decided = (p: (typeof approvals.decided)[number]) =>
@@ -1223,6 +1245,11 @@ function PeopleApprovals({ loaderData }: { loaderData: PeopleLoaded }) {
 													{p.detail}
 													{p.overLimit && <span className="block text-error">{p.overLimit}</span>}
 													{p.waits && <span className="block">{p.waits}</span>}
+													{p.flags.map((flag) => (
+														<span key={flag} className="block text-error">
+															{flag}
+														</span>
+													))}
 													{p.comment && <span className="block wrap-anywhere">“{p.comment}”</span>}
 													{p.parts?.map((part) => (
 														<span key={part} className="block wrap-anywhere">

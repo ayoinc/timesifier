@@ -61,6 +61,9 @@ export async function contractsOf(
 						carryOverDays: v.carryOverDays,
 						carryOverExpiresAfterDays: v.carryOverExpiresAfterDays,
 						costRateMinor: v.costRateMinor,
+						toilExpiresAfterDays: v.toilExpiresAfterDays,
+						toilCapMinutes: v.toilCapMinutes,
+						optedOutOf48On: v.optedOutOf48On,
 					}),
 				),
 		});

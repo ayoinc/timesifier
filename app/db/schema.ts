@@ -3864,8 +3864,9 @@ export const contracts = sqliteTable(
  * schedule from this day (a person assignment of `source_kind` `contract`);
  * none leaves their team's, role's or the organisation's. Pay is minor units
  * of `currency`; multipliers are basis points, 15000 for time and a half.
- * The carry-over columns' bounds (TS-098b) are CHECKs on the columns
- * themselves, written by hand in 0041, so the table is not rebuilt.
+ * The carry-over columns' bounds (TS-098b), and those of time off in lieu
+ * and the 48-hour opt-out (TS-098c), are CHECKs on the columns
+ * themselves, written by hand in 0041 and 0047, so the table is not rebuilt.
  */
 export const contractVersions = sqliteTable(
 	"contract_versions",
@@ -3902,6 +3903,16 @@ export const contractVersions = sqliteTable(
 		 * (TS-098d); null works it out from the pay. Its CHECK is the column's own, from 0046.
 		 */
 		costRateMinor: integer("cost_rate_minor"),
+		/**
+		 * Days after the day it was earned that time off in lieu expires (TS-098c,
+		 * decision 83); null is the default, 90 (the owner's answer 3). Read from
+		 * the version in force on the day the overtime was worked.
+		 */
+		toilExpiresAfterDays: integer("toil_expires_after_days"),
+		/** The most time off in lieu a person may hold, in minutes; null is one week of their scheduled hours. */
+		toilCapMinutes: integer("toil_cap_minutes"),
+		/** The day the person signed an opt-out of the 48-hour week, or null when they have not. */
+		optedOutOf48On: text("opted_out_of_48_on"),
 		createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),

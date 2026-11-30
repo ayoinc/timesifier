@@ -1,19 +1,47 @@
 import * as z from "zod";
 
 /**
- * The kinds of leave (TS-061). Every organisation has the same six, made by
+ * The kinds of leave (TS-061). Every organisation has the same ones, made by
  * the migration `0007_leave` and its trigger; owners and admins rename them,
  * switch them off, set a yearly allowance and say whether a request waits for a
  * decision. Nothing here reads the database.
  */
 
-/** The six kinds, in the order they are listed. `holiday` is the organisation's public holidays. */
-export const KIND_KEYS = ["annual", "sick", "study", "parental", "unpaid", "holiday"] as const;
+/**
+ * The kinds, in the order they are listed. `holiday` is the organisation's
+ * public holidays; `toil` is time off in lieu of overtime (TS-098c), whose
+ * balance overtime earns (`./toil.ts`) rather than an allowance.
+ */
+export const KIND_KEYS = [
+	"annual",
+	"sick",
+	"study",
+	"parental",
+	"unpaid",
+	"toil",
+	"holiday",
+] as const;
 export const KindKey = z.enum(KIND_KEYS);
 export type KindKey = z.infer<typeof KindKey>;
 
 /** The kind whose days are the organisation's public holidays: nobody asks for it. */
 export const HOLIDAY_KIND: KindKey = "holiday";
+
+/** The kind taken from what overtime earned, time off in lieu (TS-098c). */
+export const TOIL_KIND: KindKey = "toil";
+
+/**
+ * The kinds every organisation has now. Time off in lieu is given to every
+ * organisation by a migration of its own (TS-098c-3, decision 83) once the
+ * code that reads it is live; until then an organisation has it only where it
+ * was given by hand, and everything about it waits on its row.
+ */
+export const GIVEN_KEYS = KIND_KEYS.filter((key) => key !== TOIL_KIND);
+
+/** Whether a kind is counted against a yearly allowance: not public holidays, nor time off in lieu, which overtime earns. */
+export function hasAllowance(kind: { key: KindKey }): boolean {
+	return kind.key !== HOLIDAY_KIND && kind.key !== TOIL_KIND;
+}
 
 /** What each kind is given when an organisation is made: the migration's rows, written once more. */
 export const DEFAULT_KINDS: Record<
@@ -25,6 +53,7 @@ export const DEFAULT_KINDS: Record<
 	study: { name: "Study leave", needsApproval: true, allowanceHalfDays: null },
 	parental: { name: "Parental leave", needsApproval: true, allowanceHalfDays: null },
 	unpaid: { name: "Unpaid leave", needsApproval: true, allowanceHalfDays: null },
+	toil: { name: "Time off in lieu", needsApproval: true, allowanceHalfDays: null },
 	holiday: { name: "Public holiday", needsApproval: false, allowanceHalfDays: null },
 };
 

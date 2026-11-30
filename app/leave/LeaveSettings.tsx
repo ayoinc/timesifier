@@ -12,7 +12,7 @@ import { ACTION_LINK } from "~/shell/links";
 import { Section } from "~/shell/PageHeading";
 
 import { STARTER_MONTH_LABELS, STARTER_MONTHS, type StarterMonth } from "./entitlement";
-import { halfDaysLabel, type KindKey, LEAVE_NAME_MAX_LENGTH } from "./kinds";
+import { halfDaysLabel, hasAllowance, type KindKey, LEAVE_NAME_MAX_LENGTH } from "./kinds";
 import { heldToNotice, LONGEST_NOTICE_DAYS, noticeLabel } from "./rules";
 import { spanLabel } from "./words";
 import { startsLabel } from "./years";
@@ -168,9 +168,11 @@ export function LeaveSettings({
 										: [
 												k.enabled ? "On" : "Off",
 												k.needsApproval ? "Needs approval" : "Needs no approval",
-												k.allowanceHalfDays === null
-													? "No allowance"
-													: `${halfDaysLabel(k.allowanceHalfDays)} a year`,
+												!hasAllowance(k)
+													? "Earned by overtime"
+													: k.allowanceHalfDays === null
+														? "No allowance"
+														: `${halfDaysLabel(k.allowanceHalfDays)} a year`,
 												noticeText(k),
 											].join(" · ")
 								}
@@ -268,17 +270,24 @@ export function LeaveSettings({
 								<Checkbox name="needsApproval" value="on" defaultSelected={kind.needsApproval}>
 									Waits for a manager's approval
 								</Checkbox>
-								<TextField
-									label="Days a year (optional)"
-									name="allowanceDays"
-									defaultValue={
-										kind.allowanceHalfDays === null ? "" : `${kind.allowanceHalfDays / 2}`
-									}
-									inputMode="decimal"
-									autoComplete="off"
-									maxLength={5}
-									description="In whole or half days, as 25 or 12.5. Empty is no allowance: nothing is counted against it."
-								/>
+								{hasAllowance(kind) ? (
+									<TextField
+										label="Days a year (optional)"
+										name="allowanceDays"
+										defaultValue={
+											kind.allowanceHalfDays === null ? "" : `${kind.allowanceHalfDays / 2}`
+										}
+										inputMode="decimal"
+										autoComplete="off"
+										maxLength={5}
+										description="In whole or half days, as 25 or 12.5. Empty is no allowance: nothing is counted against it."
+									/>
+								) : (
+									<p>
+										Has no allowance: overtime earns it, at the multiplier of each person's
+										contract, and it expires as the contract says.
+									</p>
+								)}
 								{heldToNotice(kind) ? (
 									<TextField
 										label="Notice (days)"

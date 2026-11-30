@@ -11,6 +11,7 @@ import { deleteExpiredContracts } from "~/contracts/contracts.server";
 import { advanceExports, deleteExpiredExports } from "~/exports/job.server";
 import { dispatchWebhooks } from "~/integrations/webhooks.server";
 import { runBillingSchedule } from "~/invoices/schedule.server";
+import { recordToilExpiries } from "~/leave/toil.server";
 import { runAutoLock, runLockReach } from "~/locks/locks.server";
 import { deleteExpiredNotifications } from "~/notifications/bell.server";
 import { sendWaitingNotifications } from "~/notifications/mail.server";
@@ -28,6 +29,7 @@ vi.mock("~/contracts/contracts.server", { spy: true });
 vi.mock("~/exports/job.server", { spy: true });
 vi.mock("~/integrations/webhooks.server", { spy: true });
 vi.mock("~/invoices/schedule.server", { spy: true });
+vi.mock("~/leave/toil.server", { spy: true });
 vi.mock("~/locks/locks.server", { spy: true });
 vi.mock("~/notifications/bell.server", { spy: true });
 vi.mock("~/notifications/mail.server", { spy: true });
@@ -74,6 +76,7 @@ function stubbed(failing: string[]) {
 	stub("notifications", deleteExpiredNotifications);
 	stub("contracts", deleteExpiredContracts);
 	stub("lapsedAssignments", deleteLapsedAssignments);
+	stub("toilExpiries", recordToilExpiries);
 	stub("domains", recheckDomains);
 	return ran;
 }
@@ -127,14 +130,28 @@ describe("the scheduled duties", () => {
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		const ran = stubbed(["activity", "notifications"]);
 		await trigger(DAILY, Date.parse("2026-11-24T03:17:00Z"));
-		expect(ran).toEqual(["activity", "notifications", "contracts", "lapsedAssignments", "domains"]);
+		expect(ran).toEqual([
+			"activity",
+			"notifications",
+			"contracts",
+			"lapsedAssignments",
+			"toilExpiries",
+			"domains",
+		]);
 	});
 
 	it("daily: the contracts' deletion is a duty of its own, whose failing is logged and stops nothing", async () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		const ran = stubbed(["contracts"]);
 		await trigger(DAILY, Date.parse("2026-11-24T03:17:00Z"));
-		expect(ran).toEqual(["activity", "notifications", "contracts", "lapsedAssignments", "domains"]);
+		expect(ran).toEqual([
+			"activity",
+			"notifications",
+			"contracts",
+			"lapsedAssignments",
+			"toilExpiries",
+			"domains",
+		]);
 		expect(error).toHaveBeenCalledWith("scheduled: contracts failed with Error");
 		expect(vi.mocked(deleteExpiredContracts)).toHaveBeenCalledWith(
 			env.DB,
@@ -146,9 +163,35 @@ describe("the scheduled duties", () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		const ran = stubbed(["lapsedAssignments"]);
 		await trigger(DAILY, Date.parse("2026-11-24T03:17:00Z"));
-		expect(ran).toEqual(["activity", "notifications", "contracts", "lapsedAssignments", "domains"]);
+		expect(ran).toEqual([
+			"activity",
+			"notifications",
+			"contracts",
+			"lapsedAssignments",
+			"toilExpiries",
+			"domains",
+		]);
 		expect(error).toHaveBeenCalledWith("scheduled: lapsedAssignments failed with Error");
 		expect(vi.mocked(deleteLapsedAssignments)).toHaveBeenCalledWith(
+			env.DB,
+			new Date("2026-11-24T03:17:00Z"),
+		);
+	});
+
+	it("daily: recording time off in lieu that expired is a duty of its own, whose failing is logged and stops nothing", async () => {
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const ran = stubbed(["toilExpiries"]);
+		await trigger(DAILY, Date.parse("2026-11-24T03:17:00Z"));
+		expect(ran).toEqual([
+			"activity",
+			"notifications",
+			"contracts",
+			"lapsedAssignments",
+			"toilExpiries",
+			"domains",
+		]);
+		expect(error).toHaveBeenCalledWith("scheduled: toilExpiries failed with Error");
+		expect(vi.mocked(recordToilExpiries)).toHaveBeenCalledWith(
 			env.DB,
 			new Date("2026-11-24T03:17:00Z"),
 		);

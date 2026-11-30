@@ -57,11 +57,13 @@ import { contractLeaveOf, leaveYearSettingsOf } from "./entitlement.server";
 import {
 	HOLIDAY_KIND,
 	halfDaysLabel,
+	hasAllowance,
 	inKindOrder,
 	KindKey,
 	type LeaveKind,
 	LeaveStatus,
 	LONGEST_REQUEST_DAYS,
+	TOIL_KIND,
 } from "./kinds";
 import {
 	dayLimit,
@@ -78,6 +80,8 @@ import {
 	workingDaysLabel,
 } from "./rules";
 import { rulesCalendarOf, trackedOn } from "./rules.server";
+import { toilRefusal } from "./toil";
+import { spanMinutes, toilOf } from "./toil.server";
 import { leaveYear, leaveYearLabel, leaveYearOf } from "./years";
 
 /**
@@ -571,6 +575,15 @@ export async function requestLeave(
 		};
 	}
 
+	// Time off in lieu (TS-098c) is taken from what overtime earned: no more than
+	// is held, less what already waits for a decision.
+	if (kind.key === TOIL_KIND) {
+		const toil = await toilOf(scope, userId, { today: asking.today, now: now.getTime() });
+		const refused =
+			toil && toilRefusal(toil.ledger.balance, toil.waiting, spanMinutes(span, toil.calendar));
+		if (refused) return { ok: false, problem: { field: "endsOn", message: refused } };
+	}
+
 	// Annual leave a contract gives is counted in minutes, with this request in
 	// it, and carry-over from earlier years; any other is the kind's allowance in
 	// half days, as before.
@@ -952,6 +965,19 @@ export async function decideLeave(
 		}
 		const [kinds, names] = await Promise.all([leaveKindsOf(scope), namesOf([row.userId])]);
 		const kind = kinds.find((k) => k.id === row.kindId);
+		// Time off in lieu is approved only while they hold it: a week reopened since may have taken it back.
+		if (kind?.key === TOIL_KIND) {
+			const toil = await toilOf(scope, row.userId, { now: now.getTime() });
+			const refused =
+				toil &&
+				toilRefusal(
+					toil.ledger.balance,
+					0,
+					spanMinutes(row, toil.calendar),
+					`${names.get(row.userId) ?? "This person"} has`,
+				);
+			if (refused) return { problem: refused };
+		}
 		const blocked = await leaveBlockedBy(
 			scope,
 			row.userId,
@@ -1216,7 +1242,9 @@ export async function changeKind(
 		name: change.name,
 		enabled: change.enabled,
 		needsApproval: holiday ? false : change.needsApproval,
-		allowanceHalfDays: holiday ? null : change.allowanceHalfDays,
+		allowanceHalfDays: hasAllowance({ key: KindKey.parse(row.key) })
+			? change.allowanceHalfDays
+			: null,
 		noticeDays: heldToNotice({ key: KindKey.parse(row.key) }) ? change.noticeDays : 0,
 	};
 	const summary = changes(row, after, KIND_FIELDS);

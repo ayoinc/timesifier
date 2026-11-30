@@ -241,6 +241,7 @@ const STEPS: Record<string, string> = {
 	closed: "Closed",
 	downloaded: "Downloaded",
 	ended: "Ended",
+	expired: "Expired",
 };
 
 /** What each kind of thing an action names is called in a sentence. */
@@ -280,6 +281,7 @@ const NOUNS: Record<string, string> = {
 	sign_in_policy: "the sign-in policy",
 	organisation_domain: "domain",
 	organisation_export: "an export of everything",
+	toil: "time off in lieu",
 };
 
 /** How a changed field is named. Any other is shown by its own name. */
@@ -374,6 +376,11 @@ const FIELD_LABELS: Record<string, string> = {
 	carryOverExpiresAfterDays: "Carried leave lasts (days)",
 	costRate: "Cost rate",
 	employerOnCost: "Employer on-cost",
+	toilExpiresAfterDays: "Time off in lieu lasts (days)",
+	earnedOn: "Earned on",
+	expiredOn: "Expired on",
+	toilCapMinutes: "Time off in lieu cap (minutes)",
+	optedOutOf48On: "Opted out of the 48-hour week on",
 	leaveYear: "Leave year",
 	minutes: "Minutes",
 	leaveYearStarts: "Leave year starts (month-day)",
@@ -612,6 +619,9 @@ function whatOf(r: RecordRow, names: Names): string {
 		const person = r.summary.after?.userId ?? r.summary.before?.userId;
 		const name = typeof person === "string" ? names.people.get(person) : undefined;
 		return `Changed the pay in the contract of ${name ?? "a former member"}`;
+	}
+	if (prefix === "toil" && r.ownerId) {
+		return `Expired time off in lieu of ${names.people.get(r.ownerId) ?? "a former member"}`;
 	}
 	if (prefix === "leave_adjustment" && r.ownerId) {
 		return `${verb} a change to the leave of ${names.people.get(r.ownerId) ?? "a former member"}`;

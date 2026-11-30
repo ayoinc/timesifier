@@ -12,12 +12,14 @@ import { Select } from "~/components/Select";
 import { TextField } from "~/components/TextField";
 import {
 	CHOSEN_END_REASONS,
+	type ContractKind,
 	END_REASON_LABELS,
 	EndReason,
 	JOB_TITLE_MAX_LENGTH,
 	KIND_LABELS,
 	MULTIPLIER_LABELS,
 	MULTIPLIERS,
+	mayBankOvertime,
 	OFFERED_KINDS,
 	OVERTIME_PAY_LABELS,
 	OVERTIME_PAYS,
@@ -29,6 +31,7 @@ import {
 	PRIOR_DAYS_LABELS,
 	type PriorDays,
 	priorDaysQuestion,
+	TOIL_EXPIRES_AFTER_DAYS,
 	WORKS_NUMBER_MAX_LENGTH,
 } from "~/contracts/contracts";
 import {
@@ -293,6 +296,10 @@ function refusal(change: Exclude<ContractChange, { change: "done" }>): string {
 			return "Enter the pay as an amount, such as 32000 or 15.50.";
 		case "cost-rate":
 			return "Enter the cost rate as an amount an hour, such as 45.00, or leave it empty to work it out from the pay.";
+		case "contractor-toil":
+			return "A contractor's overtime is paid or not paid; it is never time off in lieu.";
+		case "toil-cap":
+			return "Enter the most time off in lieu as hours, such as 22:30 or 37.5, or leave it empty.";
 		case "fixed-term-end":
 			return "A fixed term needs its last day.";
 		case "ends-before-start":
@@ -848,7 +855,10 @@ function TermsSheet({
 				value={overtime}
 				onChange={(id) => setOvertime((id as OvertimePay | null) ?? "unpaid")}
 				isRequired
-				options={OVERTIME_PAYS.map((id) => ({ id, label: OVERTIME_PAY_LABELS[id] }))}
+				// A contractor's overtime is paid on their invoice, never banked (TS-098c).
+				options={OVERTIME_PAYS.filter(
+					(id) => id !== "toil" || mayBankOvertime(kind as ContractKind),
+				).map((id) => ({ id, label: OVERTIME_PAY_LABELS[id] }))}
 			/>
 			{overtime !== "unpaid" && (
 				<>
@@ -867,8 +877,36 @@ function TermsSheet({
 					/>
 				</>
 			)}
+			{overtime === "toil" && mayBankOvertime(kind as ContractKind) && (
+				<div className="flex flex-wrap gap-4 *:min-w-0 *:grow *:basis-44">
+					<TextField
+						label="Time off in lieu lasts, days"
+						name="toilExpiresAfterDays"
+						type="number"
+						inputMode="numeric"
+						min="1"
+						max="366"
+						defaultValue={defaults?.toilExpiresAfterDays ?? ""}
+						description={`After the day it was earned. Empty lasts ${TOIL_EXPIRES_AFTER_DAYS} days.`}
+					/>
+					<TextField
+						label="Time off in lieu held at most, hours"
+						name="toilCap"
+						inputMode="decimal"
+						defaultValue={defaults?.toilCap ?? ""}
+						description="Such as 22:30. Empty is a week of their hours."
+					/>
+				</div>
+			)}
 			{kind !== "contractor" && (
 				<>
+					<TextField
+						label="Opted out of the 48-hour week on"
+						name="optedOutOf48On"
+						type="date"
+						defaultValue={defaults?.optedOutOf48On ?? ""}
+						description="The day they signed it. Empty when they have not."
+					/>
 					<TextField
 						label="Annual leave, days a year"
 						name="leaveDays"

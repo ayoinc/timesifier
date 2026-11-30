@@ -206,12 +206,16 @@ export default function Privacy({
 				Each person's contracts and their changes, each from its day: the kind (permanent, fixed
 				term or contractor), its first and last days and why it ended, the job title, the work
 				schedule that gives its hours, the pay and how it is stated, whether overtime is paid,
-				banked as time off in lieu or not paid and at what multiplier, the days of annual leave, how
-				many carry over and for how long, whether the days before a first contract count at the
-				usual allowance, and the person's works number in the organisation's payroll. Who made each
-				change and when. Adjustments an owner or admin makes to a person's annual leave in a leave
-				year: how much more or less, the reason they give, who made it and when. Whoever reads the
-				contract reads its adjustments, and the person reads their own on Time off.
+				banked as time off in lieu or not paid and at what multiplier, how long time off in lieu
+				lasts and the most of it a person may hold, the day the person opted out of the 48-hour week
+				if they did, the days of annual leave, how many carry over and for how long, whether the
+				days before a first contract count at the usual allowance, and the person's works number in
+				the organisation's payroll. Who made each change and when. A person's time off in lieu is
+				not stored: it is worked out from their approved overtime and their requests each time it is
+				shown, and what expired unused is recorded in the activity log. Adjustments an owner or
+				admin makes to a person's annual leave in a leave year: how much more or less, the reason
+				they give, who made it and when. Whoever reads the contract reads its adjustments, and the
+				person reads their own on Time off.
 			</>
 		),
 		"Projects, tasks and budgets": (

@@ -376,8 +376,14 @@ describe("the kinds of leave", () => {
 		noticeDays: DEFAULT_NOTICE_DAYS[key],
 	}));
 
-	it("are six, Annual with 25 days a year, Sick and Public holiday approved at once", () => {
-		expect(KIND_KEYS).toEqual(["annual", "sick", "study", "parental", "unpaid", "holiday"]);
+	it("are seven, Annual with 25 days a year, Sick and Public holiday approved at once", () => {
+		expect(KIND_KEYS).toEqual(["annual", "sick", "study", "parental", "unpaid", "toil", "holiday"]);
+		// Time off in lieu waits for a decision, and overtime earns it rather than an allowance (TS-098c).
+		expect(DEFAULT_KINDS.toil).toEqual({
+			name: "Time off in lieu",
+			needsApproval: true,
+			allowanceHalfDays: null,
+		});
 		expect(DEFAULT_KINDS.annual).toEqual({
 			name: "Annual leave",
 			needsApproval: true,
@@ -401,6 +407,7 @@ describe("the kinds of leave", () => {
 			"sick",
 			"parental",
 			"unpaid",
+			"toil",
 		]);
 	});
 

@@ -67,6 +67,9 @@ const TERMS: ContractTerms = {
 	carryOverDays: 0,
 	carryOverExpiresAfterDays: null,
 	costRateMinor: null,
+	toilExpiresAfterDays: null,
+	toilCapMinutes: null,
+	optedOutOf48On: null,
 };
 
 function contract(
@@ -330,12 +333,22 @@ describe("a contract in words", () => {
 
 	it("says overtime and leave in a sentence", () => {
 		expect(overtimeSentence(TERMS, true)).toBe("Overtime is recorded and not paid.");
+		const toil = {
+			overtimePay: "toil",
+			overtimeMultiplierBp: 15000,
+			restDayMultiplierBp: null,
+			toilExpiresAfterDays: null,
+			toilCapMinutes: null,
+		} as const;
+		expect(overtimeSentence(toil, true)).toBe(
+			"Overtime becomes time off in lieu at time and a half. It expires 90 days after it is earned, and at most a week of their hours is held.",
+		);
+		// Its terms as the contract sets them (the owner's answer 3, TS-098c).
 		expect(
-			overtimeSentence(
-				{ overtimePay: "toil", overtimeMultiplierBp: 15000, restDayMultiplierBp: null },
-				true,
-			),
-		).toBe("Overtime becomes time off in lieu at time and a half.");
+			overtimeSentence({ ...toil, toilExpiresAfterDays: 30, toilCapMinutes: 1350 }, false),
+		).toBe(
+			"Overtime becomes time off in lieu. It expires 30 days after it is earned, and at most 22:30 is held.",
+		);
 		const terms = { leaveDays: 1, carryOverDays: 0, carryOverExpiresAfterDays: null };
 		expect(leaveSentence({ ...terms, leaveDays: null }, false)).toBe(
 			"Annual leave: the allowance of the kind of leave.",

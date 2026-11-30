@@ -4,6 +4,7 @@ import { platformData } from "~/db";
 import { advanceExports, deleteExpiredExports } from "~/exports/job.server";
 import { dispatchWebhooks } from "~/integrations/webhooks.server";
 import { runBillingSchedule } from "~/invoices/schedule.server";
+import { recordToilExpiries } from "~/leave/toil.server";
 import { runAutoLock, runLockReach } from "~/locks/locks.server";
 import { deleteExpiredNotifications } from "~/notifications/bell.server";
 import { sendWaitingNotifications } from "~/notifications/mail.server";
@@ -37,7 +38,8 @@ import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
  *   notifications after 90 (TS-049), and contracts three years after the end
  *   of the tax year (5 April) they ended in (TS-098a). TS-033 adds the other
  *   tables here. A set-up import's assignments waiting on an invitation
- *   that ran out are deleted (TS-115d, decision 77).
+ *   that ran out are deleted (TS-115d, decision 77). Time off in lieu that
+ *   expired unused is recorded in the activity log, once (TS-098c, decision 83).
  *   Every organisation's domains are looked up again (TS-104): the owners
  *   are told once after 7 days without the record, and the domain is
  *   unverified after 14.
@@ -101,6 +103,7 @@ export async function scheduled(controller: ScheduledController, env: Env): Prom
 			notifications: () => deleteExpiredNotifications(new Date(now)),
 			contracts: () => deleteExpiredContracts(env.DB, new Date(now)),
 			lapsedAssignments: () => deleteLapsedAssignments(env.DB, new Date(now)),
+			toilExpiries: () => recordToilExpiries(env.DB, new Date(now)),
 			domains: () => recheckDomains(new Date(now)),
 		});
 	}
