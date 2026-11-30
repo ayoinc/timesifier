@@ -281,6 +281,7 @@ function contract(
 			{
 				id: `version-${userId}`,
 				effectiveFrom: "2026-01-05",
+				costRateMinor: null,
 				jobTitle: null,
 				scheduleId: null,
 				payBasis: "yearly",
@@ -393,6 +394,8 @@ describe("Cost of overtime (TS-098c)", () => {
 				overtimePay,
 				overtimeMultiplier: "15000",
 				restDayMultiplier: "20000",
+				// The contract sets the cost rate (TS-098d): £40 an hour, as the manual rate before it.
+				costRate: "40",
 			});
 		for (const [who, pay] of [
 			[pat, "paid"],
