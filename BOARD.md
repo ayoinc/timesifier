@@ -101,7 +101,7 @@ Builder: an AI session on branch `ts-152-findings`, stacked on `ts-151-entry-his
 - [x] Explain, with an exception and compensatory rest, and acknowledge, with a note. Each is logged (`test/pages/working-time.test.ts`, "explain and acknowledge"; "not your own while another could").
 - [x] A day with placed times and no attendance record is skipped by the checks of instants, and shown as "Times not recorded on N days this week". It never opens or clears a finding (`test/compliance/sources.test.ts`, "placed times are not judged"; "a typed 09:00 start makes no daily-rest finding", with a daily-rest check written in the test until TS-154 builds the real one).
 - [x] `e2e/working-time.spec.ts`: an owner explains one finding with compensatory rest and acknowledges another with a note, by the keyboard alone, the fields filled, with axe on the page and each sheet at 390px and 1280px, light and dark; Team's six tabs wrap within the page at 390px (4 passed locally on 30 November 2026; shots in `cmux-assets/browser/timesifier/TS-152/`).
-- [ ] typecheck, lint, tests and the browser tests pass in the pipeline.
+- [x] typecheck, lint, tests and the browser tests pass in the pipeline: run 46514815486 on `577012f0`, success, preview included.
 - [ ] The owner's look at the screenshots in `cmux-assets/browser/timesifier/TS-152/`.
 
 ### TS-151 · The entry's history and the reason for a correction
