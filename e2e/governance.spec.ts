@@ -180,7 +180,7 @@ test("the Activity log holds the lock date's change, narrows to its kind, and do
 		.toString("utf8")
 		.split("\r\n");
 	expect(lines[0]).toBe(
-		"recorded_at,performed_by,source,action,what,owned_by,subject_type,subject_id,changes",
+		"recorded_at,performed_by,source,action,what,owned_by,subject_type,subject_id,changes,reason",
 	);
 	const rows = lines.slice(1, -1);
 	expect(rows.length).toBeGreaterThanOrEqual(2);

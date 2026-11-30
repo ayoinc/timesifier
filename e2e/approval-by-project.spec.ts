@@ -624,7 +624,9 @@ for (const viewport of [
 
 					await openWeek(page, slug, mondayOf(day));
 
-					// The returned part is corrected.
+					// The returned part is corrected, saying why: the week was submitted (TS-151).
+					await tabTo(page, page.getByRole("textbox", { name: "Reason" }));
+					await page.keyboard.type(REASON);
 					await typeHours(page, cell(page, BRAND, day), "1.5");
 					await expect(page.getByRole("row", { name: /Brand/ })).toContainText("1:30");
 
