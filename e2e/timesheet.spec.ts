@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import type { Locator, Page } from "@playwright/test";
 
+import { COLOR_SCHEME_COOKIE } from "../app/shell/color-scheme.server";
 import { destinationPath, organisationPath } from "../app/shell/destinations";
 import {
 	foundInMessageSentBy,
@@ -790,7 +791,17 @@ test.describe("the reason for a correction", () => {
 					);
 					const member = await newBrowser(browser, baseURL);
 					await member.setViewportSize(viewport);
-					await member.emulateMedia({ colorScheme: scheme });
+					// The member chose the scheme too, as the fixture's cookie says for the owner.
+					await member.context().addCookies([
+						{
+							name: COLOR_SCHEME_COOKIE,
+							value: scheme,
+							domain: new URL(baseURL ?? "http://localhost").hostname,
+							path: "/",
+							secure: true,
+							sameSite: "Lax",
+						},
+					]);
 					await signIn(member, email, `/sign-in?next=${encodeURIComponent(invitation)}`);
 					await member.getByRole("button", { name: "Join" }).click();
 					await expect(member.getByRole("heading", { level: 1, name: "Timesheet" })).toBeVisible();
