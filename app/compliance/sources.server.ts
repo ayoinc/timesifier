@@ -2,7 +2,7 @@ import { and, gte, isNotNull, lte, sql } from "drizzle-orm";
 
 import { among, type OrganisationScope } from "~/db";
 import type { Day } from "~/time/calendar";
-import { hasRealTimes, REAL_TIMES } from "~/time/times-from";
+import { hasRealTimes } from "~/time/times-from";
 
 // Where the working time checks read a person's days from (TS-152,
 // compliance §3.1). Totals (the averages) read every entry's duration, typed
@@ -49,15 +49,12 @@ export async function dayTotalsOf(
 ): Promise<Map<string, Map<Day, DayTotal>>> {
 	const result = new Map<string, Map<Day, DayTotal>>();
 	if (people.length === 0 || from > to) return result;
-	const real = sql.join(
-		REAL_TIMES.map((t) => sql`${t}`),
-		sql`, `,
-	);
 	const lines = await scope.timeEntries.sums(
 		(e) => ({ userId: e.userId, spentOn: e.spentOn }),
 		(e) => ({
 			ms: sql<number>`${e.endedAt} - ${e.startedAt}`,
-			placed: sql<number>`CASE WHEN ${e.timesFrom} IN (${real}) THEN 0 ELSE 1 END`,
+			// The real times, `REAL_TIMES`, as a fixed comparison: a list goes to D1 by `among` (decision 40).
+			placed: sql<number>`CASE WHEN ${e.timesFrom} = 'timer' OR ${e.timesFrom} = 'set' THEN 0 ELSE 1 END`,
 		}),
 		[["userId", "spentOn"]],
 		finishedOf(people, from, to),
