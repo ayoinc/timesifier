@@ -118,7 +118,8 @@ describe("a page as a manager of 120 of 150 people", () => {
 			// order and the total. One more since TS-049, the bell's unread count,
 			// and two since TS-098a, the contracts with the people's places.
 			// One more since TS-117: whether the person leads a project, for Approvals' link.
-			total: 39,
+			// One more since TS-153: the open 48-hour average findings of the page's people.
+			total: 40,
 			memberships: 5,
 			teamMembers: 3,
 			ownMembership: 1,
