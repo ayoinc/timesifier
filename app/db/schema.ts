@@ -4225,7 +4225,8 @@ export const complianceFindings = sqliteTable(
 		),
 		check(
 			"compliance_findings_compensated_has_rest",
-			sql`${table.status} <> 'compensated' OR (${table.compensatoryMinutes} > 0 AND ${table.compensatedOn} IS NOT NULL)`,
+			// `IS NOT NULL` first: a CHECK that comes to NULL passes, and `NULL > 0` is NULL.
+			sql`${table.status} <> 'compensated' OR (${table.compensatoryMinutes} IS NOT NULL AND ${table.compensatoryMinutes} > 0 AND ${table.compensatedOn} IS NOT NULL)`,
 		),
 		check(
 			"compliance_findings_note_length",

@@ -137,6 +137,8 @@ describe("the list of an organisation's routes", () => {
 				"/app/acme/team/members",
 				// Team › Allocation, which delivery and account managers open too (TS-116).
 				"/app/acme/team/allocation",
+				// Team › Working time: findings of the working time checks (TS-152).
+				"/app/acme/team/working-time",
 				// A person's contract, beside their Week (TS-098a).
 				"/app/acme/team/people/x/contract",
 				// The Give and Change sheets' balance preview, read beside it.

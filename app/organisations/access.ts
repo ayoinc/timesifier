@@ -246,9 +246,7 @@ export function mayAcceptForPayroll(access: Access, personId: string, others: nu
  * manage, for a manager. Finance as such never: it runs payroll without it.
  */
 export function maySeeWorkingTimeOf(access: Access, personId: string): boolean {
-	return (
-		access.userId === personId || isAdministrator(access.role) || access.managed.has(personId)
-	);
+	return access.userId === personId || isAdministrator(access.role) || access.managed.has(personId);
 }
 
 /** Whose working time Team › Working time lists for `access`: everyone's, or the people of their teams. */

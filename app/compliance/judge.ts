@@ -112,7 +112,10 @@ export function reconcile(
 }
 
 /** The days, of `days`, a finding's window reaches. */
-export function reaches(finding: Pick<Breach, "windowStartsOn" | "windowEndsOn">, days: ReadonlySet<Day>): boolean {
+export function reaches(
+	finding: Pick<Breach, "windowStartsOn" | "windowEndsOn">,
+	days: ReadonlySet<Day>,
+): boolean {
 	for (const day of days) {
 		if (day >= finding.windowStartsOn && day <= finding.windowEndsOn) return true;
 	}

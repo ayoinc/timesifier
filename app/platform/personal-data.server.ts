@@ -98,23 +98,26 @@ async function* personalFiles(userId: string, now: Date): AsyncGenerator<ZipEntr
 	const findings: string[][] = [];
 	for (const organisation of account?.organisations ?? []) {
 		const scope = organisationScope(env.DB, organisation.id);
-		const [own, projects, spent, away, kinds, theirs, schedules, adjusted, found] = await Promise.all([
-			scope.timeEntries.select((e) => eq(e.userId, userId), { orderBy: (e) => [asc(e.startedAt)] }),
-			scope.projects.select(),
-			scope.expenses.select((e) => eq(e.userId, userId), { orderBy: (e) => [asc(e.spentOn)] }),
-			scope.leaveRequests.select((l) => eq(l.userId, userId), {
-				orderBy: (l) => [asc(l.startsOn)],
-			}),
-			scope.leaveKinds.select(),
-			contractsOf(scope, [userId]),
-			scope.workSchedules.select(),
-			scope.leaveAdjustments.select((a) => eq(a.userId, userId), {
-				orderBy: (a) => [asc(a.leaveYear), asc(a.createdAt)],
-			}),
-			scope.complianceFindings.select((f) => eq(f.userId, userId), {
-				orderBy: (f) => [asc(f.openedOn), asc(f.check)],
-			}),
-		]);
+		const [own, projects, spent, away, kinds, theirs, schedules, adjusted, found] =
+			await Promise.all([
+				scope.timeEntries.select((e) => eq(e.userId, userId), {
+					orderBy: (e) => [asc(e.startedAt)],
+				}),
+				scope.projects.select(),
+				scope.expenses.select((e) => eq(e.userId, userId), { orderBy: (e) => [asc(e.spentOn)] }),
+				scope.leaveRequests.select((l) => eq(l.userId, userId), {
+					orderBy: (l) => [asc(l.startsOn)],
+				}),
+				scope.leaveKinds.select(),
+				contractsOf(scope, [userId]),
+				scope.workSchedules.select(),
+				scope.leaveAdjustments.select((a) => eq(a.userId, userId), {
+					orderBy: (a) => [asc(a.leaveYear), asc(a.createdAt)],
+				}),
+				scope.complianceFindings.select((f) => eq(f.userId, userId), {
+					orderBy: (f) => [asc(f.openedOn), asc(f.check)],
+				}),
+			]);
 		const projectOf = new Map(projects.map((p) => [p.id, p.name]));
 		const kindOf = new Map(kinds.map((k) => [k.id, k.name]));
 		const scheduleOf = new Map(schedules.map((s) => [s.id, s.name]));

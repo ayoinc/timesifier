@@ -29,7 +29,13 @@ export type FindingCheck = z.infer<typeof FindingCheck>;
  * Where a finding stands. `open` waits for somebody to explain or acknowledge
  * it; `cleared` is one a correction made stop holding, kept as evidence.
  */
-export const FindingStatus = z.enum(["open", "explained", "compensated", "acknowledged", "cleared"]);
+export const FindingStatus = z.enum([
+	"open",
+	"explained",
+	"compensated",
+	"acknowledged",
+	"cleared",
+]);
 export type FindingStatus = z.infer<typeof FindingStatus>;
 
 /** Why the law lets a breach stand (regulations 20, 21, 22, 23 and 24). */

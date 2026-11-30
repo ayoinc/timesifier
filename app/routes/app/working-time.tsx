@@ -1,13 +1,6 @@
 import { env } from "cloudflare:workers";
 import { useState } from "react";
 import * as z from "zod";
-
-import { Button } from "~/components/Button";
-import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
-import { Menu, MenuItem, MenuTrigger } from "~/components/Menu";
-import { PeriodStepper } from "~/components/PeriodStepper";
-import { Select } from "~/components/Select";
-import { TextField } from "~/components/TextField";
 import {
 	CHECK_ORDER,
 	decisionLine,
@@ -27,6 +20,12 @@ import {
 	heldPeopleOf,
 } from "~/compliance/findings.server";
 import { dayTotalsOf } from "~/compliance/sources.server";
+import { Button } from "~/components/Button";
+import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
+import { Menu, MenuItem, MenuTrigger } from "~/components/Menu";
+import { PeriodStepper } from "~/components/PeriodStepper";
+import { Select } from "~/components/Select";
+import { TextField } from "~/components/TextField";
 import { otherAdministrators } from "~/contracts/contracts.server";
 import { organisationScope } from "~/db";
 import { minutesFrom } from "~/leave/entitlement";
@@ -261,12 +260,10 @@ export default function WorkingTime({ loaderData }: Route.ComponentProps) {
 												</Button>
 												<Menu
 													align="end"
-													onAction={(chosen) =>
-														{
-															setFinding(f);
-															setTask(chosen === "explain" ? "explain" : "acknowledge");
-														}
-													}
+													onAction={(chosen) => {
+														setFinding(f);
+														setTask(chosen === "explain" ? "explain" : "acknowledge");
+													}}
 												>
 													<MenuItem id="explain">Explain</MenuItem>
 													<MenuItem id="acknowledge">Acknowledge</MenuItem>

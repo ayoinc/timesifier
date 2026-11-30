@@ -15,7 +15,7 @@ import {
 import { addDays, type Day, dayOf } from "~/time/calendar";
 
 import type { FindingCheck, FindingException, FindingStatus, FindingView } from "./findings";
-import { type Breach, type CheckOf, type HeldPerson, reaches, reconcile, type StoredFinding } from "./judge";
+import { type CheckOf, type HeldPerson, reaches, reconcile, type StoredFinding } from "./judge";
 import { dayTotalsOf, notRecordedOf } from "./sources.server";
 
 // Working time findings (TS-152, compliance §2.6 and §3.1, decision 88): the
@@ -117,7 +117,10 @@ export async function judgeOrganisation(
 		const statements = [];
 		for (const person of people) {
 			const theirs = data.get(person.userId);
-			const breaches = theirs === undefined ? [] : check.judge(theirs, from, last);
+			// A breach that opens on a day the person is not held to the checks, as a contractor, is none.
+			const breaches = (theirs === undefined ? [] : check.judge(theirs, from, last)).filter(
+				(breach) => person.heldOn(breach.openedOn),
+			);
 			const placed = notRecorded.get(person.userId);
 			const result = reconcile(
 				rows.filter((r) => r.userId === person.userId).map(storedOf),
@@ -137,9 +140,7 @@ export async function judgeOrganisation(
 				);
 			}
 			for (const { id, changes } of result.changed) {
-				statements.push(
-					scope.complianceFindings.statements.update(changes, (f) => eq(f.id, id)),
-				);
+				statements.push(scope.complianceFindings.statements.update(changes, (f) => eq(f.id, id)));
 			}
 			for (const id of result.cleared) {
 				statements.push(

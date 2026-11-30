@@ -6,14 +6,14 @@ import * as z from "zod";
 import { changes, record } from "~/activity/activity.server";
 import { changeName } from "~/auth/auth.server";
 import { PERSON_NAME_MAX, PersonName } from "~/auth/person-name";
+import { decisionLine, findingSentence, findingSpan } from "~/compliance/findings";
+import { findingsOf } from "~/compliance/findings.server";
 import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { Radio, RadioGroup } from "~/components/Radio";
 import { Select } from "~/components/Select";
 import { Switch } from "~/components/Switch";
 import { TextField } from "~/components/TextField";
-import { decisionLine, findingSentence, findingSpan } from "~/compliance/findings";
-import { findingsOf } from "~/compliance/findings.server";
 import { contractsOf } from "~/contracts/read.server";
 import { contractsView } from "~/contracts/view";
 import {
@@ -100,22 +100,22 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		leaveYear,
 		findings,
 	] = await Promise.all([
-			listOrganisations(request),
-			ownZoneOf(membership),
-			zoneOfMember(membership),
-			scheduleBookOf(scope),
-			placesOf(scope, [user.id]),
-			// The only owner cannot leave (the auth server refuses it), so is not offered to.
-			role === "owner"
-				? organisationScope(env.DB, organisation.id).memberships.select((m) => eq(m.role, "owner"))
-				: [],
-			platformData.mailChoices(env.DB, user.id),
-			notificationChoicesOf(env.DB, user.id),
-			contractsOf(scope, [user.id]),
-			leaveYearSettingsOf(organisation.id),
-			// Their own working time findings (TS-152): those still open, and those of the past year.
-			findingsOf(scope, [user.id], yearAgo, addDays(yearAgo, 365)),
-		]);
+		listOrganisations(request),
+		ownZoneOf(membership),
+		zoneOfMember(membership),
+		scheduleBookOf(scope),
+		placesOf(scope, [user.id]),
+		// The only owner cannot leave (the auth server refuses it), so is not offered to.
+		role === "owner"
+			? organisationScope(env.DB, organisation.id).memberships.select((m) => eq(m.role, "owner"))
+			: [],
+		platformData.mailChoices(env.DB, user.id),
+		notificationChoicesOf(env.DB, user.id),
+		contractsOf(scope, [user.id]),
+		leaveYearSettingsOf(organisation.id),
+		// Their own working time findings (TS-152): those still open, and those of the past year.
+		findingsOf(scope, [user.id], yearAgo, addDays(yearAgo, 365)),
+	]);
 	const today = dayOf(clock.now(), zone);
 	// Their own contracts in full, pay included (TS-098a).
 	const contract = contractsView(
@@ -524,8 +524,8 @@ export default function Account({ loaderData }: Route.ComponentProps) {
 				<div className="flex flex-col items-start gap-4 text-body-large">
 					<p>
 						It holds your account, when and from which browser you signed in, and your own time,
-						expenses, leave and contracts in every organisation you belong to. Nobody else's is in
-						it.
+						expenses, leave, contracts and working time findings in every organisation you belong
+						to. Nobody else's is in it.
 					</p>
 					<a
 						href={`${organisationPath(organisation.slug)}/${PERSONAL_DATA_SEGMENT}`}
