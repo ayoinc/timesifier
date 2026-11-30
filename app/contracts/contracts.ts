@@ -3,7 +3,7 @@ import * as z from "zod";
 import { BASIS_POINTS, formatMoney } from "~/money/money";
 import { versionOn } from "~/schedules/schedules";
 import { addDays, type Day } from "~/time/calendar";
-import { formatDayWithYear, LOCALE } from "~/time/format";
+import { formatDayWithYear, formatDuration, LOCALE } from "~/time/format";
 import type { TermsFields } from "./forms";
 import { type ContractSpan, END_OF_TIME, overlaps, spanOn } from "./spans";
 
@@ -134,6 +134,12 @@ export interface ContractTerms {
 	carryOverExpiresAfterDays: number | null;
 	/** The cost rate an hour this version sets, overriding the one worked out from its pay (TS-098d); null works it out. */
 	costRateMinor: number | null;
+	/** Days after it was earned that time off in lieu expires (TS-098c); null for `TOIL_EXPIRES_AFTER_DAYS`. */
+	toilExpiresAfterDays: number | null;
+	/** The most time off in lieu held, in minutes; null for a week of the person's scheduled hours. */
+	toilCapMinutes: number | null;
+	/** The day the person signed an opt-out of the 48-hour week; null when they have not. */
+	optedOutOf48On: Day | null;
 }
 
 /** One version of a contract. */
@@ -310,9 +316,44 @@ export function spanSentence(contract: Pick<Contract, "kind" | "startsOn" | "end
 		: `${kind}, from ${from}.`;
 }
 
+/**
+ * The multiplier, in basis points, of overtime on a day under `terms`: the
+ * rest-day one on a day not worked or a public holiday (D8), the overtime one
+ * when that is unset, and the overtime one on any other day. Null while
+ * overtime is not paid or banked. `restDay` is the caller's to say:
+ * `!isWorkingDay` of the person's schedule and the organisation's public
+ * holidays (`app/leave/days.ts`), a holiday kept as worked still being one.
+ */
+export function overtimeMultiplierOn(
+	terms: Pick<ContractTerms, "overtimePay" | "overtimeMultiplierBp" | "restDayMultiplierBp">,
+	restDay: boolean,
+): number | null {
+	if (terms.overtimePay === "unpaid") return null;
+	const bp = terms.overtimeMultiplierBp ?? BASIS_POINTS;
+	return restDay ? (terms.restDayMultiplierBp ?? bp) : bp;
+}
+
+/** Days after it was earned that time off in lieu expires, when a contract does not say (the owner's answer 3). */
+export const TOIL_EXPIRES_AFTER_DAYS = 90;
+
+/** The most time off in lieu a contract may let a person hold: a year of whole days, as the table allows. */
+export const LARGEST_TOIL_CAP_MINUTES = 366 * 24 * 60;
+
+/**
+ * Whether a contract of `kind` may bank overtime as time off in lieu: a
+ * contractor's overtime is paid on their invoice, never banked
+ * (contracts-model.md section 3).
+ */
+export function mayBankOvertime(kind: ContractKind): boolean {
+	return kind !== "contractor";
+}
+
 /** What recorded overtime earns, in a sentence. */
 export function overtimeSentence(
-	terms: Pick<ContractTerms, "overtimePay" | "overtimeMultiplierBp" | "restDayMultiplierBp">,
+	terms: Pick<
+		ContractTerms,
+		"overtimePay" | "overtimeMultiplierBp" | "restDayMultiplierBp" | "toilExpiresAfterDays" | "toilCapMinutes"
+	>,
 	seesPay: boolean,
 ): string {
 	if (terms.overtimePay === "unpaid") return "Overtime is recorded and not paid.";
@@ -324,9 +365,20 @@ export function overtimeSentence(
 		seesPay && terms.restDayMultiplierBp
 			? `; on days off and public holidays, ${multiplierWords(terms.restDayMultiplierBp)}`
 			: "";
-	return terms.overtimePay === "toil"
-		? `Overtime becomes time off in lieu${rate}${restDay}.`
-		: `Overtime is paid${rate}${restDay}.`;
+	if (terms.overtimePay !== "toil") return `Overtime is paid${rate}${restDay}.`;
+	const days = terms.toilExpiresAfterDays ?? TOIL_EXPIRES_AFTER_DAYS;
+	const cap =
+		terms.toilCapMinutes === null
+			? "a week of their hours"
+			: formatDuration(terms.toilCapMinutes * 60);
+	return `Overtime becomes time off in lieu${rate}${restDay}. It expires ${days} ${days === 1 ? "day" : "days"} after it is earned, and at most ${cap} is held.`;
+}
+
+/** The 48-hour week in a sentence: only said when the person opted out of it. */
+export function workingTimeSentence(terms: Pick<ContractTerms, "optedOutOf48On">): string | null {
+	return terms.optedOutOf48On === null
+		? null
+		: `Opted out of the 48-hour week on ${formatDayWithYear(terms.optedOutOf48On)}.`;
 }
 
 /**

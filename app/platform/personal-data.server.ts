@@ -129,6 +129,9 @@ async function* personalFiles(userId: string, now: Date): AsyncGenerator<ZipEntr
 					v.costRateMinor === null
 						? ""
 						: (v.costRateMinor / 10 ** minorDigits(v.currency)).toFixed(minorDigits(v.currency)),
+					v.toilExpiresAfterDays === null ? "" : String(v.toilExpiresAfterDays),
+					v.toilCapMinutes === null ? "" : String(v.toilCapMinutes),
+					v.optedOutOf48On ?? "",
 				]);
 			}
 		}
@@ -230,6 +233,9 @@ async function* personalFiles(userId: string, now: Date): AsyncGenerator<ZipEntr
 				"Days carried over",
 				"Carried leave lasts (days)",
 				"Cost rate an hour, set by hand",
+				"Time off in lieu lasts (days)",
+				"Time off in lieu cap (minutes)",
+				"Opted out of the 48-hour week on",
 			],
 			contracts,
 		),

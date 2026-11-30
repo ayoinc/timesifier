@@ -13,6 +13,8 @@ import {
 	OVERTIME_PAY_LABELS,
 	overtimeSentence,
 	payWords,
+	TOIL_EXPIRES_AFTER_DAYS,
+	workingTimeSentence,
 } from "./contracts";
 import { covers } from "./spans";
 
@@ -52,6 +54,10 @@ export interface ContractDefaults {
 	carryOverExpiresAfterDays: string;
 	/** The override of the cost rate an hour; empty works it out from the pay. */
 	costRate: string;
+	toilExpiresAfterDays: string;
+	/** As hours, "22:30"; empty for a week of their hours. */
+	toilCap: string;
+	optedOutOf48On: string;
 	worksNumber: string;
 	/** The earliest day a change may be from. */
 	firstDay: Day;
@@ -100,6 +106,22 @@ function changeWords(
 	}
 	if (before.overtimePay !== after.overtimePay) {
 		words.push(`overtime: ${OVERTIME_PAY_LABELS[after.overtimePay].toLowerCase()}`);
+	}
+	if (
+		after.overtimePay === "toil" &&
+		(before.toilExpiresAfterDays !== after.toilExpiresAfterDays ||
+			before.toilCapMinutes !== after.toilCapMinutes)
+	) {
+		words.push(
+			`time off in lieu lasting ${after.toilExpiresAfterDays ?? TOIL_EXPIRES_AFTER_DAYS} days, at most ${after.toilCapMinutes === null ? "a week of their hours" : formatDuration(after.toilCapMinutes * 60)}`,
+		);
+	}
+	if (before.optedOutOf48On !== after.optedOutOf48On) {
+		words.push(
+			after.optedOutOf48On === null
+				? "no opt-out of the 48-hour week"
+				: `opted out of the 48-hour week on ${formatDayWithYear(after.optedOutOf48On)}`,
+		);
 	}
 	if (before.leaveDays !== after.leaveDays) {
 		words.push(
@@ -171,6 +193,7 @@ function linesOf(
 		...(terms.jobTitle ? [`${terms.jobTitle}.`] : []),
 		hours.sentence,
 		overtimeSentence(terms, seesPay),
+		...[workingTimeSentence(terms)].filter((line) => line !== null),
 		...(contract.kind === "contractor" ? [] : [leaveSentence(terms, holidaysFromAllowance)]),
 		...(seesPay ? [`Paid ${payWords(terms)}.`] : []),
 		...(seesPay && contract.worksNumber ? [`Works number ${contract.worksNumber}.`] : []),
@@ -245,6 +268,10 @@ export function defaultsOf(contract: Contract, today: Day): ContractDefaults {
 		carryOverExpiresAfterDays:
 			terms.carryOverExpiresAfterDays === null ? "" : String(terms.carryOverExpiresAfterDays),
 		costRate: terms.costRateMinor === null ? "" : moneyText(terms.costRateMinor, terms.currency),
+		toilExpiresAfterDays:
+			terms.toilExpiresAfterDays === null ? "" : String(terms.toilExpiresAfterDays),
+		toilCap: terms.toilCapMinutes === null ? "" : formatDuration(terms.toilCapMinutes * 60),
+		optedOutOf48On: terms.optedOutOf48On ?? "",
 		worksNumber: contract.worksNumber ?? "",
 		firstDay: day,
 	};

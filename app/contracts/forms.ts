@@ -48,6 +48,12 @@ export const TermsFields = z.object({
 	carryOverExpiresAfterDays: Optional(z.coerce.number().int().min(1).max(366)),
 	// An amount an hour, read with the currency; empty works it out from the pay (TS-098d).
 	costRate: Optional(z.string().trim().min(1).max(30)),
+	// Time off in lieu (TS-098c): empty is 90 days, and a week of their hours.
+	toilExpiresAfterDays: Optional(z.coerce.number().int().min(1).max(366)),
+	// Hours as typed, "22:30" or "22.5"; read into minutes with the rest of the terms.
+	toilCap: Optional(z.string().trim().max(10)),
+	// The day they signed an opt-out of the 48-hour week; empty when they have not.
+	optedOutOf48On: Optional(Day),
 });
 export type TermsFields = z.infer<typeof TermsFields>;
 
