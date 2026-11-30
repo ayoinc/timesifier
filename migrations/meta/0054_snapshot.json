@@ -1,7 +1,7 @@
 {
 	"version": "6",
 	"dialect": "sqlite",
-	"id": "0cb17c6b-db3c-4161-af5d-ad2a93435ed9",
+	"id": "e64dc47c-94f0-4f50-9316-28bdcfd2dd87",
 	"prevId": "92cca9a9-273b-4b7f-b2d2-433d9e1284e7",
 	"tables": {
 		"accounts": {
@@ -10997,6 +10997,45 @@
 					"value": "\"working_days\".\"minutes\" BETWEEN 0 AND 1440"
 				}
 			}
+		},
+		"working_time_pass": {
+			"name": "working_time_pass",
+			"columns": {
+				"name": {
+					"name": "name",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true,
+					"autoincrement": false
+				},
+				"day": {
+					"name": "day",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false
+				},
+				"last_organisation": {
+					"name": "last_organisation",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false,
+					"autoincrement": false
+				},
+				"finished": {
+					"name": "finished",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false,
+					"default": false
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"checkConstraints": {}
 		}
 	},
 	"views": {},

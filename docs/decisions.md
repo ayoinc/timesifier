@@ -1623,3 +1623,37 @@ A change follows `timesFromAfter` (`app/time/times-from.ts`): times the person n
 | `periods.status`                                | Cannot tell a withdrawn week from one never decided, nor a returned week's history. |
 | A flag on `periods`                             | A new column saying what the steps already say.                                     |
 | A reason for every change                       | Owner question C3: only a week someone may have read asks why.                      |
+
+### 88. Working time findings: one row a breach, judged by a daily pass in pieces, decided by those who manage the person
+
+Decided on 2026-11-30 for TS-152 (research/workforce/compliance.md §2.6, §3.1, §5 and §6; the owner's answer to compliance question C6).
+
+**One row a breach.** `compliance_findings` (migration `0054_findings`) holds one row for each occurrence of a rest check and each episode of an average, keyed by organisation, person, check and the day it opened (`compliance_findings_person_check_opened_on_unique`). It refers to the person's account, so it outlives their membership. Its CHECKs are §2.6's, with one change: the compensatory rest's is written `compensatory_minutes IS NOT NULL AND compensatory_minutes > 0`, because a CHECK that comes to NULL passes in SQLite and §2.6's `compensatory_minutes > 0` alone would let a row with no minutes through.
+
+**What a run writes** (`reconcile`, `app/compliance/judge.ts`). Each check judges as far back as a correction can move it (`firstDay`). A breach no row holds opens one (`insertIfAbsent`, so a second run writes nothing); a row whose breach is judged again takes its days and figures; one that a correction made stop holding is marked `cleared` and kept, and holds again, `open`, if a later correction brings the breach back; a row opened before the days judged and still running is continued or closed on their first day. A breach that opens on a day the person is a contractor (their contract, or with none their membership's mark) opens nothing. A decision already made is never undone by a run.
+
+**Days whose times were not recorded** (owner's answer C6, `app/compliance/sources.server.ts`). Totals read every entry's length. Instants read only `timer` and `set` entries; a day with any `typed`, `import` or `unknown` time is not recorded and is left out of them whole. A check of instants (`readsInstants`) neither changes nor clears a row whose days reach such a day, so a placed 09:00 start neither opens nor clears a finding. Team › Working time counts those days for each person's week ("Times not recorded on 3 days this week") and says in one sentence why, with the fix.
+
+**The pass, in pieces.** The checks run every hour (`workers/scheduled.ts`), before the reminders. Each UTC day is one pass over every organisation in the order of their ids; `working_time_pass` keeps the last organisation judged and whether the day's pass is finished. A run makes at most `WORKING_TIME_QUERIES_PER_RUN` (300) of the invocation's 1,000 queries, counted as the reminders' are (`QueryBudget`, `countedDatabase`, decision 69), begins an organisation only with 20 queries' room, and keeps one back for writing where the pass stands. An organisation that runs past the share is judged again by the next run, which writes nothing twice; one that a whole run cannot judge is passed over and logged. At about eight queries an organisation, 24 runs judge some 850 organisations a day; past that, the share grows or the pass runs more often.
+
+**Who sees and decides** (compliance §5, `app/organisations/access.ts`).
+
+| Rule                  | Who                                                                                                                                                         |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maySeeWorkingTimeOf` | The person; owners and admins; a manager of the person's team. Finance as such never. A Finance member who manages a team sees that team's, as its manager. |
+| `workingTimeScopeOf`  | Team › Working time lists everyone for owners and admins, a manager's teams' people for a manager.                                                          |
+| `mayDecideFindingOf`  | Owners and admins, and a team's managers for its people; never their own while another owner or admin could. A sole owner or admin decides their own.       |
+
+Managers are team managers only: a project's delivery manager reaches no finding. A person reads their own findings on My account, since Team is not shown to a member.
+
+**Deciding.** Explain needs an exception (§2.6's list) and may record compensatory rest, its hours and day: with rest the finding is `compensated`, without `explained`. Acknowledge needs a note of at most 500 characters. Only an `open` finding is decided; a second decision is answered 409 and changes nothing. Each is logged in the same batch, as `compliance_finding.explained`, `.compensated` or `.acknowledged`, the person's record, with the status, exception and rest; the note stays on the finding, not in the log. A person deciding their own, as nobody else could, is recorded with `alone`, and the page says so.
+
+**Checks.** `CHECKS` is empty in TS-152: TS-153 adds the 48-hour average, TS-154 rest and breaks, TS-155 night work, TS-156 young workers. The page lists the 48-hour average's findings first.
+
+**Tests.** `test/compliance/findings.test.ts`, `test/compliance/sources.test.ts`, `test/pages/working-time.test.ts`, `test/pages/finance.test.ts` (the role table and the rules), `test/pages/isolation.test.ts`, `test/scheduled/duties.test.ts`, `test/platform/personal-data.test.ts`, and `e2e/working-time.spec.ts`.
+
+| Option                                 | Evidence                                                                                        |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| A daily pass in hourly pieces (chosen) | Each run's queries are bounded; every organisation is judged each day while there is room.      |
+| One daily run over every organisation  | Its queries grow with organisations and pass the invocation's 1,000.                            |
+| Judge on each correction               | Every write would pay for the checks, and the averages still need a daily look as windows roll. |

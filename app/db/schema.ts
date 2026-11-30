@@ -524,6 +524,21 @@ export const reminderPass = sqliteTable("reminder_pass", {
 	leasedUntil: integer("leased_until").notNull().default(0),
 });
 
+/**
+ * Where the working time checks stand (TS-152, decision 88): one row,
+ * `checks`. Each UTC day a pass judges every organisation once, in the order
+ * of their ids. An hourly run goes on from `last_organisation` within its
+ * share of the invocation's queries, so no run's work grows with the number
+ * of organisations; `finished` is set when the day's pass reaches the last.
+ */
+export const workingTimePass = sqliteTable("working_time_pass", {
+	name: text("name").primaryKey(),
+	/** The UTC day the pass judges for. */
+	day: text("day").notNull(),
+	lastOrganisation: text("last_organisation"),
+	finished: integer("finished", { mode: "boolean" }).notNull().default(false),
+});
+
 // The tables of the features under the navigation's headings (TS-053). Each
 // carries an `organisation_id` and is reached through `organisationScope`.
 // A reference from one of them to another is a pair of columns, the

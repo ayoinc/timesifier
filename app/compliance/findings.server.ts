@@ -1,16 +1,20 @@
-import { env } from "cloudflare:workers";
+import { env, withEnv } from "cloudflare:workers";
 import { and, asc, desc, eq, gt, gte, isNull, lte, or } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 
 import { recordStatementWhen } from "~/activity/activity.server";
 import { contractsOf } from "~/contracts/read.server";
 import { type ContractSpan, contractorOn } from "~/contracts/spans";
 import {
 	among,
+	countedDatabase,
+	isQueriesSpent,
+	keepWorkingTimePass,
 	type OrganisationScope,
 	organisationScope,
-	organisations,
+	organisationsAfter,
+	QueryBudget,
 	type TenantRow,
+	workingTimePassOf,
 } from "~/db";
 import { addDays, type Day, dayOf } from "~/time/calendar";
 
@@ -159,34 +163,98 @@ export async function judgeOrganisation(
 	return judged;
 }
 
+/** The queries one run of the checks may make: a share of the invocation's 1,000, beside the reminders' (decision 69). */
+export const WORKING_TIME_QUERIES_PER_RUN = 300;
+
 /**
- * The daily job (`workers/scheduled.ts`): every organisation's checks over
- * its days up to yesterday, in its zone. Corrections since the last run are
+ * The room one organisation's judging needs before it is begun: its people
+ * and contracts, and per check its reading, its findings and its writes. An
+ * organisation that needs more still finishes when the run's share allows,
+ * and is judged again by the next run when it does not, which writes nothing twice.
+ */
+const ORGANISATION_QUERIES = 20;
+
+/** The organisations a run lists at once: more than any share of queries can judge. */
+const LISTED = 50;
+
+/** What a run of the checks did. */
+export interface ChecksRun extends Judged {
+	/** The organisations it judged. */
+	organisations: number;
+	/** Whether the day's pass has reached the last organisation. */
+	finished: boolean;
+	/** The queries it made. */
+	queries: number;
+}
+
+/**
+ * One run of the checks at `now`, run every hour (`workers/scheduled.ts`),
+ * making at most `cap` queries. Each UTC day is one pass over every
+ * organisation in the order of their ids, each judged over its days up to
+ * yesterday in its zone; a run goes on from where the last stopped, so no run
+ * does more as organisations grow, and every organisation is judged each day
+ * while the day's runs have room. Corrections since its last judging are
  * caught because each check judges as far back as a correction can move it.
  */
 export async function runWorkingTimeChecks(
 	now: number,
 	checks: readonly CheckOf<never>[] = CHECKS,
-): Promise<Judged> {
-	const total: Judged = { opened: 0, changed: 0, cleared: 0 };
-	if (checks.length === 0) return total;
-	const rows = await drizzle(env.DB)
-		.select({ id: organisations.id, timeZone: organisations.timeZone })
-		.from(organisations)
-		.orderBy(asc(organisations.id));
-	for (const row of rows) {
-		const last = addDays(dayOf(now, row.timeZone), -1);
-		const run = await judgeOrganisation(
-			organisationScope(env.DB, row.id),
-			last,
-			new Date(now),
-			checks,
-		);
-		total.opened += run.opened;
-		total.changed += run.changed;
-		total.cleared += run.cleared;
-	}
-	return total;
+	cap = WORKING_TIME_QUERIES_PER_RUN,
+): Promise<ChecksRun> {
+	const run: ChecksRun = {
+		opened: 0,
+		changed: 0,
+		cleared: 0,
+		organisations: 0,
+		finished: true,
+		queries: 0,
+	};
+	if (checks.length === 0) return run;
+	// One query is kept back for writing where the pass stands.
+	const budget = new QueryBudget(cap - 1);
+	await withEnv({ ...env, DB: countedDatabase(env.DB, budget) }, async () => {
+		const pass = await workingTimePassOf(env.DB, dayOf(now, "UTC"));
+		run.finished = pass.finished;
+		if (pass.finished) return;
+		// The organisation being judged: one that a whole run's share cannot judge is passed over, and said.
+		let judging: string | null = null;
+		try {
+			while (budget.left >= ORGANISATION_QUERIES) {
+				const rows = await organisationsAfter(env.DB, pass.lastOrganisation, LISTED);
+				if (rows.length === 0) {
+					pass.finished = true;
+					break;
+				}
+				for (const row of rows) {
+					if (budget.left < ORGANISATION_QUERIES) break;
+					judging = row.id;
+					const judged = await judgeOrganisation(
+						organisationScope(env.DB, row.id),
+						addDays(dayOf(now, row.timeZone), -1),
+						new Date(now),
+						checks,
+					);
+					run.opened += judged.opened;
+					run.changed += judged.changed;
+					run.cleared += judged.cleared;
+					run.organisations += 1;
+					pass.lastOrganisation = row.id;
+				}
+			}
+		} catch (error) {
+			if (!isQueriesSpent(error)) throw error;
+			if (run.organisations === 0 && judging !== null) {
+				console.error(`working time: organisation ${judging} needs more than a run's queries`);
+				pass.lastOrganisation = judging;
+			}
+		} finally {
+			budget.extend(1);
+			await keepWorkingTimePass(env.DB, pass);
+		}
+		run.finished = pass.finished;
+	});
+	run.queries = budget.spent;
+	return run;
 }
 
 /** A finding row as a page reads it. */

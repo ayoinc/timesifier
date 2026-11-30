@@ -65,7 +65,7 @@ export const STORED = [
 				tables: ["contracts", "contract_versions", "contract_expense_limits", "leave_adjustments"],
 			},
 			{ term: "Holds on records", tables: ["record_holds"] },
-			{ term: "Working time findings", tables: ["compliance_findings"] },
+			{ term: "Working time findings", tables: ["compliance_findings", "working_time_pass"] },
 			{
 				term: "Projects, tasks and budgets",
 				tables: [

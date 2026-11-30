@@ -34,7 +34,9 @@ import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
  *   and overdue invoices are reminded (TS-074, TS-078). Exports of everything
  *   7 days old are deleted, file and row (TS-126). Then the reminders of
  *   running timers, the deadline and weeks waiting (TS-049): the hour's pass
- *   starts here, after the duties before it.
+ *   starts here, after the duties before it. Before them, the working time
+ *   checks go on with the day's pass over every organisation, opening and
+ *   clearing findings within their share of the queries (TS-152, decision 88).
  * - Every day at 03:17 UTC: rows past their retention are deleted: activity
  *   records after 730 days (TS-072), sign-ins after 90 (TS-099),
  *   notifications after 90 (TS-049), and contracts three years after the end
@@ -44,12 +46,11 @@ import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
  *   expired unused is recorded in the activity log, once (TS-098c, decision 83).
  *   Every organisation's domains are looked up again (TS-104): the owners
  *   are told once after 7 days without the record, and the domain is
- *   unverified after 14. Then the working time checks run over every
- *   organisation's days up to yesterday, opening and clearing findings
- *   (TS-152, decision 88).
+ *   unverified after 14.
  *
  * The reminders make at most `REMINDER_QUERIES_PER_RUN` of the 1,000 queries
- * one invocation may make, and go last in theirs (decision 69).
+ * one invocation may make, and go last in theirs (decision 69); the working
+ * time checks at most `WORKING_TIME_QUERIES_PER_RUN` (decision 88).
  */
 
 /** The triggers, as wrangler.jsonc names them. */
@@ -97,6 +98,7 @@ export async function scheduled(controller: ScheduledController, env: Env): Prom
 			lockReach: () => runLockReach(now),
 			billing: () => runBillingSchedule(now),
 			expiredExports: () => deleteExpiredExports(new Date(now)),
+			workingTime: () => runWorkingTimeChecks(now),
 			reminders: () => runReminders(now),
 		});
 	}
@@ -110,7 +112,6 @@ export async function scheduled(controller: ScheduledController, env: Env): Prom
 			lapsedAssignments: () => deleteLapsedAssignments(env.DB, new Date(now)),
 			toilExpiries: () => recordToilExpiries(env.DB, new Date(now)),
 			domains: () => recheckDomains(new Date(now)),
-			workingTime: () => runWorkingTimeChecks(now),
 		});
 	}
 }

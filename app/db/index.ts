@@ -73,3 +73,9 @@ export {
 } from "./unscoped";
 export { uuidv7 } from "./uuidv7";
 export { waitingFor } from "./waiting";
+export {
+	keepWorkingTimePass,
+	organisationsAfter,
+	type WorkingTimePass,
+	workingTimePassOf,
+} from "./working-time";

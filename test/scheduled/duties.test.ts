@@ -7,6 +7,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { deleteExpiredActivity } from "~/activity/activity.server";
+import { runWorkingTimeChecks } from "~/compliance/findings.server";
 import { deleteExpiredRecords } from "~/compliance/keeping.server";
 import { deleteExpiredContracts } from "~/contracts/contracts.server";
 import { advanceExports, deleteExpiredExports } from "~/exports/job.server";
@@ -26,6 +27,7 @@ import { DAILY, EVERY_MINUTE, HOURLY } from "../../workers/scheduled";
 import { freshDatabase } from "../db/database";
 
 vi.mock("~/activity/activity.server", { spy: true });
+vi.mock("~/compliance/findings.server", { spy: true });
 vi.mock("~/compliance/keeping.server", { spy: true });
 vi.mock("~/contracts/contracts.server", { spy: true });
 vi.mock("~/exports/job.server", { spy: true });
@@ -73,6 +75,7 @@ function stubbed(failing: string[]) {
 	stub("lockReach", runLockReach);
 	stub("billing", runBillingSchedule);
 	stub("expiredExports", deleteExpiredExports);
+	stub("workingTime", runWorkingTimeChecks);
 	stub("reminders", runReminders);
 	stub("activity", deleteExpiredActivity);
 	stub("notifications", deleteExpiredNotifications);
@@ -95,7 +98,14 @@ describe("the scheduled duties", () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		const ran = stubbed(["autoLock"]);
 		await trigger(HOURLY, HOUR_TWO);
-		expect(ran).toEqual(["autoLock", "lockReach", "billing", "expiredExports", "reminders"]);
+		expect(ran).toEqual([
+			"autoLock",
+			"lockReach",
+			"billing",
+			"expiredExports",
+			"workingTime",
+			"reminders",
+		]);
 		expect(error).toHaveBeenCalledWith("scheduled: autoLock failed with Error");
 	});
 
@@ -103,7 +113,14 @@ describe("the scheduled duties", () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		const ran = stubbed(["billing", "reminders"]);
 		await trigger(HOURLY, HOUR_TWO);
-		expect(ran).toEqual(["autoLock", "lockReach", "billing", "expiredExports", "reminders"]);
+		expect(ran).toEqual([
+			"autoLock",
+			"lockReach",
+			"billing",
+			"expiredExports",
+			"workingTime",
+			"reminders",
+		]);
 		expect(error.mock.calls).toEqual([
 			["scheduled: billing failed with Error"],
 			["scheduled: reminders failed with Error"],

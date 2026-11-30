@@ -91,6 +91,19 @@ Builder: an AI session on branches `ts-150-retention` (#134), `ts-150b-leave-req
 - [x] The migrations are numbered in merge order: holds 0050, leave requests 0051, work requests 0052 (`migrations/meta/_journal.json`).
 - [ ] Their snapshots are chained again from 0049 once #132 is on main.
 
+### TS-152 · Compliance findings and the Working time page
+
+Builder: an AI session on branch `ts-152-findings`, stacked on `ts-151-entry-history`, pull request "TS-152 · Compliance findings and the Working time page". The third card of phase A in `research/workforce/README.md`; its spec is `research/workforce/compliance.md` §2.6, §3.1, §5 and §6, with the owner's answer C6. Decision 88. Migration `0054_findings` only adds (`compliance_findings`, `working_time_pass`); it is renumbered at merge if 0046–0052 land first, its snapshot made again from the one before. The checks themselves are TS-153 (the 48-hour average) to TS-156.
+
+- [x] `compliance_findings` and its CHECKs. A second run of the job makes no duplicate. A correction that ends a breach marks it `cleared` and keeps the row (`test/compliance/findings.test.ts`).
+- [x] The job runs in hourly pieces of at most 300 queries, and every organisation is judged each day (`test/compliance/findings.test.ts`, "bounds each run's queries, and reaches every organisation over the day's runs"; `test/scheduled/duties.test.ts`).
+- [x] Team › Working time, by role, as in section 5. A 404 for those who may not see it: Finance, a member, a contractor and a stranger (`test/pages/working-time.test.ts`, "by role"; the role table and rules of `test/pages/finance.test.ts`; `test/pages/isolation.test.ts`). The person reads their own on My account.
+- [x] Explain, with an exception and compensatory rest, and acknowledge, with a note. Each is logged (`test/pages/working-time.test.ts`, "explain and acknowledge"; "not your own while another could").
+- [x] A day with placed times and no attendance record is skipped by the checks of instants, and shown as "Times not recorded on N days this week". It never opens or clears a finding (`test/compliance/sources.test.ts`, "placed times are not judged"; "a typed 09:00 start makes no daily-rest finding", with a daily-rest check written in the test until TS-154 builds the real one).
+- [ ] `e2e/working-time.spec.ts`: an owner explains one finding with compensatory rest and acknowledges another with a note, by the keyboard alone, the fields filled, with axe on the page and each sheet at 390px and 1280px, light and dark; Team's six tabs wrap within the page at 390px.
+- [ ] typecheck, lint, tests and the browser tests pass in the pipeline.
+- [ ] The owner's look at the screenshots in `cmux-assets/browser/timesifier/TS-152/`.
+
 ### TS-151 · The entry's history and the reason for a correction
 
 Builder: an AI session on branch `ts-151-entry-history`, pull request "TS-151 · The entry's history and the reason for a correction". The second card of phase A in `research/workforce/README.md`; its spec is `research/workforce/compliance.md` §2.1, §2.2, §3.1, §3.11 and §6, with attendance §3.1's rule for a timer's cell. Decision 87. Migration `0053_entry_history` only adds (`time_entries.times_from`, `activity_records.reason`); it is renumbered at merge if 0046–0052 land first, its snapshot made again from the one before.

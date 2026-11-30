@@ -33,4 +33,10 @@ CREATE TABLE `compliance_findings` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `compliance_findings_organisation_id_id_unique` ON `compliance_findings` (`organisation_id`,`id`);--> statement-breakpoint
-CREATE UNIQUE INDEX `compliance_findings_person_check_opened_on_unique` ON `compliance_findings` (`organisation_id`,`user_id`,`check`,`opened_on`);
+CREATE UNIQUE INDEX `compliance_findings_person_check_opened_on_unique` ON `compliance_findings` (`organisation_id`,`user_id`,`check`,`opened_on`);--> statement-breakpoint
+CREATE TABLE `working_time_pass` (
+	`name` text PRIMARY KEY NOT NULL,
+	`day` text NOT NULL,
+	`last_organisation` text,
+	`finished` integer DEFAULT false NOT NULL
+);

@@ -197,18 +197,60 @@ describe("the daily job", () => {
 
 		const run = await runWorkingTimeChecks(NOW.getTime(), CHECKS);
 
-		expect(run.opened).toBe(2);
+		expect(run).toMatchObject({ opened: 2, organisations: 2, finished: true });
 		expect(
 			await value("select count(*) from compliance_findings where opened_on = ?", SUNDAY),
 		).toBe(2);
 	});
 
+	it("bounds each run's queries, and reaches every organisation over the day's runs", async () => {
+		// Twenty-four organisations besides Acme, each with a person over ten hours on Sunday.
+		await work(SUNDAY, 11);
+		for (let n = 0; n < 24; n += 1) {
+			const slug = `org-${String(n).padStart(2, "0")}`;
+			const other = await seedOrganisation(slug, slug);
+			const person = await seedMember(other.id, "member", `${slug}@example.com`);
+			const project = await seedProject(other.id, "Site");
+			await organisationScope(env.DB, other.id).timeEntries.insert({
+				userId: person.userId,
+				projectId: project,
+				startedAt: new Date(`${SUNDAY}T08:00:00Z`),
+				endedAt: new Date(`${SUNDAY}T20:00:00Z`),
+				spentOn: SUNDAY,
+				timesFrom: "timer",
+			});
+		}
+		const CAP = 60;
+		const runs = [];
+		for (let hour = 0; hour < 24; hour += 1) {
+			const run = await runWorkingTimeChecks(NOW.getTime() + hour * 3_600_000, CHECKS, CAP);
+			runs.push(run);
+			if (run.finished) break;
+		}
+		// No run makes more than its share, however many organisations there are.
+		expect(Math.max(...runs.map((r) => r.queries))).toBeLessThanOrEqual(CAP);
+		expect(runs.length).toBeGreaterThan(2);
+		expect(runs.at(-1)?.finished).toBe(true);
+		// Every organisation was judged once, and each person's breach opened once.
+		expect(runs.reduce((sum, r) => sum + r.organisations, 0)).toBe(25);
+		expect(await value("select count(*) from compliance_findings")).toBe(25);
+
+		// The day's pass is done: a later run that day judges nothing; the next day's begins again.
+		const later = await runWorkingTimeChecks(NOW.getTime() + 20 * 3_600_000, CHECKS, CAP);
+		expect(later).toMatchObject({ organisations: 0, finished: true });
+		expect(later.queries).toBeLessThanOrEqual(1);
+		const tomorrow = await runWorkingTimeChecks(NOW.getTime() + 24 * 3_600_000, CHECKS, CAP);
+		expect(tomorrow.organisations).toBeGreaterThan(0);
+		expect(tomorrow.queries).toBeLessThanOrEqual(CAP);
+		expect(await value("select count(*) from compliance_findings")).toBe(25);
+	});
+
 	it("does nothing while no check is given", async () => {
 		await work(MONDAY, 14);
-		expect(await runWorkingTimeChecks(NOW.getTime())).toEqual({
+		expect(await runWorkingTimeChecks(NOW.getTime())).toMatchObject({
 			opened: 0,
-			changed: 0,
-			cleared: 0,
+			organisations: 0,
+			queries: 0,
 		});
 		expect(await findings()).toEqual([]);
 	});
