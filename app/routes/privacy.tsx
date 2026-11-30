@@ -210,14 +210,15 @@ export default function Privacy({
 				schedule that gives its hours, the pay and how it is stated, whether overtime is paid,
 				banked as time off in lieu or not paid and at what multiplier, how long time off in lieu
 				lasts and the most of it a person may hold, the day the person opted out of the 48-hour week
-				if they did, the days of annual leave, how many carry over and for how long, whether the
-				days before a first contract count at the usual allowance, and the person's works number in
-				the organisation's payroll. Who made each change and when. A person's time off in lieu is
-				not stored: it is worked out from their approved overtime and their requests each time it is
-				shown, and what expired unused is recorded in the activity log. Adjustments an owner or
-				admin makes to a person's annual leave in a leave year: how much more or less, the reason
-				they give, who made it and when. Whoever reads the contract reads its adjustments, and the
-				person reads their own on Time off.
+				if they did, with the notice that ends it and the day they gave it, the reference period of
+				their 48-hour average or an exemption from it, the days of annual leave, how many carry over
+				and for how long, whether the days before a first contract count at the usual allowance, and
+				the person's works number in the organisation's payroll. Who made each change and when. A
+				person's time off in lieu is not stored: it is worked out from their approved overtime and
+				their requests each time it is shown, and what expired unused is recorded in the activity
+				log. Adjustments an owner or admin makes to a person's annual leave in a leave year: how
+				much more or less, the reason they give, who made it and when. Whoever reads the contract
+				reads its adjustments, and the person reads their own on Time off.
 			</>
 		),
 		"Holds on records": (
@@ -234,7 +235,9 @@ export default function Privacy({
 				admin or the person's manager explained it with an exception and compensatory rest or
 				acknowledged it with a note, who did and when. A finding a correction ended is kept, marked
 				cleared. Owners, admins and the person's manager read them; the person reads their own on My
-				account. Finance does not.
+				account. Finance does not. A shop or betting worker's objection to working Sundays: the day
+				they gave notice, whether the shop is large and they were given the explanatory statement,
+				the day it takes effect, and who recorded it.
 			</>
 		),
 		"Projects, tasks and budgets": (

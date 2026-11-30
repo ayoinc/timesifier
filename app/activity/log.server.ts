@@ -294,6 +294,7 @@ const NOUNS: Record<string, string> = {
 	organisation_export: "an export of everything",
 	toil: "time off in lieu",
 	compliance_finding: "a working time finding",
+	sunday_objection: "a Sunday objection",
 };
 
 /** How a changed field is named. Any other is shown by its own name. */

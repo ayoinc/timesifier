@@ -14,7 +14,10 @@ import { Radio, RadioGroup } from "~/components/Radio";
 import { Select } from "~/components/Select";
 import { Switch } from "~/components/Switch";
 import { TextField } from "~/components/TextField";
+import { OPT_OUT_NOTICE_LABELS } from "~/contracts/contracts";
+import { endOptOut } from "~/contracts/contracts.server";
 import { contractsOf } from "~/contracts/read.server";
+import { spanOn } from "~/contracts/spans";
 import { contractsView } from "~/contracts/view";
 import {
 	notificationChoicesOf,
@@ -42,7 +45,7 @@ import { type Outcome, SOMETHING_WENT_WRONG } from "~/organisations/problems";
 import { PERSONAL_DATA_SEGMENT } from "~/platform/paths";
 import type { loader as rootLoader } from "~/root";
 import { SignOutEverywhere } from "~/routes/auth/AccountSettings";
-import { scheduleView } from "~/schedules/schedules";
+import { scheduleView, versionOn } from "~/schedules/schedules";
 import { formerPlace, placesOf, scheduleBookOf } from "~/schedules/schedules.server";
 import {
 	type ColorSchemeChoice,
@@ -148,6 +151,17 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		schedule: scheduleView(book, places.get(user.id) ?? formerPlace(user.id), today, true),
 		/** Their contract today or the next to begin, its changes, and their others (TS-098a). */
 		contract: { current: contract.current, others: contract.others },
+		/** Their opt-out of the 48-hour week today, which they may give notice to end (TS-153); null for none. */
+		optOut: (() => {
+			const holding = spanOn(contracts.get(user.id) ?? [], today);
+			const terms = holding ? versionOn(holding, today) : null;
+			return terms?.optedOutOf48On
+				? {
+						signedOn: formatDayWithYear(terms.optedOutOf48On),
+						notice: OPT_OUT_NOTICE_LABELS[terms.optOutNotice ?? "7d"],
+					}
+				: null;
+		})(),
 		/** What the working time checks found in their hours (TS-152). */
 		workingTime: findings.map((f) => ({
 			id: f.id,
@@ -192,6 +206,8 @@ const form = z.union([
 			kind: NotificationKind,
 			on: z.enum(["on", "off"]).transform((on) => on === "on"),
 		}),
+		// The person's written notice to end their opt-out of the 48-hour week, given today (TS-153).
+		z.object({ intent: z.literal("end-opt-out") }),
 	]),
 	colorSchemeForm,
 ]);
@@ -275,6 +291,24 @@ export async function action({ request, url, context }: Route.ActionArgs) {
 			}
 			return redirect(APP_PATH);
 		}
+
+		case "end-opt-out": {
+			const membership = context.get(membershipContext);
+			const today = dayOf(Date.now(), await zoneOfMember(membership));
+			const ending = await endOptOut(
+				organisationScope(env.DB, membership.organisation.id),
+				membership.user.id,
+				membership.user.id,
+				today,
+				today,
+			);
+			if (ending.ended !== "done") {
+				return declined("Your contract has no opt-out of the 48-hour week to end today.", 409);
+			}
+			return done(
+				`Your notice is given. Your opt-out ends on ${formatDayWithYear(ending.on)}; until then it stands.`,
+			);
+		}
 	}
 }
 
@@ -302,10 +336,10 @@ const SCHEMES: { value: ColorSchemeChoice; label: string }[] = [
 ];
 
 /** The sheets of this page. One is open at a time. */
-type Task = "name" | "time-zone" | "leave";
+type Task = "name" | "time-zone" | "leave" | "end-opt-out";
 
 export default function Account({ loaderData }: Route.ComponentProps) {
-	const { person, role, hasOthers, onlyOwner, timeZone, schedule, contract, workingTime } =
+	const { person, role, hasOthers, onlyOwner, timeZone, schedule, contract, optOut, workingTime } =
 		loaderData;
 	const organisation = useOrganisation();
 	const [task, setTask] = useState<Task | null>(null);
@@ -423,6 +457,13 @@ export default function Account({ loaderData }: Route.ComponentProps) {
 								</LedgerRows>
 							</Ledger>
 						))}
+					</div>
+				)}
+				{optOut && (
+					<div className="mt-4">
+						<Button variant="text" onPress={() => setTask("end-opt-out")}>
+							End my opt-out
+						</Button>
 					</div>
 				)}
 			</Section>
@@ -602,6 +643,22 @@ export default function Account({ loaderData }: Route.ComponentProps) {
 					</Button>
 				)}
 			</Section>
+
+			{optOut && (
+				<FormSheet
+					title="End your opt-out of the 48-hour week"
+					intent="end-opt-out"
+					submitLabel="Give notice"
+					isOpen={task === "end-opt-out"}
+					onClose={close}
+					onDone={setSaid}
+				>
+					<p>
+						You opted out on {optOut.signedOn}. Giving notice today ends it after {optOut.notice}{" "}
+						notice; until then your opt-out stands. Your organisation sees that you gave it.
+					</p>
+				</FormSheet>
+			)}
 
 			<FormSheet
 				title="Your name"

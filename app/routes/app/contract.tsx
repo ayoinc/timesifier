@@ -21,6 +21,7 @@ import {
 	mayBankOvertime,
 	OPT_OUT_NOTICE_CHOICES as NOTICE_CHOICES,
 	OFFERED_KINDS,
+	OPT_OUT_NOTICE_LABELS,
 	OPT_OUT_NOTICES,
 	OVERTIME_PAY_LABELS,
 	OVERTIME_PAYS,
@@ -40,6 +41,7 @@ import {
 	type ContractChange,
 	changeContract,
 	endContract,
+	endOptOut,
 	giveContract,
 	otherAdministrators,
 } from "~/contracts/contracts.server";
@@ -250,6 +252,15 @@ export async function loader({ params, context }: Route.LoaderArgs) {
 						inDays: counted.dayLength !== null,
 					}
 				: null,
+		/**
+		 * Recording the worker's written notice to end their opt-out of the
+		 * 48-hour week (TS-153, compliance §3.3): only for those who change
+		 * contracts, while the contract that covers today has one.
+		 */
+		optOut:
+			canChange && open && versionOn(open, today).optedOutOf48On !== null
+				? { notice: OPT_OUT_NOTICE_LABELS[versionOn(open, today).optOutNotice ?? "7d"] }
+				: null,
 	};
 }
 
@@ -272,6 +283,8 @@ const form = z.discriminatedUnion("intent", [
 		unit: z.enum(["days", "hours"]),
 		reason: z.string().trim().min(1).max(ADJUSTMENT_REASON_MAX_LENGTH),
 	}),
+	// Written notice to end their opt-out of the 48-hour week, given on a day (TS-153).
+	z.object({ intent: z.literal("end-opt-out"), givenOn: Day }),
 ]);
 
 /** What a refused change says. */
@@ -399,6 +412,18 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 				`Annual leave in ${label} is adjusted. ${contractBalanceWords(added.balance, today).value}.`,
 			);
 		}
+		case "end-opt-out": {
+			const ending = await endOptOut(scope, user.id, personId, input.givenOn, today);
+			if (ending.ended === "none") {
+				return declined("No opt-out of the 48-hour week holds on that day.", 409);
+			}
+			if (ending.ended === "refused") {
+				return declined(refusal(ending.change), ending.change.change === "missing" ? 404 : 409);
+			}
+			return done(
+				`Notice is recorded. The opt-out ends on ${formatDayWithYear(ending.on)}; until then their days stay under it.`,
+			);
+		}
 	}
 }
 
@@ -406,7 +431,7 @@ type LoaderData = Route.ComponentProps["loaderData"];
 type Sheets = NonNullable<LoaderData["sheets"]>;
 
 /** The sheets of this page. One is open at a time. */
-type Task = "give" | "change" | "end" | "adjust";
+type Task = "give" | "change" | "end" | "adjust" | "end-opt-out";
 
 export default function Contract({ loaderData }: Route.ComponentProps) {
 	const organisation = useOrganisation();
@@ -423,6 +448,7 @@ export default function Contract({ loaderData }: Route.ComponentProps) {
 		sheets,
 		leave,
 		adjust,
+		optOut,
 	} = loaderData;
 	const [task, setTask] = useState<Task | null>(null);
 	// What the sheets were last opened with. The answer to a sheet's own form
@@ -490,6 +516,11 @@ export default function Contract({ loaderData }: Route.ComponentProps) {
 							{sheets.give && (
 								<Button variant="text" onPress={() => begin("give")}>
 									Give a new contract
+								</Button>
+							)}
+							{optOut && (
+								<Button variant="text" onPress={() => setTask("end-opt-out")}>
+									Record notice to end the opt-out
 								</Button>
 							)}
 						</div>
@@ -672,6 +703,29 @@ export default function Contract({ loaderData }: Route.ComponentProps) {
 						isRequired
 						maxLength={ADJUSTMENT_REASON_MAX_LENGTH}
 						description="An opening balance, carry-over the law gives, or a correction. It is recorded, and the person reads it."
+					/>
+				</FormSheet>
+			)}
+			{optOut && (
+				<FormSheet
+					title={`End ${person.name}'s opt-out of the 48-hour week`}
+					intent="end-opt-out"
+					submitLabel="Record notice"
+					isOpen={task === "end-opt-out"}
+					onClose={close}
+					onDone={setSaid}
+				>
+					<p className="text-body-medium text-on-surface-variant">
+						The opt-out needs {optOut.notice} written notice. Its days stay under it until the
+						notice ends; from then, a new version of the contract has no opt-out.
+					</p>
+					<TextField
+						label="Notice given on"
+						name="givenOn"
+						type="date"
+						defaultValue={today}
+						isRequired
+						description="The day the worker gave written notice."
 					/>
 				</FormSheet>
 			)}

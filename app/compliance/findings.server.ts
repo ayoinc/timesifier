@@ -1,5 +1,5 @@
 import { env, withEnv } from "cloudflare:workers";
-import { and, asc, desc, eq, gt, gte, isNull, lte, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, lte, ne, or } from "drizzle-orm";
 
 import { recordStatementWhen } from "~/activity/activity.server";
 import { contractsOf } from "~/contracts/read.server";
@@ -19,7 +19,13 @@ import {
 import { addDays, type Day, dayOf } from "~/time/calendar";
 
 import { AVERAGE_48 } from "./average.server";
-import type { FindingCheck, FindingException, FindingStatus, FindingView } from "./findings";
+import {
+	type FindingCheck,
+	type FindingException,
+	type FindingStatus,
+	type FindingView,
+	hoursAndMinutes,
+} from "./findings";
 import { type CheckOf, type HeldPerson, reaches, reconcile, type StoredFinding } from "./judge";
 import { dayTotalsOf, notRecordedOf } from "./sources.server";
 
@@ -303,6 +309,36 @@ export async function findingsOf(
 		{ orderBy: (f) => [desc(f.openedOn), asc(f.id)] },
 	);
 	return rows.map(viewOf);
+}
+
+/**
+ * The people of `people` over the 48-hour average now (TS-153): an episode
+ * still open, in a line Team and Approvals show beside them. The caller
+ * passes only people the viewer may see the working time of.
+ */
+export async function averageFlagsOf(
+	scope: OrganisationScope,
+	people: readonly string[],
+): Promise<Map<string, string>> {
+	const flags = new Map<string, string>();
+	if (people.length === 0) return flags;
+	const rows = await scope.complianceFindings.select((f) =>
+		and(
+			among(f.userId, people),
+			eq(f.check, "average_48"),
+			isNull(f.closedOn),
+			ne(f.status, "cleared"),
+		),
+	);
+	for (const row of rows) {
+		const { averageMinutes, weeks, provisional } = row.figures;
+		if (typeof averageMinutes !== "number") continue;
+		flags.set(
+			row.userId,
+			`Over the 48-hour average: ${hoursAndMinutes(averageMinutes)} a week over ${weeks} weeks${provisional === true ? " (provisional)" : ""}`,
+		);
+	}
+	return flags;
 }
 
 /** One finding of the organisation, or null. */

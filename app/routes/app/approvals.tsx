@@ -41,6 +41,7 @@ import {
 	notSubmittedSentence,
 	refusedBeforeSentence,
 } from "~/approvals/words";
+import { averageFlagsOf } from "~/compliance/findings.server";
 import { Button } from "~/components/Button";
 import { FilterBar, useApplyFilters } from "~/components/FilterBar";
 import { Ledger, LedgerRow, LedgerRows, LedgerTotal } from "~/components/Ledger";
@@ -75,6 +76,7 @@ import {
 	isAdministrator,
 	mayApproveAfterRefusals,
 	mayReopenPeriods,
+	maySeeWorkingTimeOf,
 } from "~/organisations/access";
 import { accessOf } from "~/organisations/access.server";
 import { type Membership, membershipContext } from "~/organisations/membership.server";
@@ -199,7 +201,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	]);
 	// A week sent back and submitted again shows what changed since, with why (TS-151);
 	// overtime that the cap of their time off in lieu keeps from earning is flagged on a waiting week (TS-098c).
-	const [changed, capFlags] = await Promise.all([
+	const [changed, capFlags, averageFlags] = await Promise.all([
 		changesSinceReturn(
 			scope,
 			approvals.pending.map((p) => ({
@@ -219,6 +221,11 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			viewed.period.startsOn,
 			viewed.period.endsOn,
 			now,
+		),
+		// Over the 48-hour average (TS-153): to those who may see the person's working time, never Finance as such.
+		averageFlagsOf(
+			scope,
+			approvals.pending.map((p) => p.person.id).filter((id) => maySeeWorkingTimeOf(access, id)),
 		),
 	]);
 	// What waits on managers who are on leave today waits on owners and admins,
@@ -313,7 +320,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	/** What `person` is flagged for: on a waiting week, overtime past their time off in lieu's cap. */
 	const flagsOf = (person: Pick<Person, "id">) => {
 		const flag = query.status === "pending" ? capFlags.get(person.id) : undefined;
-		return flag ? [flag] : [];
+		const average = query.status === "pending" ? averageFlags.get(person.id) : undefined;
+		return [flag, average].filter((each): each is string => each !== undefined);
 	};
 	const row = (
 		person: Pick<Person, "id" | "name" | "email" | "address">,

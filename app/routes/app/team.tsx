@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { useEffect, useRef, useState } from "react";
 import { Link, useFetcher } from "react-router";
 import * as z from "zod";
+import { averageFlagsOf } from "~/compliance/findings.server";
 import { Button } from "~/components/Button";
 import { Checkbox } from "~/components/Checkbox";
 import { FilterBar, FilterField, useApplyFilters } from "~/components/FilterBar";
@@ -26,7 +27,7 @@ import {
 	queryOf,
 } from "~/lib/paging";
 import { parseRequest } from "~/lib/validate";
-import { isAdministrator, maySeeContractOf } from "~/organisations/access";
+import { isAdministrator, maySeeContractOf, maySeeWorkingTimeOf } from "~/organisations/access";
 import { accessOf } from "~/organisations/access.server";
 import { membershipContext, notFound } from "~/organisations/membership.server";
 import { declined, done } from "~/organisations/outcome.server";
@@ -242,6 +243,11 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	);
 	const isCurrent = viewed.period.startsOn === viewed.current.startsOn;
 	const addresses = new Map(shown.map((p) => [p.id, p.address]));
+	// Over the 48-hour average (TS-153): to those who may see the person's working time, never Finance as such.
+	const averageFlags = await averageFlagsOf(
+		scope,
+		listed.map((p) => p.id).filter((id) => maySeeWorkingTimeOf(access, id)),
+	);
 	return {
 		view: "week" as const,
 		week,
@@ -269,6 +275,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 				expectedSeconds: (theirs?.expectedMinutes ?? 0) * 60,
 				leaveSeconds: (theirs?.leaveMinutes ?? 0) * 60,
 				schedule: schedules.get(p.id) ?? null,
+				average: averageFlags.get(p.id) ?? null,
 				leaveDays:
 					theirs?.days
 						.filter((d) => d.is.kind === "leave")
@@ -531,6 +538,9 @@ function ThisWeek({ data }: { data: WeekData }) {
 														{p.running && " · Timer running"}
 														{p.leaveDays.length > 0 && (
 															<span className="block">Leave: {p.leaveDays.join(", ")}</span>
+														)}
+														{p.average && (
+															<span className="block text-on-surface">{p.average}</span>
 														)}
 													</>
 												}
