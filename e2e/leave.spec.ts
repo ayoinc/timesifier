@@ -16,7 +16,7 @@ import { SIGNED_OUT } from "./auth-state";
 import { contrast, EMPTY_INPUT, OVER_SEVERAL_ELEMENTS, problems, UNDER_AN_OVERLAY } from "./axe";
 import { destinationLinks, expect, openShell, test } from "./fixtures";
 import { createOrganisation, INVITATION_LINK } from "./organisation";
-import { createProject, workEveryDay } from "./timesheet";
+import { createProject, mondayOf, workEveryDay, zoneIsTheBrowsers } from "./timesheet";
 
 // Time off in a browser (TS-061): a member asks for leave and records sick
 // leave, the keyboard alone doing the second; the owner approves the first
@@ -522,3 +522,163 @@ for (const viewport of [
 		});
 	}
 }
+
+// Time off in lieu (TS-098c) in a browser: Ada, alone in her organisation and
+// so approved as she sends, allows overtime, gives herself a contract that
+// banks it at time and a half, tracks 6:00 of overtime last week through the
+// API and submits the week. Time off then holds 9:00, each part with the day
+// it expires; she asks for a day of it with the keyboard, which is approved as
+// it is sent, and 1:30 is left. Axe then scans Time off at 390px and 1280px in
+// both schemes. With TS098C_SHOTS set, each view scanned is photographed there.
+
+const TOIL_SHOTS = process.env.TS098C_SHOTS;
+
+/** The day `count` days after `day`. */
+function plusDays(day: string, count: number): string {
+	const at = new Date(`${day}T00:00:00Z`);
+	at.setUTCDate(at.getUTCDate() + count);
+	return at.toISOString().slice(0, 10);
+}
+
+/** Chooses `option` in the sheet's select labelled `label` with the pointer. */
+async function choose(page: Page, sheet: Locator, label: string, option: string) {
+	await sheet.getByRole("button", { name: new RegExp(`${label}$`) }).click();
+	const options = page.getByRole("listbox", { name: label });
+	await options.getByRole("option", { name: option, exact: true }).click();
+	await expect(options).toBeHidden();
+}
+
+test("overtime approved becomes time off in lieu, and it is taken", async ({ page }) => {
+	test.setTimeout(TIME_WITH_TURNS * 4);
+	await signIn(page, newPerson().email);
+	const { slug } = await createOrganisation(page);
+	await setName(page, "Ada Lovelace");
+	await zoneIsTheBrowsers(page, slug);
+	await createProject(page, slug, "Site");
+	await openShell(page, destinationPath(slug, "projects"));
+	const href = await page
+		.getByRole("main")
+		.getByRole("link", { name: /Site/ })
+		.first()
+		.getAttribute("href");
+	const projectId = href?.split("/").at(-1) ?? "";
+	const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
+	const lastWeek = plusDays(mondayOf(today), -7);
+
+	// Overtime is allowed from last Monday.
+	await openShell(page, destinationPath(slug, "settings"));
+	await page.getByRole("button", { name: "Change timesheet rules" }).click();
+	const rules = page.getByRole("dialog", { name: "Change the timesheet rules" });
+	await rules
+		.getByRole("radiogroup", { name: "Overtime" })
+		.getByText("Allowed", { exact: true })
+		.click();
+	await rules.getByRole("textbox", { name: "From" }).fill(lastWeek);
+	await rules.getByRole("button", { name: "Save" }).click();
+	await expect(rules).toBeHidden();
+
+	// Her contract, from last Monday, banks overtime at time and a half.
+	await openShell(page, destinationPath(slug, "team"));
+	await page
+		.getByRole("list", { name: "People" })
+		.getByRole("link", { name: "Ada Lovelace" })
+		.click();
+	await page
+		.getByRole("group", { name: "Their pages" })
+		.getByRole("link", { name: "Contract" })
+		.click();
+	await page.getByRole("main").getByRole("button", { name: "Give a contract" }).click();
+	const give = page.getByRole("dialog", { name: "Give Ada Lovelace a contract" });
+	await give.getByLabel("First day").fill(lastWeek);
+	await give.getByRole("textbox", { name: /^Pay, in / }).fill("30000");
+	await choose(page, give, "Overtime", "Time off in lieu");
+	await choose(page, give, "Overtime at", "Time and a half");
+	await give.getByRole("button", { name: "Give contract" }).click();
+	await expect(give).toBeHidden();
+	await expect(page.getByRole("main")).toContainText(
+		"Overtime becomes time off in lieu at time and a half. It expires 90 days after it is earned",
+	);
+
+	// Last Tuesday and Wednesday: a full day each and 3:00 of overtime, through the API.
+	await openShell(page, destinationPath(slug, "integrations"));
+	await page.getByRole("button", { name: "Create token", exact: true }).click();
+	const tokenSheet = page.getByRole("dialog", { name: "Create a token" });
+	await tokenSheet.getByLabel("Token name").fill("Hours");
+	const write = tokenSheet.getByRole("checkbox", {
+		name: "Add, change and delete the maker's own time entries",
+	});
+	await write.focus();
+	await page.keyboard.press("Space");
+	await expect(write).toBeChecked();
+	await tokenSheet.getByRole("button", { name: "Create the token" }).click();
+	const reveal = page.getByRole("dialog", { name: "Your token: Hours" });
+	const token = (await reveal.locator("code").textContent()) ?? "";
+	await reveal.getByRole("button", { name: "Done" }).click();
+	for (const day of [plusDays(lastWeek, 1), plusDays(lastWeek, 2)]) {
+		for (const [hours, overtime] of [
+			[7.5, false],
+			[3, true],
+		] as const) {
+			for (;;) {
+				const response = await page.request.post("/api/v1/time_entries", {
+					headers: { Authorization: `Bearer ${token}` },
+					data: { project_id: projectId, spent_date: day, hours, overtime },
+				});
+				if (response.status() === 429) {
+					await page.waitForTimeout(1000 * Number(response.headers()["retry-after"] ?? "1"));
+					continue;
+				}
+				expect(response.status(), await response.text()).toBe(201);
+				break;
+			}
+		}
+	}
+
+	// She submits last week; nobody else decides it, so it is approved as it is sent.
+	await openShell(page, `${organisationPath(slug)}?view=week&start=${lastWeek}`);
+	await page.getByRole("button", { name: "Submit week" }).click();
+	const submit = page.getByRole("dialog", { name: "Submit this week?" });
+	await submit.getByRole("button", { name: "Submit week" }).click();
+	await expect(submit).toBeHidden();
+
+	// Time off holds 9:00: 4:30 from each day, each with the day it expires.
+	await openShell(page, destinationPath(slug, "time-off"));
+	const main = page.getByRole("main");
+	await expect(main).toContainText(/Time off in lieu: 9:00\. 4:30 of it expires on /);
+	await expect(main).toContainText("9:00 held");
+	await expect(main.getByText(/^4:30 expires on /)).toHaveCount(2);
+
+	// A day of it, five weeks ahead, asked for with the keyboard alone but for the days typed.
+	const day = plusDays(mondayOf(today), 35);
+	await tabTo(page, page.getByRole("button", { name: "Request time off" }));
+	await page.keyboard.press("Enter");
+	const sheet = requestSheet(page);
+	await expect(sheet).toBeVisible();
+	await chooseByKeyboard(page, sheet, "Kind of leave", "Time off in lieu");
+	await sheet.getByRole("textbox", { name: "First day" }).fill(day);
+	await sheet.getByRole("textbox", { name: "Last day" }).fill(day);
+	await tabTo(page, sheet.getByRole("button", { name: "Request" }));
+	await page.keyboard.press("Enter");
+	await expect(sheet).toBeHidden();
+	await expect(main).toContainText("Time off in lieu: 1:30.");
+	await expect(main).toContainText("Earned: 9:00. Taken: 7:30.");
+
+	for (const viewport of [
+		{ width: 390, height: 844 },
+		{ width: 1280, height: 800 },
+	]) {
+		for (const colorScheme of ["light", "dark"] as const) {
+			await page.setViewportSize(viewport);
+			await page.emulateMedia({ colorScheme });
+			const balance = main.getByText("1:30 held");
+			await balance.evaluate((e) => e.scrollIntoView({ block: "center" }));
+			const shot = `time-off-toil-${viewport.width}-${colorScheme}`;
+			const found = await problems(page);
+			if (TOIL_SHOTS) {
+				mkdirSync(TOIL_SHOTS, { recursive: true });
+				await page.screenshot({ path: join(TOIL_SHOTS, `${shot}.png`) });
+			}
+			expect(found, `problems in ${shot}`).toEqual([]);
+		}
+	}
+});

@@ -62,19 +62,3 @@ export async function seedHoliday(organisationId: string, day: string, name: str
 		.bind(uuidv7(), organisationId, day, name, now, now)
 		.run();
 }
-
-/**
- * Gives the organisation the kind Time off in lieu, as an organisation is
- * given it once TS-098c-3's migration has run: on, waiting for a decision,
- * no allowance, the notice of annual leave. Until then nobody has it.
- */
-export async function seedToilKind(organisationId: string): Promise<string> {
-	const id = uuidv7();
-	const now = Date.now();
-	await env.DB.prepare(
-		"insert into leave_kinds (id, organisation_id, key, name, enabled, needs_approval, allowance_half_days, notice_days, pay, created_at, updated_at) values (?, ?, 'toil', 'Time off in lieu', 1, 1, null, 14, 'paid', ?, ?)",
-	)
-		.bind(id, organisationId, now, now)
-		.run();
-	return id;
-}

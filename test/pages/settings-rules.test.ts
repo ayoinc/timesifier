@@ -307,7 +307,7 @@ describe("the notice each kind of leave asks for (TS-090)", () => {
 		...(noticeDays === undefined ? {} : { noticeDays }),
 	});
 
-	it("a new organisation's kinds ask for 14, 0, 28, 56, 14 and 0 days", async () => {
+	it("a new organisation's kinds ask for 14, 0, 28, 56, 14, 14 and 0 days, time off in lieu as annual leave", async () => {
 		const other = await createOrganisation(ada.cookie, "Other");
 		for (const organisationId of [acme.id, other.id]) {
 			const notice = (
@@ -323,6 +323,7 @@ describe("the notice each kind of leave asks for (TS-090)", () => {
 				study: 28,
 				parental: 56,
 				unpaid: 14,
+				toil: 14,
 				holiday: 0,
 			});
 		}

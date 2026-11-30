@@ -852,3 +852,41 @@ describe("annual leave from the contract (TS-098b)", () => {
 		}
 	});
 });
+
+describe("time off in lieu (TS-098c)", () => {
+	it("the toil kind exists", async () => {
+		const { grace, hedy } = await seedPeople();
+		// Every organisation has it, as made: on, waiting for a decision, no allowance, annual leave's notice.
+		expect(
+			await row(
+				"select name, enabled, needs_approval, allowance_half_days, notice_days, pay from leave_kinds where organisation_id = ? and key = 'toil'",
+				acme.id,
+			),
+		).toEqual({
+			name: "Time off in lieu",
+			enabled: 1,
+			needs_approval: 1,
+			allowance_half_days: null,
+			notice_days: 14,
+			pay: "paid",
+		});
+		// Settings lists it as earned by overtime, with no allowance to set.
+		expect(await textAt(SETTINGS, hedy)).toContain("Time off in lieu");
+		expect(await textAt(SETTINGS, hedy)).toContain("Earned by overtime");
+		// Nobody's contract banks Grace's overtime: Time off neither lists it nor shows a balance,
+		// and asking for it anyway is refused for what she holds.
+		const html = await pageBody(await open(TIME_OFF, grace));
+		const toil = await kindOf(acme.id, "toil");
+		expect(html).not.toContain(toil);
+		expect(textOf(html)).not.toContain("Time off in lieu");
+		const asked = await ask(grace, {
+			intent: "request",
+			kindId: toil,
+			startsOn: "2026-12-14",
+			endsOn: "2026-12-14",
+		});
+		expect(asked.status).toBe(400);
+		expect(asked.said).toContain("You have 0:00 of time off in lieu. This asks for 7:30.");
+		expect(await countRequests()).toBe(0);
+	});
+});

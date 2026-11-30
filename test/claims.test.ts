@@ -69,7 +69,7 @@ import {
 	TIME_TRAVEL_DAYS,
 	WORKERS_LOGS_DAYS,
 } from "~/landing/trust";
-import { DEFAULT_KINDS, GIVEN_KEYS } from "~/leave/kinds";
+import { DEFAULT_KINDS, KIND_KEYS } from "~/leave/kinds";
 import { LOCK_LABELS } from "~/locks/locks";
 import { NOTIFICATION_RETENTION_DAYS } from "~/notifications/kinds";
 import {
@@ -842,7 +842,7 @@ it("the features page counts and lists what the application holds", async () => 
 	const text = words(await page(FEATURES_PATH));
 	// The leave an organisation starts with, the expense categories, the roles and the reports.
 	expect(text).toContain(
-		`starts with ${GIVEN_KEYS.length} kinds of leave: ${inWords(GIVEN_KEYS.map((key) => DEFAULT_KINDS[key].name))}.`,
+		`starts with ${KIND_KEYS.length} kinds of leave: ${inWords(KIND_KEYS.map((key) => DEFAULT_KINDS[key].name))}.`,
 	);
 	expect(text).toContain(`starts with ${USUAL_CATEGORIES.length} categories: Travel,`);
 	expect(text).toContain(`${Role.options.length} roles: Owner, Admin, Finance and Member.`);
