@@ -91,7 +91,7 @@ describe("a new organisation", () => {
 				/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
 			);
 		}
-		expect(new Set(kinds.map((k) => k.id)).size).toBe(6);
+		expect(new Set(kinds.map((k) => k.id)).size).toBe(KIND_KEYS.length);
 	});
 
 	it("has a working week of Monday to Friday, 7.5 hours a day", async () => {
@@ -125,7 +125,10 @@ describe("a new organisation", () => {
 				.prepare(`select count(*) as n from ${table} where organisation_id = ?`)
 				.bind(id)
 				.first<number>("n")) ?? 0;
-		expect([await count("leave_kinds"), await count("working_days")]).toEqual([6, 7]);
+		expect([await count("leave_kinds"), await count("working_days")]).toEqual([
+			KIND_KEYS.length,
+			7,
+		]);
 		await database.prepare("delete from organisations where id = ?").bind(id).run();
 		expect([await count("leave_kinds"), await count("working_days")]).toEqual([0, 0]);
 	});
