@@ -270,7 +270,7 @@ export default function Profitability({ loaderData }: Route.ComponentProps) {
 						<LedgerRows label="Employer on-cost">
 							<LedgerRow
 								title={loaderData.onCost.words}
-								detail="National Insurance and pension on top of pay. A contract's yearly or hourly pay counts it in its cost rate, from the day the contract is given or changed."
+								detail="National Insurance and pension on top of pay. A contract's pay a year or an hour counts it in its cost rate, from the day the contract is given or changed."
 								action={
 									loaderData.mayChangeOnCost && (
 										<Button
