@@ -15,6 +15,7 @@ import { lockReasonsOn } from "~/locks/locks.server";
 import { versionOn, weekTotal } from "~/schedules/schedules";
 import { timetableFor } from "~/schedules/schedules.server";
 import { addDays, type Day, dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { zoneOf } from "~/time/zones";
 
 import { halfDaysByDay, type LeaveCalendar, type LeaveSpan } from "./days";
@@ -103,7 +104,7 @@ async function zoneFor(organisationId: string, userId: string): Promise<string> 
 export async function toilOf(
 	scope: OrganisationScope,
 	userId: string,
-	{ today, now = Date.now() }: { today?: Day; now?: number } = {},
+	{ today, now = clock.now() }: { today?: Day; now?: number } = {},
 ): Promise<PersonToil | null> {
 	const kinds = await leaveKindsOf(scope);
 	const kind = kinds.find((k) => k.key === TOIL_KIND);
