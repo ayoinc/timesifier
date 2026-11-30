@@ -33,7 +33,7 @@ import {
 import type { Role } from "~/organisations/roles";
 import { saveReport } from "~/reports/saved.server";
 import { startSetupImport } from "~/setup-import/setup-import.server";
-import { contractPath } from "~/shell/destinations";
+import { contractPath, contractPreviewPath } from "~/shell/destinations";
 import { dayOf } from "~/time/calendar";
 import { captureEmail, type Mailbox } from "../auth/harness";
 import { png } from "../brand/files";
@@ -438,6 +438,24 @@ const ROLE_TABLE: Record<string, Row> = {
 				(await count("select count(*) from contracts where user_id = ?", w.grace.userId)) === 1,
 			post: by<Post>("done", "done", 403, 403, 404),
 		},
+	},
+	// The Give and Change sheets' balance preview, a read beside the page: for
+	// whoever may give or change the contract. Finance is not shown Team, and
+	// reads only the Contract page under it.
+	"routes/app/contract.preview": {
+		address: (w) =>
+			contractPreviewPath(
+				"acme",
+				w.grace.userId,
+				new URLSearchParams({
+					startsOn: "2030-01-07",
+					kind: "permanent",
+					payBasis: "yearly",
+					currency: "GBP",
+					overtimePay: "unpaid",
+				}),
+			),
+		page: by(200, 200, 404, 404, 404),
 	},
 	"routes/app/invitations": {
 		page: by(200, 200, 404, 200, 404),

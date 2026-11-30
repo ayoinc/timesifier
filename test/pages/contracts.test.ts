@@ -768,7 +768,7 @@ describe("a gap between contracts", () => {
 describe("the balance preview", () => {
 	it("is read with a GET by owners and admins alone, and changes nothing", async () => {
 		const fields = { startsOn: "2026-01-05", leaveDays: "25", ...terms() };
-		const expected = { owner: 200, admin: 200, finance: 404, manager: 403, member: 404 } as const;
+		const expected = { owner: 200, admin: 200, finance: 404, manager: 404, member: 404 } as const;
 		for (const kind of KINDS) {
 			const { status, said } = await previewed(roles.people[kind], fields);
 			expect(status, `${kind}: ${said}`).toBe(expected[kind]);
