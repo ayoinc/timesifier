@@ -218,7 +218,7 @@ export function CalendarView({
 				{entry && (
 					<EntryFields
 						key={`edit-${entry.id}`}
-						data={{ zone, projects, heldWeeks: data.heldWeeks }}
+						data={{ zone, projects, heldWeeks: data.heldWeeks, reasonDays: data.reasonDays }}
 						entry={entry}
 						clock={clock}
 						onRefused={setEditRefused}

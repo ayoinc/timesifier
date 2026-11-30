@@ -96,6 +96,9 @@ export default function History({ loaderData }: Route.ComponentProps) {
 										{row.changesText && (
 											<span className="block wrap-anywhere">{row.changesText}</span>
 										)}
+										{row.reason && (
+											<span className="block wrap-anywhere">Reason: {row.reason}</span>
+										)}
 									</>
 								}
 							/>

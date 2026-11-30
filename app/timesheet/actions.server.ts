@@ -16,7 +16,7 @@ import { WORK_PACKAGE_REFUSALS } from "~/projects/work-packages";
 import { TagIds } from "~/tags/tags";
 import { addDays, Day, dayOf, exactInstantAt } from "~/time/calendar";
 import * as clock from "~/time/clock";
-import { ENTRY_DESCRIPTION_MAX_LENGTH } from "~/time/entries";
+import { ENTRY_DESCRIPTION_MAX_LENGTH, REASON_MAX_LENGTH } from "~/time/entries";
 import { startTimer, stopTimer } from "~/time/entries.server";
 import { formatDay, formatDuration } from "~/time/format";
 import {
@@ -83,6 +83,9 @@ export const WorkPackageId = z
 	.optional()
 	.transform((value) => (value === undefined ? undefined : value === "" ? null : value));
 
+/** Why an entry in a week that was ever submitted is changed or deleted (TS-151); empty is none. */
+const Reason = z.string().trim().max(REASON_MAX_LENGTH).optional();
+
 export const TimesheetForm = z.discriminatedUnion("intent", [
 	z.object({
 		intent: z.literal("track"),
@@ -110,8 +113,9 @@ export const TimesheetForm = z.discriminatedUnion("intent", [
 		workPackageId: WorkPackageId,
 		tagIds: TagIds,
 		overtime: OvertimeFlag,
+		reason: Reason,
 	}),
-	z.object({ intent: z.literal("delete"), entryId: Id }),
+	z.object({ intent: z.literal("delete"), entryId: Id, reason: Reason }),
 	/** Puts back the entry just deleted (taste HT-A): the token its deletion answered. */
 	z.object({ intent: z.literal("undo"), token: z.string().min(1).max(4096) }),
 	/** Copies the last working day with time onto this empty day, or the last week with time onto this week (HT-F). */
@@ -124,6 +128,7 @@ export const TimesheetForm = z.discriminatedUnion("intent", [
 		day: Day,
 		hours: Hours,
 		overtime: OvertimeFlag,
+		reason: Reason,
 	}),
 	z.object({ intent: z.literal("submit"), startsOn: Day }),
 	z.object({ intent: z.literal("withdraw"), startsOn: Day }),
@@ -150,6 +155,7 @@ const REFUSALS: Record<Exclude<NotWritten, "limit" | "invoiced">, [string, numbe
 	"work-package-closed": [WORK_PACKAGE_REFUSALS["work-package-closed"], 409],
 	"not-assigned": [TEAM_REFUSAL, 403],
 	"no-tag": ["Choose active tags only.", 400],
+	"reason-required": [REFUSAL_SENTENCES["reason-required"], 400],
 };
 
 /**
@@ -306,6 +312,7 @@ export async function timesheetAction(request: Request, membership: Membership) 
 					workPackageId: input.workPackageId,
 					tagIds: input.tagIds,
 					overtime: input.overtime,
+					reason: input.reason,
 				},
 				now,
 			);
@@ -315,7 +322,7 @@ export async function timesheetAction(request: Request, membership: Membership) 
 		}
 
 		case "delete": {
-			const deleted = await deleteEntry(scope, user.id, input.entryId);
+			const deleted = await deleteEntry(scope, user.id, input.entryId, "web", input.reason);
 			if (!deleted.ok) return refusal(deleted, terms);
 			const who = { organisationId: organisation.id, userId: user.id };
 			return {
@@ -381,6 +388,7 @@ export async function timesheetAction(request: Request, membership: Membership) 
 				overtime: input.overtime,
 				zone,
 				now,
+				reason: input.reason,
 			});
 			return set.ok ? done("Saved.") : refusal(set, terms);
 		}

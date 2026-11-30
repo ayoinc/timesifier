@@ -42,6 +42,7 @@ import { GettingStartedList, usePutAwayAnswer } from "./GettingStarted";
 import { elapsedSeconds, useNow } from "./live";
 import { PENDING_PROJECT_NAME, usePendingTimer } from "./pending";
 import { PeriodHeader } from "./Submission";
+import { ReasonField } from "./ReasonField";
 import { durationOf, type SheetEntry } from "./sheets";
 import { ShortcutsSheet, useTimesheetKeys } from "./shortcuts";
 import { useTrackTime } from "./TrackTime";
@@ -116,6 +117,8 @@ export function DayView({ data, slug, aim }: { data: DayData; slug: string; aim:
 		.reduce((sum, each) => sum + durationOf(each, now), 0);
 	const [entry, setEntry] = useState<SheetEntry | null>(null);
 	const [editRefused, setEditRefused] = useState<string | null>(null);
+	// An entry in a week that was ever submitted is deleted from a sheet that asks why (TS-151).
+	const [deleting, setDeleting] = useState<SheetEntry | null>(null);
 	const [said, setSaid] = useState<string | null>(null);
 	usePutAwayAnswer(setSaid);
 	const openTrackTime = useTrackTime();
@@ -317,8 +320,10 @@ export function DayView({ data, slug, aim }: { data: DayData; slug: string; aim:
 																<Menu
 																	onAction={(chosen) => {
 																		if (chosen === "edit") setEntry(each);
-																		if (chosen === "delete")
-																			send({ intent: "delete", entryId: each.id });
+																		if (chosen === "delete") {
+																			if (data.reasonDays.includes(each.day)) setDeleting(each);
+																			else send({ intent: "delete", entryId: each.id });
+																		}
 																	}}
 																>
 																	<MenuItem id="edit">Edit entry</MenuItem>
@@ -373,6 +378,28 @@ export function DayView({ data, slug, aim }: { data: DayData; slug: string; aim:
 						clock={clock}
 						onRefused={setEditRefused}
 					/>
+				)}
+			</FormSheet>
+
+			<FormSheet
+				title="Delete entry?"
+				intent="delete"
+				submitLabel="Delete"
+				submitVariant="danger"
+				action={timerAction(slug)}
+				isOpen={deleting !== null}
+				onClose={() => setDeleting(null)}
+				onDone={(_said, answer) => report(answer)}
+			>
+				<input type="hidden" name="entryId" value={deleting?.id ?? ""} />
+				{deleting && (
+					<>
+						<p>
+							{projectName(deleting.projectId, deleting.workPackageId)},{" "}
+							{clock(deleting.startedAt)}–{deleting.endedAt ? clock(deleting.endedAt) : ""}
+						</p>
+						<ReasonField />
+					</>
 				)}
 			</FormSheet>
 
@@ -462,7 +489,7 @@ export function EntryFields({
 	clock,
 	onRefused,
 }: {
-	data: Pick<DayData, "zone" | "projects" | "heldWeeks">;
+	data: Pick<DayData, "zone" | "projects" | "heldWeeks" | "reasonDays">;
 	entry: SheetEntry;
 	clock: (instant: number) => string;
 	/**
@@ -520,6 +547,7 @@ export function EntryFields({
 				defaultValue={entry.description ?? ""}
 				maxLength={ENTRY_DESCRIPTION_MAX_LENGTH}
 			/>
+			{data.reasonDays.includes(entry.day) && <ReasonField />}
 		</>
 	);
 }

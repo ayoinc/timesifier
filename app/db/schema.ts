@@ -922,6 +922,16 @@ export const timeEntries = sqliteTable(
 		 * another project or organisation, and the Worker checks it first.
 		 */
 		workPackageId: text("work_package_id"),
+		/**
+		 * How the entry's start and end were made (TS-151, decision 87): `timer`,
+		 * the server's clock; `set`, times the person named (a calendar slot, an
+		 * edit naming times, the API's `started_at`); `typed`, hours typed with a
+		 * start Timesifier placed; `import`, a CSV row; `unknown`, an entry from
+		 * before it was kept. Only `timer` and `set` are real instants. Each
+		 * writer sets it; nobody writes it directly. Added in place by migration
+		 * 0053, which filled it for the timer's entries it could still tell.
+		 */
+		timesFrom: text("times_from").notNull().default("unknown"),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 	},
@@ -978,6 +988,10 @@ export const timeEntries = sqliteTable(
 		check(
 			"time_entries_ends_after_start",
 			sql`${table.endedAt} IS NULL OR ${table.endedAt} >= ${table.startedAt}`,
+		),
+		check(
+			"time_entries_times_from_known",
+			sql`${table.timesFrom} IN ('timer', 'set', 'typed', 'import', 'unknown')`,
 		),
 	],
 );
@@ -2798,6 +2812,13 @@ export const activityRecords = sqliteTable(
 		subjectId: text("subject_id").notNull(),
 		ownerId: text("owner_id"),
 		summary: text("summary", { mode: "json" }).$type<ActivitySummary>().notNull(),
+		/**
+		 * Why the change was made, in the words of whoever made it (TS-151): asked
+		 * for every change to, or deletion of, an entry in a week that was ever
+		 * submitted, and an import's file name. At most 500 characters; null where
+		 * none was given. Added in place by migration 0053; rows still never change.
+		 */
+		reason: text("reason"),
 		createdAt: createdAt(),
 	},
 	(table) => [
@@ -2819,6 +2840,10 @@ export const activityRecords = sqliteTable(
 		check(
 			"activity_records_source_known",
 			sql`${table.source} IN ('web', 'api', 'import', 'system')`,
+		),
+		check(
+			"activity_records_reason_length",
+			sql`${table.reason} IS NULL OR length(${table.reason}) <= 500`,
 		),
 	],
 );

@@ -142,6 +142,7 @@ function RecordRow({ row, slug }: { row: LogRow; slug: string }) {
 						{row.owner && row.owner !== row.actor ? ` · for ${row.owner}` : ""}
 					</span>
 					{row.changesText && <span className="block wrap-anywhere">{row.changesText}</span>}
+					{row.reason && <span className="block wrap-anywhere">Reason: {row.reason}</span>}
 				</>
 			}
 			action={

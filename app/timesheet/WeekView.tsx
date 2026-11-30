@@ -1,4 +1,4 @@
-import { use, useEffect, useId, useRef, useState, ViewTransition } from "react";
+import { createContext, use, useEffect, useId, useRef, useState, ViewTransition } from "react";
 import { Link, useFetcher } from "react-router";
 
 import { planLine } from "~/allocations/allocations";
@@ -24,11 +24,24 @@ import { cellText, formatDuration, minutesToMs, TypedHours } from "./durations";
 import { useClosedPackage, useEntryName } from "./entry-names";
 import { useReportAnswer } from "./feedback";
 import { dayNumber, useDayFormat, usePeriodFormat } from "./format";
+import { ReasonField } from "./ReasonField";
 import { PeriodHeader } from "./Submission";
 import { type GridCell, type GridRow, isTypable, rowKey, weekSheet } from "./sheets";
 import { ShortcutsSheet, useTimesheetKeys } from "./shortcuts";
 import type { LinePlan, WeekData } from "./timesheet.server";
 import { dayPath, timerAction, weekPath } from "./views";
+
+/**
+ * The reason the Week view's cells send with a change (TS-151): the days that
+ * need one, an open week that was ever submitted, and what the person wrote.
+ */
+const CorrectionContext = createContext<{ days: readonly Day[]; reason: string }>({
+	days: [],
+	reason: "",
+});
+
+/** What a cell says when it would change time without a reason. */
+const REASON_FIRST = "Give a reason above the grid first.";
 
 /**
  * The Week view (TS-013, TS-052, TS-046): the period's seven days as a grid of
@@ -61,6 +74,9 @@ export function WeekView({ data, slug, aim }: { data: WeekData; slug: string; ai
 	// for each week visited, until hours are typed into them.
 	const [addedByWeek, setAddedByWeek] = useState<Record<string, string[]>>({});
 	const added = addedByWeek[period.startsOn] ?? [];
+	// The reason for this week's changes, where it was ever submitted (TS-151): kept for each week visited.
+	const [reasonByWeek, setReasonByWeek] = useState<Record<string, string>>({});
+	const reason = reasonByWeek[period.startsOn] ?? "";
 	const sheet = weekSheet([], days, data.now, { addedRows: added });
 	const lineOfRow = (row: GridRow) => lineKey(row.projectId, row.workPackageId);
 	const rows = withOvertimeRows(
@@ -143,16 +159,29 @@ export function WeekView({ data, slug, aim }: { data: WeekData; slug: string; ai
 						{problem}
 					</p>
 
-					<Grid
-						data={data}
-						rows={rows}
-						slug={slug}
-						onSaved={(text) => {
-							setProblem(null);
-							setSaid(text);
-						}}
-						onProblem={setProblem}
-					/>
+					{data.reasonDays.length > 0 && (
+						<div className="mt-4 max-w-120">
+							<ReasonField
+								value={reason}
+								onChange={(text) =>
+									setReasonByWeek((all) => ({ ...all, [period.startsOn]: text }))
+								}
+							/>
+						</div>
+					)}
+
+					<CorrectionContext value={{ days: data.reasonDays, reason }}>
+						<Grid
+							data={data}
+							rows={rows}
+							slug={slug}
+							onSaved={(text) => {
+								setProblem(null);
+								setSaid(text);
+							}}
+							onProblem={setProblem}
+						/>
+					</CorrectionContext>
 
 					{editable && (
 						<AddRows
@@ -526,6 +555,7 @@ function Cell({
 	onProblem: (problem: string) => void;
 }) {
 	const fetcher = useFetcher<Outcome>();
+	const correction = use(CorrectionContext);
 	const shown = cellText(cell.total);
 	const [value, setValue] = useState(shown);
 	const [refused, setRefused] = useState(false);
@@ -586,6 +616,13 @@ function Cell({
 			onProblem(`${label}: ${refusal}`);
 			return;
 		}
+		// A change to time already in a week that was ever submitted says why (TS-151).
+		const needsReason = cell.total > 0 && correction.days.includes(cell.day);
+		if (needsReason && correction.reason.trim() === "") {
+			setRefused(true);
+			onProblem(`${label}: ${REASON_FIRST}`);
+			return;
+		}
 		setRefused(false);
 		fetcher.submit(
 			{
@@ -595,6 +632,7 @@ function Cell({
 				day: cell.day,
 				hours: value,
 				overtime: String(overtime),
+				...(needsReason ? { reason: correction.reason } : {}),
 			},
 			{ method: "post" },
 		);

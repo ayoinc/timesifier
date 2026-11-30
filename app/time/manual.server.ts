@@ -12,8 +12,10 @@ import { entryTagStatements, tagsAllowed, tagsOfEntries } from "~/tags/tags.serv
 import { entryTaskOf } from "~/tasks/tasks.server";
 
 import { type Day, dayOf } from "./calendar";
+import { reasonOf, reasonRefusal } from "./corrections.server";
 import { formatDuration } from "./format";
 import { gridEntryStart, placeOnDay } from "./grid";
+import { type TimesFrom, timesFromAfter, timesFromOf } from "./times-from";
 
 /**
  * Entries a person writes by hand: hours tracked on a day from the Day view's
@@ -28,7 +30,10 @@ import { gridEntryStart, placeOnDay } from "./grid";
  * TS-095, `refusalOf`), and so is an entry of a project with an open work
  * package that names none, or names a closed one (TS-115b, `entryPackageOf`),
  * and, where tracking is by assignment, time on a day its person is not on
- * the project's team (TS-115c, `entryTeamOf`).
+ * the project's team (TS-115c, `entryTeamOf`). A change to, or a deletion
+ * of, an entry in a week that was ever submitted needs a reason (TS-151,
+ * `reasonRefusal`), and each writer says how the entry's times were made
+ * (`times_from`, `timesFromAfter`).
  * Each change goes in one batch with its row in the activity log.
  */
 
@@ -48,7 +53,8 @@ export type NotWritten =
 	| "not-assigned"
 	| "no-tag"
 	| "ahead"
-	| "too-long";
+	| "too-long"
+	| "reason-required";
 
 export interface Span {
 	projectId: string;
@@ -63,6 +69,13 @@ export interface Span {
 	overtime?: boolean;
 	/** The work package chosen, null for none (TS-115b); left out, the entry keeps its own. */
 	workPackageId?: string | null;
+	/** Why the entry is changed: needed in a week that was ever submitted (TS-151). */
+	reason?: string | null;
+	/**
+	 * Whether the person named the start and end, as the Day view's sheet does;
+	 * false where only a new length was given (the API's `hours`). Left out, true.
+	 */
+	timesNamed?: boolean;
 }
 
 export const refuse = (reason: Exclude<NotWritten, "limit" | "invoiced">) => ({
@@ -85,6 +98,7 @@ export const REFUSAL_SENTENCES = {
 		"That day is locked: its week is submitted or approved, or it is on or before the lock date. Withdraw the week, or ask an owner or admin to move the lock date back.",
 	ahead: "That is ahead of now.",
 	"too-long": "An entry cannot be longer than 24 hours.",
+	"reason-required": "This entry's week was submitted before, so say why you're changing it.",
 } as const;
 
 /** The longest an entry can be: a day holds no more (TR-13). */
@@ -112,7 +126,7 @@ export async function invoicedRefusal(scope: OrganisationScope, entryId: string)
 	return { ok: false as const, reason: "invoiced" as const, message };
 }
 
-/** What the activity log records of an entry. */
+/** What the activity log records of an entry: its day too, so a move to another day shows (TS-151). */
 export const ENTRY_FIELDS = [
 	"projectId",
 	"taskId",
@@ -120,6 +134,7 @@ export const ENTRY_FIELDS = [
 	"description",
 	"startedAt",
 	"endedAt",
+	"spentOn",
 	"overtime",
 	"workPackageId",
 ] as const;
@@ -172,6 +187,9 @@ export async function editEntry(
 	}
 	const invoiced = await invoicedRefusal(scope, id);
 	if (invoiced) return invoiced;
+	const reason = reasonOf(span.reason);
+	const unexplained = await reasonRefusal(scope, userId, [entry.spentOn, spentOn], reason);
+	if (unexplained) return unexplained;
 	const overtime = span.overtime ?? entry.overtime;
 	const over = await refusalOf(scope, userId, now, {
 		day: spentOn,
@@ -220,6 +238,11 @@ export async function editEntry(
 		endedAt: new Date(span.endedAt),
 		spentOn,
 		overtime,
+		timesFrom: timesFromAfter(timesFromOf(entry.timesFrom), {
+			startMoved: span.startedAt !== entry.startedAt.getTime(),
+			endMoved: span.endedAt !== entry.endedAt.getTime(),
+			named: span.timesNamed ?? true,
+		}),
 	};
 	await scope.batch([
 		scope.timeEntries.statements.update(changed, (e) => and(eq(e.id, id), eq(e.userId, userId))),
@@ -231,6 +254,7 @@ export async function editEntry(
 			subject(userId, id),
 			changes(entry, changed, ENTRY_FIELDS),
 			source,
+			reason,
 		),
 	]);
 	return { ok: true as const };
@@ -252,14 +276,20 @@ export interface DeletedEntry {
 	spentOn: Day;
 	/** Its work package (TS-115b): it is put back on it, while it takes time. Absent from an older undo. */
 	workPackageId?: string | null;
+	/** How its times were made (TS-151): it is put back as it was. Absent from an older undo. */
+	timesFrom?: TimesFrom;
 }
 
-/** Deletes an entry of `userId` that has ended, and answers what it was, so it can be put back. */
+/**
+ * Deletes an entry of `userId` that has ended, and answers what it was, so it
+ * can be put back. In a week that was ever submitted it needs `reason` (TS-151).
+ */
 export async function deleteEntry(
 	scope: OrganisationScope,
 	userId: string,
 	id: string,
 	source: ActivitySource = "web",
+	why: string | null = null,
 ) {
 	const entry = await ownEntry(scope, userId, id);
 	if (!entry) return refuse("not-found");
@@ -269,6 +299,9 @@ export async function deleteEntry(
 	}
 	const invoiced = await invoicedRefusal(scope, id);
 	if (invoiced) return invoiced;
+	const reason = reasonOf(why);
+	const unexplained = await reasonRefusal(scope, userId, [entry.spentOn], reason);
+	if (unexplained) return unexplained;
 	const tagIds = (await tagsOfEntries(scope, [id])).get(id) ?? [];
 	await scope.batch([
 		scope.timeEntries.statements.delete((e) => and(eq(e.id, id), eq(e.userId, userId))),
@@ -279,6 +312,7 @@ export async function deleteEntry(
 			subject(userId, id),
 			changes(entry, null, ENTRY_FIELDS),
 			source,
+			reason,
 		),
 	]);
 	const deleted: DeletedEntry = {
@@ -293,6 +327,7 @@ export async function deleteEntry(
 		overtime: entry.overtime,
 		spentOn: entry.spentOn,
 		workPackageId: entry.workPackageId,
+		timesFrom: timesFromOf(entry.timesFrom),
 	};
 	return { ok: true as const, deleted };
 }
@@ -340,6 +375,7 @@ export async function restoreEntry(
 		endedAt: new Date(entry.endedAt),
 		spentOn: entry.spentOn,
 		overtime: entry.overtime,
+		timesFrom: entry.timesFrom ?? "unknown",
 	};
 	const kept = entry.tagIds.length > 0 && (await tagsAllowed(scope, [], entry.tagIds));
 	await scope.batch([
@@ -438,6 +474,8 @@ export async function addHours(
 		endedAt: new Date(placed.start + minutes * 60_000),
 		spentOn: day,
 		overtime,
+		// A start the person chose, on the calendar or the API, is theirs; else Timesifier placed it (TS-151).
+		timesFrom: hours.startedAt === undefined ? ("typed" as const) : ("set" as const),
 	};
 	const [[entry]] = await scope.batch([
 		scope.timeEntries.statements.insert(added),
@@ -466,6 +504,8 @@ export interface CellHours {
 	zone: string;
 	/** The server's clock. */
 	now: number;
+	/** Why the cell's entry is changed or deleted: needed in a week that was ever submitted (TS-151). */
+	reason?: string | null;
 }
 
 /**
@@ -477,10 +517,13 @@ export interface CellHours {
  * Day view. Either way the entry is placed within its day by `placeOnDay`
  * (TS-091, W08): it never
  * ends past the end of the day or past now, and a day without room for the
- * hours is refused, saying what it has left.
+ * hours is refused, saying what it has left. A new entry's times are `typed`;
+ * a new length keeps what the entry's times came from, except a timer's,
+ * which becomes `set` (TS-151), and a start moved to fit makes them `typed`.
  */
 export async function setCellHours(scope: OrganisationScope, userId: string, cell: CellHours) {
 	const { projectId, day, minutes, zone, now } = cell;
+	const reason = reasonOf(cell.reason);
 	const overtime = cell.overtime ?? false;
 	const workPackageId = cell.workPackageId ?? null;
 	if ((await lockedDays(scope, userId, [day], [projectId])).size > 0) return refuse("locked");
@@ -498,6 +541,8 @@ export async function setCellHours(scope: OrganisationScope, userId: string, cel
 	const [entry] = inCell;
 	const invoiced = entry ? await invoicedRefusal(scope, entry.id) : null;
 	if (invoiced) return invoiced;
+	const unexplained = entry ? await reasonRefusal(scope, userId, [day], reason) : null;
+	if (unexplained) return unexplained;
 	const over = await refusalOf(scope, userId, now, {
 		day,
 		replaces: entry?.id ?? null,
@@ -516,6 +561,8 @@ export async function setCellHours(scope: OrganisationScope, userId: string, cel
 					"time_entry.deleted",
 					subject(userId, entry.id),
 					changes(entry, null, ENTRY_FIELDS),
+					"web",
+					reason,
 				),
 			]);
 		}
@@ -562,8 +609,13 @@ export async function setCellHours(scope: OrganisationScope, userId: string, cel
 		spentOn: day,
 	};
 	if (entry) {
+		const timesFrom = timesFromAfter(timesFromOf(entry.timesFrom), {
+			startMoved: placed.start !== entry.startedAt.getTime(),
+			endMoved: span.endedAt.getTime() !== entry.endedAt?.getTime(),
+			named: false,
+		});
 		await scope.batch([
-			scope.timeEntries.statements.update(span, (e) =>
+			scope.timeEntries.statements.update({ ...span, timesFrom }, (e) =>
 				and(eq(e.id, entry.id), eq(e.userId, userId)),
 			),
 			recordStatement(
@@ -572,6 +624,8 @@ export async function setCellHours(scope: OrganisationScope, userId: string, cel
 				"time_entry.updated",
 				subject(userId, entry.id),
 				changes(entry, span, ["startedAt", "endedAt"]),
+				"web",
+				reason,
 			),
 		]);
 	} else {
@@ -587,6 +641,7 @@ export async function setCellHours(scope: OrganisationScope, userId: string, cel
 			billable: task.billable && wp.billable,
 			description: null,
 			overtime,
+			timesFrom: "typed" as const,
 			...span,
 		};
 		await scope.batch([
