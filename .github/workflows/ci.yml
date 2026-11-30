@@ -4,11 +4,11 @@ on:
   pull_request:
   push:
     branches: [main]
-  # The time matrix alone (TS-124, decision 81): nightly, and by hand from the
-  # Actions tab or `gh workflow run ci.yml --ref <branch>`. Every other job runs
-  # on a pull request or a push only, so neither trigger adds to them.
-  schedule:
-    - cron: "17 3 * * *"
+  # The time matrix alone (TS-124, decision 81), by hand from the Actions tab or
+  # `gh workflow run ci.yml --ref <branch>`. Every other job runs on a pull
+  # request or a push only, so this trigger adds nothing to them. The nightly
+  # `schedule` (cron "17 3 * * *") comes back once a dispatched matrix is green
+  # (TS-124b): until then a failing night would only email the owner.
   workflow_dispatch:
 
 # Read-only by default. A job that needs more asks for it by name.
