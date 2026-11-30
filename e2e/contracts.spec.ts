@@ -316,7 +316,7 @@ for (const viewport of [
 					"Overtime becomes time off in lieu at time and a half. It expires 30 days after it is earned, and at most 22:30 is held.",
 				);
 				await expect(main(page)).toContainText(
-					"Opted out of the 48-hour week on Monday 5 January 2026.",
+					"Opted out of the 48-hour week on Monday 5 January 2026, ended by seven days' written notice.",
 				);
 				await checkToil(page, `contract-toil-${at}`);
 			});
