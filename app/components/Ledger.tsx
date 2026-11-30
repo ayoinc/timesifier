@@ -85,7 +85,12 @@ export function LedgerRow({
 }: LedgerRowProps) {
 	return (
 		<li className={cx("flex flex-wrap items-baseline gap-x-4 py-3", className)}>
-			<span className="min-w-0 flex-1">
+			{/*
+			 * The text keeps at least 8rem before anything sits beside it: where the
+			 * figure and the actions leave less, they wrap under it, and the actions
+			 * keep to the row's end, as a list's trailing actions do on a phone.
+			 */}
+			<span className="min-w-0 flex-1 basis-32">
 				<span className="block text-body-large">{title}</span>
 				{detail && <span className="block text-body-medium text-on-surface-variant">{detail}</span>}
 			</span>
@@ -95,7 +100,9 @@ export function LedgerRow({
 					{aside}
 				</span>
 			)}
-			{action && <span className="flex shrink-0 items-center gap-2 self-center">{action}</span>}
+			{action && (
+				<span className="ms-auto flex shrink-0 items-center gap-2 self-center">{action}</span>
+			)}
 			{children && <div className="basis-full">{children}</div>}
 		</li>
 	);
