@@ -268,3 +268,31 @@ describe("taking it", () => {
 		expect(await value("select status from leave_requests where id = ?", id)).toBe("pending");
 	});
 });
+
+describe("the cap on Approvals", () => {
+	it("flags a waiting week whose overtime the cap keeps from earning, to those who decide it", async () => {
+		await env.DB.prepare("update contract_versions set toil_cap_minutes = 270").run();
+		await env.DB.prepare("update periods set status = 'submitted' where user_id = ?")
+			.bind(linus.user.id)
+			.run();
+		const flag =
+			"time off in lieu is at its cap of 4:30. This week's 6:00 of overtime earns 4:30 of the 9:00 it would.";
+		const page = `/app/acme/approvals?week=${LAST_WEEK}&status=pending`;
+		for (const who of [ada, roles.people.admin, hedy]) {
+			expect(await textAt(page, who), who.user.email).toContain(flag);
+		}
+		for (const who of [linus, mona, roles.people.finance, bola]) {
+			const response = await open(page, who);
+			expect(textOf(await pageBody(response)), who.user.email).not.toContain(flag);
+		}
+		// Once approved it earns what the cap allows, and the week is no longer waiting.
+		expect((await toilOf(scope(), linus.user.id))?.ledger.balance).toBe(0);
+		await env.DB.prepare("update periods set status = 'approved' where user_id = ?")
+			.bind(linus.user.id)
+			.run();
+		expect((await toilOf(scope(), linus.user.id))?.ledger).toMatchObject({
+			earned: 270,
+			balance: 270,
+		});
+	});
+});

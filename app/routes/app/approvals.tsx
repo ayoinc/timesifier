@@ -64,6 +64,7 @@ import {
 	type Stepped,
 } from "~/leave/leave.server";
 import { noticeLabel, WORK_KIND_LABELS } from "~/leave/rules";
+import { capFlagsOf } from "~/leave/toil.server";
 import { spanLabel } from "~/leave/words";
 import { decideWork, workToDecide } from "~/leave/work.server";
 import { parseRequest } from "~/lib/validate";
@@ -196,6 +197,17 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		// A 17-week average over 48 hours, flagged on each person's row (TS-098c).
 		overWorkingTimeOf(scope, access, people, viewed.current.startsOn, viewed.today, now),
 	]);
+	// Overtime that the cap of their time off in lieu keeps from earning, flagged on a waiting week (TS-098c).
+	const capFlags = await capFlagsOf(
+		scope,
+		approvals.pending.map((p) => ({
+			id: p.person.id,
+			name: p.person.address ? shownName({ email: p.person.address }) : p.person.name,
+		})),
+		viewed.period.startsOn,
+		viewed.period.endsOn,
+		now,
+	);
 	// What waits on managers who are on leave today waits on owners and admins,
 	// and they are told so (D6, decision 48).
 	const away = isAdministrator(access.role)
@@ -268,7 +280,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		waits: string | null;
 		/** Of a week held in parts (TS-117), each project part and where it stands; null for one decided whole. */
 		parts: string[] | null;
-		/** What the person is flagged for, whatever their week: a 17-week average over 48 hours (TS-098c). */
+		/** What the person is flagged for: a 17-week average over 48 hours, and on a waiting week overtime past their time off in lieu's cap (TS-098c). */
 		flags: string[];
 		/** Whether the whole week is approved, so an owner or admin may reopen it. */
 		reopenable: boolean;
@@ -285,9 +297,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const flagsOf = (person: Pick<Person, "id" | "name" | "address">) => {
 		const tracked = overWorkingTime.get(person.id);
 		const name = person.address ? shownName({ email: person.address }) : person.name;
-		return [tracked === undefined ? null : workingTimeFlag(name, tracked)].filter(
-			(flag) => flag !== null,
-		);
+		return [
+			tracked === undefined ? null : workingTimeFlag(name, tracked),
+			query.status === "pending" ? (capFlags.get(person.id) ?? null) : null,
+		].filter((flag) => flag !== null);
 	};
 	const row = (
 		person: Pick<Person, "id" | "name" | "email" | "address">,

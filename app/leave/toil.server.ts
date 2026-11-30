@@ -21,7 +21,13 @@ import { halfDaysByDay, type LeaveCalendar, type LeaveSpan } from "./days";
 import { HOLIDAY_KIND, type LeaveKind, TOIL_KIND } from "./kinds";
 import { leaveKindsOf, publicHolidaysOf } from "./leave.server";
 import { wholeMinutes } from "./rules";
-import { type ToilEarning, type ToilLedger, type ToilTaking, toilLedger } from "./toil";
+import {
+	cappedSentence,
+	type ToilEarning,
+	type ToilLedger,
+	type ToilTaking,
+	toilLedger,
+} from "./toil";
 
 /**
  * A person's time off in lieu read from the database (TS-098c, decision 83):
@@ -67,8 +73,11 @@ export interface PersonToil {
 	waiting: number;
 	/** Whether any contract of theirs banks overtime, or ever did: the kind is theirs to ask for. */
 	banks: boolean;
-	/** Each day's overtime that counted, before its multiplier, for Approvals' cap flag. */
-	overtimeByDay: ReadonlyMap<Day, number>;
+	/** What earned, and what took: the ledger's inputs. */
+	earnings: readonly ToilEarning[];
+	takings: readonly ToilTaking[];
+	/** Overtime under a banking contract on days that do not count yet (a week not approved), as it would earn. */
+	unearned: readonly ToilEarning[];
 	/** Their schedule and the organisation's public holidays: what a request of the kind takes (`spanMinutes`). */
 	calendar: Pick<LeaveCalendar, "timetable" | "holidays">;
 	/** The day the ledger stands on, in their zone. */
@@ -138,11 +147,11 @@ export async function toilOf(
 	}
 	// Only days that count in pay earn: an approved week, or on or before the lock date.
 	const reasons = await lockReasonsOn(scope, userId, [...overtimeMs.keys()], { now });
-	const overtimeByDay = new Map<Day, number>();
 	const earnings: ToilEarning[] = [];
+	const unearned: ToilEarning[] = [];
 	for (const [day, ms] of overtimeMs) {
 		const reason = reasons.get(day);
-		if (reason !== "approved" && reason !== "locked-through") continue;
+		const counted = reason === "approved" || reason === "locked-through";
 		const contract = spanOn(contracts, day);
 		if (!contract) continue;
 		const terms = versionOn(contract, day);
@@ -150,8 +159,7 @@ export async function toilOf(
 		const multiplierBp = overtimeMultiplierOn(terms, restDay);
 		const minutes = wholeMinutes(ms);
 		if (multiplierBp === null || minutes === 0) continue;
-		overtimeByDay.set(day, minutes);
-		earnings.push({
+		(counted ? earnings : unearned).push({
 			day,
 			overtimeMinutes: minutes,
 			multiplierBp,
@@ -175,7 +183,9 @@ export async function toilOf(
 		ledger: toilLedger(earnings, takings, onDay),
 		waiting,
 		banks: spans.length > 0,
-		overtimeByDay,
+		earnings,
+		takings,
+		unearned,
 		calendar,
 		today: onDay,
 	};
@@ -246,4 +256,51 @@ export async function recordToilExpiries(database: D1Database, now: Date): Promi
 		}
 	}
 	return recorded;
+}
+
+/**
+ * What Approvals says of `userId`'s week from `first` to `last` when its
+ * overtime would take their time off in lieu past its cap (TS-098c): "Bea's
+ * time off in lieu is at its cap of 22:30. This week's 2:00 of overtime earns
+ * none." Null when it fits, or nothing of theirs is banked.
+ */
+export function capFlagOf(toil: PersonToil, name: string, first: Day, last: Day): string | null {
+	const week = toil.unearned.filter((e) => first <= e.day && e.day <= last);
+	if (week.length === 0) return null;
+	const end = last > toil.today ? last : toil.today;
+	const { capped } = toilLedger([...toil.earnings, ...week], toil.takings, end);
+	return cappedSentence(
+		name,
+		capped.filter((c) => first <= c.day && c.day <= last),
+		week,
+	);
+}
+
+/**
+ * Approvals' cap flags for the weeks from `first` to `last` of `people`, by
+ * id: read only for those a contract of theirs banks overtime in an
+ * organisation with the kind, so a page of people costs two reads otherwise.
+ */
+export async function capFlagsOf(
+	scope: OrganisationScope,
+	people: readonly { id: string; name: string }[],
+	first: Day,
+	last: Day,
+	now: number,
+): Promise<Map<string, string>> {
+	const found = new Map<string, string>();
+	if (people.length === 0) return found;
+	const kinds = await leaveKindsOf(scope);
+	if (!kinds.some((k) => k.key === TOIL_KIND)) return found;
+	const contracts = await contractsOf(
+		scope,
+		people.map((p) => p.id),
+	);
+	const banking = people.filter((p) => bankingSpans(contracts.get(p.id) ?? []).length > 0);
+	for (const person of banking) {
+		const toil = await toilOf(scope, person.id, { now });
+		const flag = toil && capFlagOf(toil, person.name, first, last);
+		if (flag) found.set(person.id, flag);
+	}
+	return found;
 }

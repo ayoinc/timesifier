@@ -250,11 +250,14 @@ export function toilBalanceWords(
 export function cappedSentence(
 	name: string,
 	capped: readonly ToilCapped[],
-	overtimeMinutes: number,
+	week: readonly Pick<ToilEarning, "overtimeMinutes" | "multiplierBp">[],
 ): string | null {
 	const last = capped.at(-1);
 	if (!last) return null;
 	const lost = capped.reduce((sum, c) => sum + c.minutes, 0);
-	const earnsNone = lost >= overtimeMinutes;
-	return `${name}'s time off in lieu is at its cap of ${toilWords(last.capMinutes)}. This week's ${toilWords(overtimeMinutes)} of overtime earns ${earnsNone ? "none" : `${toilWords(lost)} less than it would`}.`;
+	const overtime = week.reduce((sum, e) => sum + e.overtimeMinutes, 0);
+	const worth = week.reduce((sum, e) => sum + toilMinutes(e.overtimeMinutes, e.multiplierBp), 0);
+	const earns =
+		lost >= worth ? "none" : `${toilWords(worth - lost)} of the ${toilWords(worth)} it would`;
+	return `${name}'s time off in lieu is at its cap of ${toilWords(last.capMinutes)}. This week's ${toilWords(overtime)} of overtime earns ${earns}.`;
 }
