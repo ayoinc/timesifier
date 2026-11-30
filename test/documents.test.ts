@@ -110,7 +110,9 @@ it("the privacy notice names contracts and pay: what is stored, who sees it, and
 		"Adjustments an owner or admin makes to a person's annual leave in a leave year: how much more or less, the reason they give, who made it and when.",
 	);
 	// How long it is kept, and that it stays when the person leaves.
-	expect(notice).toContain("and so do their contracts, which are payroll records.");
+	expect(notice).toContain(
+		"and so do their contracts, which are payroll records, and their requests for leave and for overtime, which are holiday and pay records; owners and admins still read their leave in Reports.",
+	);
 	// TS-150: the pay class, seven years after the tax year.
 	expect(notice).toContain(
 		"A contract that has ended is kept, with its changes, until 5 April 7 years after the end of the tax year in which it ended",
