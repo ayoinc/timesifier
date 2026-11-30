@@ -11,11 +11,13 @@ import * as clock from "~/time/clock";
 // - The person's own data goes: their name and address (the `users` row
 //   stays, as "Deleted person", under an address that identifies nobody),
 //   every session, their sign-in history, their mail choices, their
-//   memberships and what hangs on a membership (leave, team places, saved
-//   reports, calendar feeds, work requests), and the invitations they sent.
+//   memberships and what hangs on a membership (team places, saved reports,
+//   calendar feeds), the invitations they sent, and the words they wrote in
+//   their requests for leave and for work.
 // - An organisation's records stay: time entries and expenses keep their
 //   `user_id` and amounts, so reports, invoices and payroll exports still add
-//   up, under "Deleted person".
+//   up, under "Deleted person"; so do requests for leave and for work, which
+//   are holiday and pay records (TS-150, decision 86).
 // - Receipts are the exception among those records: a photograph of a
 //   receipt may show the person's card, name or address. Each receipt of the
 //   person's expenses is deleted, from the bucket and from its expense,
