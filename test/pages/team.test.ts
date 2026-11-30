@@ -12,7 +12,6 @@ import {
 import { open, type Person, pageBody, person, submit, textOf } from "./harness";
 import { seedHoliday, seedLeave } from "./leave-seed";
 import { markOvertime, seedEntry, seedPeriod, seedProject } from "./periods-seed";
-import { seedWorkingTime, WORKING_TIME_NOW, workingTimeSentence } from "./working-time-seed";
 
 // Team (TS-045, TS-038): This week, one person's week, and the teams. Owners
 // and admins see everyone and manage the teams; a manager sees the members of
@@ -495,41 +494,5 @@ describe("overtime (TS-095)", () => {
 		const { fin, grace } = await overtimeWorld();
 		expect((await open(`${TEAM}?week=${WEEK}`, fin)).status).toBe(404);
 		expect((await open(`${TEAM}?week=${WEEK}`, grace)).status).toBe(404);
-	});
-});
-
-describe("the 48-hour week (TS-098c)", () => {
-	afterEach(() => {
-		vi.restoreAllMocks();
-	});
-
-	it("48-hour flag", async () => {
-		const world = await seedWorkingTime(mailbox, acme.id);
-		vi.spyOn(Date, "now").mockReturnValue(WORKING_TIME_NOW);
-		const bea = workingTimeSentence("Bea", "49:10");
-		const cy = workingTimeSentence("Cy", "50:00");
-		const seen = async (who: Person) => {
-			const response = await open(TEAM, who);
-			return { status: response.status, text: textOf(await pageBody(response)) };
-		};
-		// Owners and admins see everyone's; a past week shows the flag too.
-		for (const who of [ada, world.admin]) {
-			const { status, text } = await seen(who);
-			expect(status).toBe(200);
-			expect(text).toContain(bea);
-			expect(text).toContain(cy);
-		}
-		expect(textOf(await pageBody(await open(`${TEAM}?week=${WEEK}`, ada)))).toContain(bea);
-		// A manager, of their own team's people alone.
-		const managed = await seen(world.manager);
-		expect(managed.status).toBe(200);
-		expect(managed.text).toContain(bea);
-		expect(managed.text).not.toContain("Cy has averaged");
-		// Team is not theirs: Finance, a member, a contractor, another organisation's owner.
-		for (const who of [world.finance, world.member, world.contractor, world.stranger]) {
-			const { status, text } = await seen(who);
-			expect(status).toBe(404);
-			expect(text).not.toContain("has averaged");
-		}
 	});
 });

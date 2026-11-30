@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { captureEmail, type Mailbox } from "../auth/harness";
 import { freshDatabase } from "../db/database";
@@ -13,7 +13,6 @@ import {
 import { open, type Person, pageBody, person, submit, textOf } from "./harness";
 import { seedHoliday, seedLeave } from "./leave-seed";
 import { markOvertime, seedEntry, seedPeriod, seedProject } from "./periods-seed";
-import { seedWorkingTime, WORKING_TIME_NOW, workingTimeSentence } from "./working-time-seed";
 
 // Approvals (TS-047): one period at a time, its timesheets in one status
 // (Pending, Approved, Returned, Not submitted) and grouped by person or by
@@ -702,38 +701,4 @@ describe("an empty Not submitted", () => {
 			expect(current).not.toContain(NOBODY);
 		},
 	);
-});
-
-describe("the 48-hour week (TS-098c)", () => {
-	afterEach(() => {
-		vi.restoreAllMocks();
-	});
-
-	it("flags a 17-week average over 48 hours on the person's row, to those who may see their contract", async () => {
-		const world = await seedWorkingTime(mailbox, acme.id);
-		vi.spyOn(Date, "now").mockReturnValue(WORKING_TIME_NOW);
-		const bea = workingTimeSentence("Bea", "49:10");
-		const cy = workingTimeSentence("Cy", "50:00");
-		const seen = async (who: Person) => {
-			const response = await open(`${APPROVALS}?week=2026-11-02`, who);
-			return { status: response.status, text: textOf(await pageBody(response)) };
-		};
-		for (const who of [ada, world.admin]) {
-			const { status, text } = await seen(who);
-			expect(status).toBe(200);
-			expect(text).toContain(bea);
-			expect(text).toContain(cy);
-		}
-		// A manager, of their own team's people alone.
-		const managed = await seen(world.manager);
-		expect(managed.status).toBe(200);
-		expect(managed.text).toContain(bea);
-		expect(managed.text).not.toContain("Cy has averaged");
-		// Approvals is not theirs: Finance, a member, a contractor, another organisation's owner.
-		for (const who of [world.finance, world.member, world.contractor, world.stranger]) {
-			const { status, text } = await seen(who);
-			expect(status).toBe(404);
-			expect(text).not.toContain("has averaged");
-		}
-	});
 });

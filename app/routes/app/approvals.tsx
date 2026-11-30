@@ -48,8 +48,6 @@ import { LinkTabs } from "~/components/LinkTabs";
 import { PeriodStepper } from "~/components/PeriodStepper";
 import { Select } from "~/components/Select";
 import { TextField } from "~/components/TextField";
-import { workingTimeFlag } from "~/contracts/working-time";
-import { overWorkingTimeOf } from "~/contracts/working-time.server";
 import { type OrganisationScope, organisationScope } from "~/db";
 import { expenseTotalsOf } from "~/expenses/expenses.server";
 import { nothingExpected } from "~/leave/days";
@@ -110,8 +108,8 @@ import { useOrganisation } from "./useOrganisation";
 // status now, and their addresses (`?tab=`) are sent to it. Time that is
 // overtime is shown apart from regular time under each figure, "7:30 + 1:00
 // overtime", so it is seen before it is approved (TS-095).
-// A person held to the 48-hour week whose tracked time over the 17 weeks
-// before this one averages more is flagged on their row (TS-098c).
+// A waiting week whose overtime the cap of the person's time off in lieu
+// keeps from earning is flagged on their row (TS-098c).
 //
 // Time off waiting lists the requests for leave the viewer decides, each with
 // the notice it gave, and beside them the requests for overtime and weekend
@@ -176,7 +174,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const viewed = await viewedPeriod(membership, opened, 0, now);
 	const leavePeople = await leaveDecidablePeople(scope, organisation, access);
 	const todayOf = (person: { timeZone: string }) => dayOf(now, person.timeZone);
-	const [approvals, time, leave, leaveRequests, work, spent, overWorkingTime] = await Promise.all([
+	const [approvals, time, leave, leaveRequests, work, spent] = await Promise.all([
 		approvalsFor(scope, people, viewed.period, viewed.today),
 		timeByProject(scope, people, viewed.period, now),
 		leaveContext(
@@ -194,8 +192,6 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			viewed.period.startsOn,
 			viewed.period.endsOn,
 		),
-		// A 17-week average over 48 hours, flagged on each person's row (TS-098c).
-		overWorkingTimeOf(scope, access, people, viewed.current.startsOn, viewed.today, now),
 	]);
 	// Overtime that the cap of their time off in lieu keeps from earning, flagged on a waiting week (TS-098c).
 	const capFlags = await capFlagsOf(
@@ -280,7 +276,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		waits: string | null;
 		/** Of a week held in parts (TS-117), each project part and where it stands; null for one decided whole. */
 		parts: string[] | null;
-		/** What the person is flagged for: a 17-week average over 48 hours, and on a waiting week overtime past their time off in lieu's cap (TS-098c). */
+		/** What the person is flagged for: on a waiting week, overtime past their time off in lieu's cap (TS-098c). */
 		flags: string[];
 		/** Whether the whole week is approved, so an owner or admin may reopen it. */
 		reopenable: boolean;
@@ -293,14 +289,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		const billable = own.billable.length > 0 ? `, ${moneyWords(own.billable)} billable` : "";
 		return `Expenses: ${moneyWords(own.total)}${billable}`;
 	};
-	/** What `person` is flagged for, under the name their row shows. */
-	const flagsOf = (person: Pick<Person, "id" | "name" | "address">) => {
-		const tracked = overWorkingTime.get(person.id);
-		const name = person.address ? shownName({ email: person.address }) : person.name;
-		return [
-			tracked === undefined ? null : workingTimeFlag(name, tracked),
-			query.status === "pending" ? (capFlags.get(person.id) ?? null) : null,
-		].filter((flag) => flag !== null);
+	/** What `person` is flagged for: on a waiting week, overtime past their time off in lieu's cap. */
+	const flagsOf = (person: Pick<Person, "id">) => {
+		const flag = query.status === "pending" ? capFlags.get(person.id) : undefined;
+		return flag ? [flag] : [];
 	};
 	const row = (
 		person: Pick<Person, "id" | "name" | "email" | "address">,

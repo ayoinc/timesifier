@@ -12,8 +12,6 @@ import { Pager } from "~/components/Pager";
 import { PeriodStepper } from "~/components/PeriodStepper";
 import { Select } from "~/components/Select";
 import { TextField } from "~/components/TextField";
-import { workingTimeFlag } from "~/contracts/working-time";
-import { overWorkingTimeOf } from "~/contracts/working-time.server";
 import { type OrganisationScope, organisationScope } from "~/db";
 import { dayLabel as leaveDayLabel, personStatusLabel } from "~/leave/days";
 import { leaveOfPeople } from "~/leave/leave.server";
@@ -94,8 +92,6 @@ import { useOrganisation } from "./useOrganisation";
 // is marked Overtime (TS-095). It lists 50 people a page, `?page=` past the
 // first (TS-113). Each row measures the week against what was expected, with a
 // bar and in words, and `?sort=` orders the people by those figures (TS-125).
-// A person held to the 48-hour week whose tracked time over the 17 weeks
-// before this one averages more is flagged on their row (TS-098c).
 // `?show=teams` shows the teams, which owners and admins create, rename and
 // delete, fill and give managers. Members and Invitations are pages of their own.
 
@@ -231,10 +227,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	].map((m) => m.person);
 	const page = pageOf(matching, pageNumberOf(url.searchParams));
 	const shown = page.items;
-	const [listed, schedules, overWorkingTime] = await Promise.all([
+	const [listed, schedules] = await Promise.all([
 		teamWeek(scope, shown, viewed.period, logged, running),
 		schedulesOfPeople(scope, shown, viewed.period.startsOn, now),
-		overWorkingTimeOf(scope, access, shown, viewed.current.startsOn, viewed.today, now),
 	]);
 	// The week's total, of everyone the filter keeps: the sum of their rows, on every page.
 	const total = measured.reduce(
@@ -262,19 +257,13 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		people: listed.map((p) => {
 			const theirs = leave.get(p.id);
 			const address = addresses.get(p.id) ?? null;
-			// The name, or the start of the address with the whole of it under (harvest-taste item 9).
-			const name = address ? shownName({ email: address }) : p.name;
-			const tracked = overWorkingTime.get(p.id);
 			return {
 				...p,
 				pinned: isPinned.has(p.id),
 				split: regularAndOvertime(p.seconds, p.overtimeSeconds),
-				name,
+				// The name, or the start of the address with the whole of it under (harvest-taste item 9).
+				name: address ? shownName({ email: address }) : p.name,
 				address,
-				/** What they are flagged for, whatever week is shown: a 17-week average over 48 hours (TS-098c). */
-				flags: [tracked === undefined ? null : workingTimeFlag(name, tracked)].filter(
-					(flag) => flag !== null,
-				),
 				// Where they stand now, shown on the current week alone.
 				now: isCurrent && theirs ? personStatusLabel(theirs.now) : null,
 				expectedSeconds: (theirs?.expectedMinutes ?? 0) * 60,
@@ -543,11 +532,6 @@ function ThisWeek({ data }: { data: WeekData }) {
 														{p.leaveDays.length > 0 && (
 															<span className="block">Leave: {p.leaveDays.join(", ")}</span>
 														)}
-														{p.flags.map((flag) => (
-															<span key={flag} className="block text-error">
-																{flag}
-															</span>
-														))}
 													</>
 												}
 												value={
