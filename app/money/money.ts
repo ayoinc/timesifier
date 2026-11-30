@@ -78,6 +78,30 @@ export function roundHalfUp(numerator: number, denominator: number): number {
 	return toSafe(divideHalfUp(BigInt(numerator), BigInt(denominator)), "The quotient");
 }
 
+/**
+ * The product of `numerators` over the product of `denominators`, rounded
+ * half up in magnitude once, at the end: a rate worked out of several factors
+ * (TS-098d's cost rate) never rounds on the way. Every factor is a safe
+ * integer and every denominator positive; the products are BigInt.
+ */
+export function productQuotient(
+	numerators: readonly number[],
+	denominators: readonly number[],
+): number {
+	let numerator = 1n;
+	for (const n of numerators) {
+		requireSafe(n, "A numerator");
+		numerator *= BigInt(n);
+	}
+	let denominator = 1n;
+	for (const d of denominators) {
+		requireSafe(d, "A denominator");
+		if (d <= 0) throw new RangeError("A denominator must be positive");
+		denominator *= BigInt(d);
+	}
+	return toSafe(divideHalfUp(numerator, denominator), "The quotient");
+}
+
 /** Basis points in a whole: 10 000 is 100%. */
 export const BASIS_POINTS = 10_000;
 

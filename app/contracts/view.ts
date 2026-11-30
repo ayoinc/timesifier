@@ -50,6 +50,8 @@ export interface ContractDefaults {
 	leaveDays: string;
 	carryOverDays: string;
 	carryOverExpiresAfterDays: string;
+	/** The override of the cost rate an hour; empty works it out from the pay. */
+	costRate: string;
 	worksNumber: string;
 	/** The earliest day a change may be from. */
 	firstDay: Day;
@@ -242,6 +244,7 @@ export function defaultsOf(contract: Contract, today: Day): ContractDefaults {
 		carryOverDays: terms.carryOverDays === 0 ? "" : String(terms.carryOverDays),
 		carryOverExpiresAfterDays:
 			terms.carryOverExpiresAfterDays === null ? "" : String(terms.carryOverExpiresAfterDays),
+		costRate: terms.costRateMinor === null ? "" : moneyText(terms.costRateMinor, terms.currency),
 		worksNumber: contract.worksNumber ?? "",
 		firstDay: day,
 	};

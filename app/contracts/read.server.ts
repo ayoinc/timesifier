@@ -60,6 +60,7 @@ export async function contractsOf(
 						leaveDays: v.leaveDays,
 						carryOverDays: v.carryOverDays,
 						carryOverExpiresAfterDays: v.carryOverExpiresAfterDays,
+						costRateMinor: v.costRateMinor,
 					}),
 				),
 		});

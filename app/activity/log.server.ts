@@ -372,6 +372,8 @@ const FIELD_LABELS: Record<string, string> = {
 	worksNumber: "Works number",
 	carryOverDays: "Days carried over",
 	carryOverExpiresAfterDays: "Carried leave lasts (days)",
+	costRate: "Cost rate",
+	employerOnCost: "Employer on-cost",
 	leaveYear: "Leave year",
 	minutes: "Minutes",
 	leaveYearStarts: "Leave year starts (month-day)",

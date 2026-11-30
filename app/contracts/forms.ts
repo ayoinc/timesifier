@@ -46,6 +46,8 @@ export const TermsFields = z.object({
 	carryOverDays: Optional(z.coerce.number().int().min(0).max(366)),
 	// Empty lasts to the end of the next leave year.
 	carryOverExpiresAfterDays: Optional(z.coerce.number().int().min(1).max(366)),
+	// An amount an hour, read with the currency; empty works it out from the pay (TS-098d).
+	costRate: Optional(z.string().trim().min(1).max(30)),
 });
 export type TermsFields = z.infer<typeof TermsFields>;
 
