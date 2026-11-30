@@ -70,6 +70,10 @@ export interface FormSheetProps {
  * server's place; when the task is done it closes and hands the page what to
  * say. While the request is on its way the primary action is pending: it says
  * what it is doing beside the WaitClock, and a second press does nothing.
+ *
+ * The sheet acts on the action's answer as soon as it comes, while the page
+ * is still being read again behind it: a saved task never waits on the page's
+ * reload. The reload carries on, and the page changes when it lands.
  */
 export function FormSheet({
 	title,
@@ -88,24 +92,46 @@ export function FormSheet({
 }: FormSheetProps) {
 	const form = useId();
 	const fetcher = useFetcher<Outcome>();
-	const answer = fetcher.state === "idle" ? fetcher.data : undefined;
+	// The action's answer, from the moment it comes: `data` holds it while the
+	// page is read again ("loading") as well as after ("idle"). While a form is
+	// on its way, `data` is still the answer to the one before.
+	const answer = fetcher.state === "submitting" ? undefined : fetcher.data;
 
-	// The answer to one submission is acted on once.
-	const handled = useRef<Outcome | undefined>(undefined);
+	// The answer to one submission is acted on once: each answer is a new object,
+	// and the one last acted on is kept, so a stale answer is never acted on again.
+	const handled = useRef<Outcome | null | undefined>(undefined);
+	// Whether the page's reload after a done task may take the focus's place away.
+	const refocus = useRef(false);
 	useEffect(() => {
 		if (!answer || handled.current === answer) return;
 		handled.current = answer;
 		if (!answer.ok) return;
 		onDone?.(answer.said, answer);
 		onClose();
+		refocus.current = true;
 		focusHeadingIfLost();
 	}, [answer, onDone, onClose]);
 
-	// An answer belongs to the visit that got it: the sheet opens again without it.
-	const { reset } = fetcher;
+	// The control the focus went back to may go when the reload lands: an
+	// empty day's Track time, once the day has an entry.
 	useEffect(() => {
-		if (!isOpen) reset();
-	}, [isOpen, reset]);
+		if (fetcher.state !== "idle" || !refocus.current) return;
+		refocus.current = false;
+		focusHeadingIfLost();
+	}, [fetcher.state]);
+
+	// An answer belongs to the visit that got it: the sheet opens again without
+	// it. Not while the page is read again: a reset would abandon that reload.
+	const { reset } = fetcher;
+	const settled = fetcher.state === "idle";
+	useEffect(() => {
+		if (!isOpen && settled) reset();
+	}, [isOpen, settled, reset]);
+
+	// Pending while the form is on its way, and in the moment between a done
+	// task's answer and the sheet closing. A refusal gives the action back.
+	const pending =
+		fetcher.state === "submitting" || (answer?.ok === true && handled.current !== answer);
 
 	return (
 		<Sheet
@@ -124,7 +150,7 @@ export function FormSheet({
 						form={form}
 						variant={submitVariant}
 						isDisabled={isSubmitDisabled}
-						isPending={fetcher.state !== "idle"}
+						isPending={pending}
 					>
 						{submitLabel}
 					</Button>
@@ -138,7 +164,7 @@ export function FormSheet({
 				encType={encType}
 				className="flex flex-col gap-4"
 				onSubmit={(event) => {
-					if (fetcher.state !== "idle") {
+					if (pending) {
 						event.preventDefault();
 						return;
 					}

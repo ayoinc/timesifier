@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useFetcher } from "react-router";
 
 import { Button } from "~/components/Button";
@@ -38,20 +38,28 @@ export function SecretFormSheet({
 	const form = useId();
 	const secretId = useId();
 	const fetcher = useFetcher<SecretOutcome>();
-	const answer = fetcher.state === "idle" ? fetcher.data : undefined;
+	// The answer of the visit closed last, which a sheet opened again must not
+	// show: it may still be held while the page is read again behind it.
+	const spent = useRef<SecretOutcome | null | undefined>(undefined);
+	// The action's answer from the moment it comes, not once the page has been
+	// read again: `data` holds it while the fetcher is "loading" too. While a
+	// form is on its way, `data` is still the answer to the one before.
+	const answer =
+		fetcher.state === "submitting" || fetcher.data === spent.current ? undefined : fetcher.data;
 	const made = answer?.ok ? answer : null;
 	const [copied, setCopied] = useState(false);
 
+	// Not while the page is read again: a reset would abandon that reload.
 	const { reset } = fetcher;
+	const settled = fetcher.state === "idle";
 	useEffect(() => {
-		if (!isOpen) {
-			reset();
-			setCopied(false);
-		}
-	}, [isOpen, reset]);
+		if (!isOpen) setCopied(false);
+		if (!isOpen && settled) reset();
+	}, [isOpen, settled, reset]);
 
 	const close = () => {
 		if (made) onDone(made.said);
+		spent.current = fetcher.data;
 		onClose();
 	};
 
@@ -72,7 +80,7 @@ export function SecretFormSheet({
 						<Button variant="text" slot="close">
 							Cancel
 						</Button>
-						<Button type="submit" form={form} isPending={fetcher.state !== "idle"}>
+						<Button type="submit" form={form} isPending={fetcher.state === "submitting"}>
 							{submitLabel}
 						</Button>
 					</>
@@ -110,7 +118,7 @@ export function SecretFormSheet({
 					method="post"
 					className="flex flex-col gap-4"
 					onSubmit={(event) => {
-						if (fetcher.state !== "idle") event.preventDefault();
+						if (fetcher.state === "submitting") event.preventDefault();
 					}}
 				>
 					<input type="hidden" name="intent" value={intent} />
