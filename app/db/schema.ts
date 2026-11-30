@@ -3522,6 +3522,17 @@ export const timesheetRuleVersions = sqliteTable(
 		nonWorkingDays: text("non_working_days").notNull(),
 		overtimeDayCapMinutes: integer("overtime_day_cap_minutes"),
 		overtimeWeekCapMinutes: integer("overtime_week_cap_minutes"),
+		/**
+		 * The 48-hour average's reference period (TS-153, compliance §2.5): 17
+		 * weeks, or 26 or 52 under an agreement. Its CHECKs, and the trigger that
+		 * asks for `wt_agreement` where it is not the default, are written by hand
+		 * in 0055, so the table is not rebuilt.
+		 */
+		wtReferenceWeeks: integer("wt_reference_weeks").notNull().default(17),
+		/** Null for rolling periods; a day for successive fixed periods from it. */
+		wtReferenceFrom: text("wt_reference_from"),
+		/** The collective or workforce agreement relied on for a setting other than the default. */
+		wtAgreement: text("wt_agreement"),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 	},
@@ -3973,6 +3984,17 @@ export const contractVersions = sqliteTable(
 		 * admin accepts it for payroll. A CHECK on the column, written by hand in 0049.
 		 */
 		expenseCheck: text("expense_check").notNull().default("with_week"),
+		/**
+		 * The opt-out register (TS-153, compliance §2.4): the written notice that
+		 * ends the opt-out (`7d`, `1m`, `2m`, `3m`), set exactly when there is one;
+		 * on a version that ends one, the day the worker gave notice. Then the
+		 * 48-hour average's own reference weeks, and a regulation 20 or 21
+		 * exemption. Their CHECKs and triggers are written by hand in 0055.
+		 */
+		optOutNotice: text("opt_out_notice"),
+		optOutNoticeGivenOn: text("opt_out_notice_given_on"),
+		wtReferenceWeeks: integer("wt_reference_weeks"),
+		wtExemption: text("wt_exemption"),
 		createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
@@ -4166,6 +4188,47 @@ export const recordHolds = sqliteTable(
 		check(
 			"record_holds_lifted_after_placed",
 			sql`${table.liftedAt} IS NULL OR ${table.liftedAt} >= ${table.placedAt}`,
+		),
+	],
+);
+
+/**
+ * A shop or betting worker's objection to Sunday working (TS-153, compliance
+ * §2.10; Employment Rights Act 1996 sections 40 and 41): a register, never a
+ * refusal. `takes_effect_on` is worked out from the notice given: one month
+ * for a large shop, three months otherwise, and one month where the employer
+ * never gave the explanatory statement. `opted_in_on` is a later agreement to
+ * work Sundays again. It refers to the person's account, so it outlives their
+ * membership, and is kept with the pay class.
+ */
+export const sundayObjections = sqliteTable(
+	"sunday_objections",
+	{
+		id: id(),
+		organisationId: text("organisation_id")
+			.notNull()
+			.references(() => organisations.id, { onDelete: "cascade" }),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		noticeGivenOn: text("notice_given_on").notNull(),
+		largeShop: integer("large_shop", { mode: "boolean" }).notNull().default(false),
+		statementGiven: integer("statement_given", { mode: "boolean" }).notNull().default(true),
+		takesEffectOn: text("takes_effect_on").notNull(),
+		optedInOn: text("opted_in_on"),
+		recordedBy: text("recorded_by").references(() => users.id, { onDelete: "set null" }),
+		createdAt: createdAt(),
+	},
+	(table) => [
+		uniqueIndex("sunday_objections_organisation_id_id_unique").on(table.organisationId, table.id),
+		index("sunday_objections_organisation_id_user_id_index").on(table.organisationId, table.userId),
+		check(
+			"sunday_objections_days_are_days",
+			sql`date(${table.noticeGivenOn}) IS ${table.noticeGivenOn} AND date(${table.takesEffectOn}) IS ${table.takesEffectOn} AND ${table.takesEffectOn} > ${table.noticeGivenOn}`,
+		),
+		check(
+			"sunday_objections_opted_in_on_is_a_day",
+			sql`${table.optedInOn} IS NULL OR (date(${table.optedInOn}) IS ${table.optedInOn} AND ${table.optedInOn} >= ${table.noticeGivenOn})`,
 		),
 	],
 );

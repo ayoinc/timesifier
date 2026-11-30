@@ -74,6 +74,10 @@ function version(effectiveFrom: Day, more: Partial<ContractVersion> = {}): Contr
 		mileagePence: null,
 		expenseCheck: "with_week",
 		limits: [],
+		optOutNotice: null,
+		optOutNoticeGivenOn: null,
+		wtReferenceWeeks: null,
+		wtExemption: null,
 		...more,
 	};
 }

@@ -9,10 +9,14 @@ import {
 	MULTIPLIERS,
 	type Multiplier,
 	OfferedKind,
+	OPT_OUT_NOTICES,
 	OvertimePay,
 	PayBasis,
 	PRIOR_DAYS,
+	REFERENCE_WEEKS,
+	type ReferenceWeeks,
 	WORKS_NUMBER_MAX_LENGTH,
+	WT_EXEMPTIONS,
 } from "./contracts";
 
 // What a contract sheet sends (TS-098a). Here, not in ./contracts beside the
@@ -71,6 +75,17 @@ export const TermsFields = z.object({
 	limitCategory: Rows(z.string().min(1).max(64)),
 	limitClaim: Rows(z.string().trim().max(30)),
 	limitMonth: Rows(z.string().trim().max(30)),
+	// The notice that ends it (TS-153): empty is seven days.
+	optOutNotice: Optional(z.enum(OPT_OUT_NOTICES)),
+	// On a version that ends an opt-out, the day notice was given.
+	optOutNoticeGivenOn: Optional(Day),
+	// The 48-hour average's weeks; empty for the organisation's.
+	wtReferenceWeeks: Optional(
+		z.coerce
+			.number()
+			.refine((n): n is ReferenceWeeks => (REFERENCE_WEEKS as readonly number[]).includes(n)),
+	),
+	wtExemption: Optional(z.enum(WT_EXEMPTIONS)),
 });
 export type TermsFields = z.infer<typeof TermsFields>;
 

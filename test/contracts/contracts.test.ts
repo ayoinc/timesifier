@@ -73,6 +73,10 @@ const TERMS: ContractTerms = {
 	mileagePence: null,
 	expenseCheck: "with_week",
 	limits: [],
+	optOutNotice: null,
+	optOutNoticeGivenOn: null,
+	wtReferenceWeeks: null,
+	wtExemption: null,
 };
 
 function contract(

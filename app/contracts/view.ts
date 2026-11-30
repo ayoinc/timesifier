@@ -11,10 +11,12 @@ import {
 	KIND_LABELS,
 	leaveSentence,
 	multiplierWords,
+	OPT_OUT_NOTICE_LABELS,
 	OVERTIME_PAY_LABELS,
 	overtimeSentence,
 	payWords,
 	TOIL_EXPIRES_AFTER_DAYS,
+	WT_EXEMPTION_LABELS,
 	workingTimeSentence,
 } from "./contracts";
 import { covers } from "./spans";
@@ -59,6 +61,10 @@ export interface ContractDefaults {
 	/** As hours, "22:30"; empty for a week of their hours. */
 	toilCap: string;
 	optedOutOf48On: string;
+	optOutNotice: string;
+	optOutNoticeGivenOn: string;
+	wtReferenceWeeks: string;
+	wtExemption: string;
 	worksNumber: string;
 	/** The contract's price of a mile, as typed; empty for the category's own (TS-098e). */
 	mileage: string;
@@ -123,11 +129,29 @@ function changeWords(
 			`time off in lieu lasting ${after.toilExpiresAfterDays ?? TOIL_EXPIRES_AFTER_DAYS} days, at most ${after.toilCapMinutes === null ? "a week of their hours" : formatDuration(after.toilCapMinutes * 60)}`,
 		);
 	}
-	if (before.optedOutOf48On !== after.optedOutOf48On) {
+	if (
+		before.optedOutOf48On !== after.optedOutOf48On ||
+		before.optOutNotice !== after.optOutNotice ||
+		before.optOutNoticeGivenOn !== after.optOutNoticeGivenOn
+	) {
 		words.push(
-			after.optedOutOf48On === null
-				? "no opt-out of the 48-hour week"
-				: `opted out of the 48-hour week on ${formatDayWithYear(after.optedOutOf48On)}`,
+			after.optedOutOf48On !== null
+				? `opted out of the 48-hour week on ${formatDayWithYear(after.optedOutOf48On)}, with ${OPT_OUT_NOTICE_LABELS[after.optOutNotice ?? "7d"]} notice`
+				: after.optOutNoticeGivenOn !== null
+					? `opt-out of the 48-hour week ended, on notice given ${formatDayWithYear(after.optOutNoticeGivenOn)}`
+					: "no opt-out of the 48-hour week",
+		);
+	}
+	if (
+		before.wtReferenceWeeks !== after.wtReferenceWeeks ||
+		before.wtExemption !== after.wtExemption
+	) {
+		words.push(
+			after.wtExemption
+				? WT_EXEMPTION_LABELS[after.wtExemption].toLowerCase()
+				: after.wtReferenceWeeks !== null
+					? `the 48-hour average over ${after.wtReferenceWeeks} weeks`
+					: "the 48-hour average over the organisation's weeks",
 		);
 	}
 	if (before.leaveDays !== after.leaveDays) {
@@ -311,6 +335,10 @@ export function defaultsOf(contract: Contract, today: Day): ContractDefaults {
 			terms.toilExpiresAfterDays === null ? "" : String(terms.toilExpiresAfterDays),
 		toilCap: terms.toilCapMinutes === null ? "" : formatDuration(terms.toilCapMinutes * 60),
 		optedOutOf48On: terms.optedOutOf48On ?? "",
+		optOutNotice: terms.optOutNotice ?? "",
+		optOutNoticeGivenOn: terms.optOutNoticeGivenOn ?? "",
+		wtReferenceWeeks: terms.wtReferenceWeeks === null ? "" : String(terms.wtReferenceWeeks),
+		wtExemption: terms.wtExemption ?? "",
 		worksNumber: contract.worksNumber ?? "",
 		mileage: terms.mileagePence === null ? "" : moneyText(terms.mileagePence, terms.currency),
 		expenseCheck: terms.expenseCheck,

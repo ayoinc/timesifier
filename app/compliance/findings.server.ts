@@ -18,6 +18,7 @@ import {
 } from "~/db";
 import { addDays, type Day, dayOf } from "~/time/calendar";
 
+import { AVERAGE_48 } from "./average.server";
 import type { FindingCheck, FindingException, FindingStatus, FindingView } from "./findings";
 import { type CheckOf, type HeldPerson, reaches, reconcile, type StoredFinding } from "./judge";
 import { dayTotalsOf, notRecordedOf } from "./sources.server";
@@ -29,9 +30,10 @@ import { dayTotalsOf, notRecordedOf } from "./sources.server";
 /**
  * The checks the daily job runs. Each card adds its own: the 48-hour average
  * (TS-153); rest breaks, daily and weekly rest (TS-154); night work (TS-155);
- * young workers (TS-156).
+ * young workers (TS-156). Each reads data of its own type, so the list holds
+ * them as data of no one type.
  */
-export const CHECKS: readonly CheckOf<never>[] = [];
+export const CHECKS: readonly CheckOf<never>[] = [AVERAGE_48 as unknown as CheckOf<never>];
 
 /** Statements a batch sends at most: each finding's insert or update binds about twenty values. */
 const BATCH = 40;

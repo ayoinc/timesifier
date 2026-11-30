@@ -19,7 +19,9 @@ import {
 	MULTIPLIER_LABELS,
 	MULTIPLIERS,
 	mayBankOvertime,
+	OPT_OUT_NOTICE_CHOICES as NOTICE_CHOICES,
 	OFFERED_KINDS,
+	OPT_OUT_NOTICES,
 	OVERTIME_PAY_LABELS,
 	OVERTIME_PAYS,
 	type OvertimePay,
@@ -30,6 +32,7 @@ import {
 	PRIOR_DAYS_LABELS,
 	type PriorDays,
 	priorDaysQuestion,
+	REFERENCE_WEEKS,
 	TOIL_EXPIRES_AFTER_DAYS,
 	WORKS_NUMBER_MAX_LENGTH,
 } from "~/contracts/contracts";
@@ -856,13 +859,44 @@ function TermsSheet({
 			)}
 			{kind !== "contractor" && (
 				<>
-					<TextField
-						label="Opted out of the 48-hour week on"
-						name="optedOutOf48On"
-						type="date"
-						defaultValue={defaults?.optedOutOf48On ?? ""}
-						description="The day they signed it. Empty when they have not."
-					/>
+					<div className="flex flex-wrap gap-4 *:min-w-0 *:grow *:basis-44">
+						<TextField
+							label="Opted out of the 48-hour week on"
+							name="optedOutOf48On"
+							type="date"
+							defaultValue={defaults?.optedOutOf48On ?? ""}
+							description="The day they signed it. Empty when they have not."
+						/>
+						<Select
+							label="Notice to end it"
+							name="optOutNotice"
+							defaultValue={defaults?.optOutNotice || "7d"}
+							options={OPT_OUT_NOTICES.map((id) => ({ id, label: NOTICE_CHOICES[id] }))}
+							description="As the agreement says: seven days unless longer was agreed, three months at most."
+						/>
+					</div>
+					<div className="flex flex-wrap gap-4 *:min-w-0 *:grow *:basis-44">
+						<Select
+							label="48-hour average"
+							name="wtExemption"
+							defaultValue={defaults?.wtExemption ?? ""}
+							options={[
+								{ id: "", label: "Held to it" },
+								{ id: "special_case", label: "A special case, over 26 weeks" },
+								{ id: "unmeasured", label: "Decides their own hours, not held" },
+							]}
+						/>
+						<Select
+							label="Averaged over"
+							name="wtReferenceWeeks"
+							defaultValue={defaults?.wtReferenceWeeks ?? ""}
+							options={[
+								{ id: "", label: "The organisation's weeks" },
+								...REFERENCE_WEEKS.map((weeks) => ({ id: String(weeks), label: `${weeks} weeks` })),
+							]}
+							description="26 or 52 only under an agreement that says so."
+						/>
+					</div>
 					<TextField
 						label="Annual leave, days a year"
 						name="leaveDays"
