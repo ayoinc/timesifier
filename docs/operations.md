@@ -12,7 +12,7 @@ What watches Timesifier in production, and the steps the owner takes to set up w
 | UptimeRobot (107b)         | UptimeRobot Free                                                                            | `/health` for the keyword `"status":"ok"`, and `/` for `200`                                                                                                                                                    | 5 minutes                | Email to the platform owner                                     |
 | Cloudflare Monitors (107e) | Cloudflare Observability, on Workers Logs and HTTP requests                                 | Error lines, browser error lines, failed email, and the 5xx rate                                                                                                                                                | 1 minute, over 5 minutes | Email to the platform owner                                     |
 
-The status page is `https://status.timesifier.com`, on GitHub Pages, outside Cloudflare. Until that name resolves and has its certificate, the footer's Status link goes to the repository instead (`OUTSIDE_LINKS.status` in `app/landing/Site.tsx`); change it to `https://status.timesifier.com/` once `curl -sI https://status.timesifier.com/` answers `200`. If that address does not open (for example, when Cloudflare's DNS is down), use the repository itself, `https://github.com/ayoinc/timesifier-status`: its README shows the same table, and each outage is an issue. With a custom domain set, GitHub redirects `ayoinc.github.io/timesifier-status` to that domain, so the `github.io` address is not a fallback.
+The status page is `https://status.timesifier.com`, on GitHub Pages, outside Cloudflare. The footer's Status link goes to it (`OUTSIDE_LINKS.status` in `app/landing/Site.tsx`). If that address does not open (for example, when Cloudflare's DNS is down), use the repository itself, `https://github.com/ayoinc/timesifier-status`: its README shows the same table, and each outage is an issue. With a custom domain set, GitHub redirects `ayoinc.github.io/timesifier-status` to that domain, so the `github.io` address is not a fallback.
 
 ## Lines the Worker writes for monitors
 
@@ -26,8 +26,8 @@ The status page is `https://status.timesifier.com`, on GitHub Pages, outside Clo
 
 1. Cloudflare dashboard → `timesifier.com` → **DNS** → **Records** → **Add record**.
 2. Type `CNAME`, name `status`, target `ayoinc.github.io`, proxy status **DNS only** (grey cloud), TTL Auto. Save.
-3. GitHub → `ayoinc/timesifier-status` → **Settings** → **Pages**. The custom domain `status.timesifier.com` is already set. Wait until the DNS check passes and the certificate is issued (up to an hour), then tick **Enforce HTTPS**.
-4. Check: `curl -sI https://status.timesifier.com/` answers `200`.
+3. Done on 30 November 2026. GitHub → `ayoinc/timesifier-status` → **Settings** → **Pages**. The custom domain `status.timesifier.com` is already set. Wait until the DNS check passes and the certificate is issued (up to an hour), then tick **Enforce HTTPS**.
+4. Done on 30 November 2026. Check: `curl -sI https://status.timesifier.com/` answers `200`.
 
 The repository needs no token. Every workflow runs on its own `GITHUB_TOKEN` with only the permissions it declares. The repository allows only GitHub's actions and `upptime/uptime-monitor` at one pinned commit.
 
@@ -58,3 +58,31 @@ For each monitor: Cloudflare dashboard → **Observability** → **Alerts** → 
    ```
 
    The endpoint logs at most 20 a minute from one address, so all 20 are logged. Write the date on card TS-107.
+
+## The domain's mail and certificate records
+
+Live on `timesifier.com`, checked on 30 November 2026 against Cloudflare's name server.
+
+| Record                              | Value                                                                                                                                                                                         | Why                                                                                                                                                                                                                                                 |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MX                                  | `route1.mx.cloudflare.net` and `route2.mx.cloudflare.net` (priority 15), `route3.mx.cloudflare.net` (41)                                                                                      | Cloudflare Email Routing, since 27 November 2026, 08:32 UTC. Its catch-all forwards every address to the company's mailbox (#122, decision 80).                                                                                                     |
+| SPF (TXT on `@`)                    | `v=spf1 include:_spf.mx.cloudflare.net include:spf.efwd.registrar-servers.com include:icloud.com include:spf.protection.outlook.com ~all`                                                     | Names who may send as the domain. 5 DNS lookups; the limit is 10.                                                                                                                                                                                   |
+| DKIM (TXT on `cf2024-1._domainkey`) | Email Routing's key                                                                                                                                                                           | Signs forwarded mail. Cloudflare manages and locks it.                                                                                                                                                                                              |
+| DMARC (TXT on `_dmarc`)             | `v=DMARC1; p=none; rua=mailto:168cda07a1ba4122b9ff2f7c6c6a0b2e@dmarc-reports.cloudflare.net;`                                                                                                 | Cloudflare DMARC Management, on since 30 November 2026. The policy moves to `quarantine` only after two weeks of reports are reviewed with the owner.                                                                                               |
+| CAA                                 | `0 issue "letsencrypt.org"`, `0 iodef "mailto:security@timesifier.com"`                                                                                                                       | Limits who may issue certificates. Cloudflare adds its own authorities to the answer (`comodoca.com`, `digicert.com`, `pki.goog`, `ssl.com`) for `issue` and `issuewild`. `status.timesifier.com` is a CNAME to GitHub, so GitHub's CAA governs it. |
+| DNSSEC                              | Signing on in Cloudflare since 30 November 2026. DS for Namecheap: key tag `2371`, algorithm `13`, digest type `2`, digest `CD33D8F36C527D803F20B951BFBE75FB1FFE6B9436EA584B327D5897F3D8FCD3` | Signed answers. The DS is not at Namecheap yet: the owner adds it.                                                                                                                                                                                  |
+
+How to check each:
+
+```sh
+dig +short MX timesifier.com @elias.ns.cloudflare.com
+dig +short TXT timesifier.com @elias.ns.cloudflare.com              # SPF
+dig +short TXT cf2024-1._domainkey.timesifier.com @elias.ns.cloudflare.com
+dig +short TXT _dmarc.timesifier.com @elias.ns.cloudflare.com
+dig +short CAA timesifier.com @elias.ns.cloudflare.com
+dig +short DNSKEY timesifier.com @elias.ns.cloudflare.com           # signing
+dig +short DS timesifier.com @a.gtld-servers.net                    # once the DS is live, returns it
+dig +dnssec timesifier.com @1.1.1.1                                 # once the DS is live, shows the `ad` flag
+```
+
+**Warning.** Do not disable DNSSEC in Cloudflare while a DS is at the registrar, or the domain stops resolving. Remove the DS at Namecheap first and wait out its TTL.

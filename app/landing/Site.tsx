@@ -69,11 +69,8 @@ export interface OutsideLink {
  */
 export const OUTSIDE_LINKS = {
 	status: {
-		// status.timesifier.com has no DNS record yet, and with the custom domain set,
-		// GitHub Pages sends ayoinc.github.io/timesifier-status/ there too. The
-		// repository's README carries the same table of checks, and every outage is
-		// an issue in it. Switch to https://status.timesifier.com/ once it resolves.
-		href: "https://github.com/ayoinc/timesifier-status",
+		// Upptime's page, on GitHub Pages outside Cloudflare (decision 61); every outage is an issue in ayoinc/timesifier-status.
+		href: "https://status.timesifier.com/",
 		reason:
 			"Whether Timesifier is up, from outside it: the status checks and their outage issues (TS-107).",
 	},
