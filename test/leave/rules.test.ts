@@ -857,13 +857,14 @@ describe("asking for overtime and weekend work", () => {
 describe("notice for leave", () => {
 	const kind = (key: KindKey, noticeDays = DEFAULT_NOTICE_DAYS[key]) => ({ key, noticeDays });
 
-	it("asks by default 14 days for annual and unpaid, 28 for study, 56 for parental, none for sick and holidays", () => {
+	it("asks by default 14 days for annual, unpaid and time off in lieu, 28 for study, 56 for parental, none for sick and holidays", () => {
 		expect(DEFAULT_NOTICE_DAYS).toEqual({
 			annual: 14,
 			sick: 0,
 			study: 28,
 			parental: 56,
 			unpaid: 14,
+			toil: 14,
 			holiday: 0,
 		});
 	});

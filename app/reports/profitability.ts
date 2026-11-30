@@ -1,7 +1,11 @@
 import { type BillableAmount, billableMinuteMinor, MINUTES_PER_HOUR } from "~/billing/billable";
-import { roundHalfUp } from "~/money/money";
+import { type Contract, overtimeMultiplierOn } from "~/contracts/contracts";
+import { spanOn } from "~/contracts/spans";
+import { isWorkingDay, type LeaveCalendar } from "~/leave/days";
+import { BASIS_POINTS, roundHalfUp } from "~/money/money";
 import { type PricedProject, priceTime } from "~/rates/price";
 import { type RateRow, resolveRate } from "~/rates/rates";
+import { versionOn } from "~/schedules/schedules";
 import { type Day, daysFrom } from "~/time/calendar";
 import type { ReportDays } from "./query";
 import type { Piece } from "./report";
@@ -16,7 +20,10 @@ import type { Piece } from "./report";
  *   the fee ÷ its days × its days in the range. A non-billable project has
  *   none.
  * - Cost is each row of time at the person's cost rate in force on its
- *   local day, plus every expense, billable or not.
+ *   local day, plus every expense, billable or not. Overtime their contract
+ *   pays costs the rate × its multiplier on that day (TS-098c,
+ *   contracts-model.md section 3); unpaid overtime and overtime banked as
+ *   time off in lieu cost the rate alone, as regular time does.
  * - Cost rates are in the organisation's currency, and there is no
  *   conversion: a project billed in another currency shows its revenue in
  *   that currency and no profit.
@@ -110,6 +117,26 @@ export function costRateFor(
 	);
 }
 
+/**
+ * The multiplier, in basis points, a person's overtime on `day` costs at
+ * (contracts-model.md section 3, "Cost of overtime"): the overtime multiplier
+ * of their contract version in force when it pays overtime, the rest-day one
+ * on a day their schedule does not work or a public holiday (D8). Null when no
+ * contract covers the day, or its overtime is unpaid or time off in lieu: that
+ * overtime costs its hours at the cost rate, as regular time does.
+ */
+export function overtimeCostBp(
+	contracts: readonly Contract[] | undefined,
+	calendar: Pick<LeaveCalendar, "timetable" | "holidays">,
+	day: Day,
+): number | null {
+	const contract = contracts && spanOn(contracts, day);
+	if (!contract) return null;
+	const version = versionOn(contract, day);
+	if (version.overtimePay !== "paid") return null;
+	return overtimeMultiplierOn(version, !isWorkingDay(calendar, day));
+}
+
 /** Profit as a share of revenue, or null when either is unknown or there is no revenue. */
 export function marginOf(profitMinor: number | null, revenueMinor: number | null): number | null {
 	if (profitMinor === null || revenueMinor === null || revenueMinor <= 0) return null;
@@ -127,14 +154,20 @@ export function profitability(input: {
 	costRates: readonly RateRow[];
 	currency: string;
 	range: ReportDays;
+	/** Overtime apart by day, so each row of it has one multiplier. */
 	rows: readonly Piece[];
 	expenses: readonly ProfitExpense[];
+	/** The multiplier `userId`'s overtime on `day` costs at (`overtimeCostBp`); null costs it as regular time. */
+	overtimeBp: (userId: string, day: Day) => number | null;
 }): { lines: ProfitLine[]; totals: ProfitTotals } {
-	const { projects, billableRates, costRates, currency, range, rows, expenses } = input;
+	const { projects, billableRates, costRates, currency, range, rows, expenses, overtimeBp } = input;
 	interface Tally {
 		revenue: BillableAmount[];
 		billableExpenses: number;
+		/** Time at its cost rate, in minute-minor units. */
 		costMinuteMinor: number;
+		/** Paid overtime at its cost rate × its multiplier, in minute-minor units × basis points. */
+		paidOvertimeCost: number;
 		expenseCost: number;
 		missingRateSeconds: number;
 		missingCostSeconds: number;
@@ -148,6 +181,7 @@ export function profitability(input: {
 				revenue: [],
 				billableExpenses: 0,
 				costMinuteMinor: 0,
+				paidOvertimeCost: 0,
 				expenseCost: 0,
 				missingRateSeconds: 0,
 				missingCostSeconds: 0,
@@ -182,8 +216,13 @@ export function profitability(input: {
 			projectId: project.id,
 			day: row.day,
 		});
-		if (cost === null) line.missingCostSeconds += row.minutes * 60;
-		else line.costMinuteMinor += minutes * cost.amountMinor;
+		if (cost === null) {
+			line.missingCostSeconds += row.minutes * 60;
+			continue;
+		}
+		const multiplier = entry.overtime ? overtimeBp(entry.userId, row.day) : null;
+		if (multiplier === null) line.costMinuteMinor += minutes * cost.amountMinor;
+		else line.paidOvertimeCost += minutes * cost.amountMinor * multiplier;
 	}
 
 	for (const expense of expenses) {
@@ -214,7 +253,15 @@ export function profitability(input: {
 				: project.billingType === "fixed_fee"
 					? fee
 					: 0;
-		const costMinor = roundHalfUp(t.costMinuteMinor, MINUTES_PER_HOUR) + t.expenseCost;
+		// Rounded once; scaled to basis points only when paid overtime needs them.
+		const timeCost =
+			t.paidOvertimeCost === 0
+				? roundHalfUp(t.costMinuteMinor, MINUTES_PER_HOUR)
+				: roundHalfUp(
+						t.costMinuteMinor * BASIS_POINTS + t.paidOvertimeCost,
+						MINUTES_PER_HOUR * BASIS_POINTS,
+					);
+		const costMinor = timeCost + t.expenseCost;
 		const profitMinor =
 			revenueMinor !== null && project.currency === currency ? revenueMinor - costMinor : null;
 		lines.push({

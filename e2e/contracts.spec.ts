@@ -40,6 +40,8 @@ test.beforeEach(async ({ context, baseURL }) => {
 });
 
 const SHOTS = process.env.TS098A_SHOTS;
+// With TS098C_SHOTS set to a folder, the views of overtime terms are photographed there (TS-098c).
+const TOIL_SHOTS = process.env.TS098C_SHOTS;
 
 const main = (page: Page) => page.getByRole("main");
 
@@ -179,6 +181,37 @@ async function check(page: Page, shot: string, unmeasurable: string[] = []) {
 
 const IN_A_SHEET = [UNDER_AN_OVERLAY, OVER_SEVERAL_ELEMENTS, EMPTY_INPUT];
 
+/** Scans the page as `check` does, photographing it into TS098C_SHOTS where that is set. */
+async function checkToil(page: Page, shot: string, unmeasurable: string[] = []) {
+	const found = await problems(page, unmeasurable);
+	if (TOIL_SHOTS) {
+		mkdirSync(TOIL_SHOTS, { recursive: true });
+		await page.screenshot({ path: join(TOIL_SHOTS, `${shot}.png`), fullPage: true });
+	}
+	expect(found, `problems in ${shot}`).toEqual([]);
+}
+
+/** Presses Tab until `element` holds the focus. */
+async function tabTo(page: Page, element: Locator) {
+	for (let presses = 0; presses < 80; presses += 1) {
+		if (await element.evaluate((e) => e === document.activeElement)) break;
+		await page.keyboard.press("Tab");
+	}
+	await expect(element).toBeFocused();
+}
+
+/** Chooses `option` in the select labelled `label` with the keyboard: Enter opens it, typing finds the option. */
+async function chooseByKeyboard(page: Page, sheet: Locator, label: string, option: string) {
+	await tabTo(page, sheet.getByRole("button", { name: new RegExp(`${label}$`) }));
+	await page.keyboard.press("Enter");
+	const options = page.getByRole("listbox", { name: label });
+	await expect(options).toBeVisible();
+	await page.keyboard.type(option);
+	await expect(options.getByRole("option", { name: option, exact: true })).toBeFocused();
+	await page.keyboard.press("Enter");
+	await expect(options).toBeHidden();
+}
+
 for (const viewport of [
 	{ width: 390, height: 844 },
 	{ width: 1280, height: 800 },
@@ -227,6 +260,61 @@ for (const viewport of [
 				await check(page, `contract-end-${at}`, IN_A_SHEET);
 				await page.keyboard.press("Escape");
 				await expect(end).toBeHidden();
+			});
+
+			test("the Change sheet banks overtime as time off in lieu, with its terms and an opt-out of the 48-hour week, by keyboard (TS-098c)", async ({
+				page,
+			}) => {
+				const at = `${viewport.width}-${colorScheme}`;
+				await signIn(page, newPerson().email);
+				const { slug } = await createOrganisation(page);
+				await setName(page, "Ada Lovelace");
+				await addThreeDays(page, slug);
+				await openShell(page, destinationPath(slug, "team"));
+				await page
+					.getByRole("list", { name: "People" })
+					.getByRole("link", { name: "Ada Lovelace" })
+					.click();
+				await page
+					.getByRole("group", { name: "Their pages" })
+					.getByRole("link", { name: "Contract" })
+					.click();
+				await main(page).getByRole("button", { name: "Give a contract" }).click();
+				await giveOnThreeDays(
+					page,
+					page.getByRole("dialog", { name: "Give Ada Lovelace a contract" }),
+				);
+				await expect(main(page)).toContainText("Overtime is recorded and not paid.");
+
+				// The Change sheet, by keyboard alone: overtime becomes time off in lieu at time and a half.
+				await tabTo(page, main(page).getByRole("button", { name: "Change contract" }));
+				await page.keyboard.press("Enter");
+				const change = page.getByRole("dialog", { name: "Change Ada Lovelace's contract" });
+				await expect(change).toBeVisible();
+				const lasts = change.getByLabel("Time off in lieu lasts, days");
+				await expect(lasts).toBeHidden();
+				await chooseByKeyboard(page, change, "Overtime", "Time off in lieu");
+				await chooseByKeyboard(page, change, "Overtime at", "Time and a half");
+				await expect(lasts).toBeVisible();
+				await tabTo(page, lasts);
+				await page.keyboard.type("30");
+				await tabTo(page, change.getByLabel("Time off in lieu held at most, hours"));
+				await page.keyboard.type("22:30");
+				const optOut = change.getByLabel("Opted out of the 48-hour week on");
+				await optOut.fill("2026-01-05");
+				await lasts.evaluate((e) => e.scrollIntoView({ block: "center" }));
+				await checkToil(page, `contract-change-toil-${at}`, IN_A_SHEET);
+				await tabTo(page, change.getByRole("button", { name: "Change contract" }));
+				await page.keyboard.press("Enter");
+				await expect(change).toBeHidden();
+
+				await expect(main(page)).toContainText(
+					"Overtime becomes time off in lieu at time and a half. It expires 30 days after it is earned, and at most 22:30 is held.",
+				);
+				await expect(main(page)).toContainText(
+					"Opted out of the 48-hour week on Monday 5 January 2026.",
+				);
+				await checkToil(page, `contract-toil-${at}`);
 			});
 		});
 	}

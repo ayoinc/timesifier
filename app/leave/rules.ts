@@ -768,6 +768,7 @@ export const DEFAULT_NOTICE_DAYS: Record<KindKey, number> = {
 	study: 28,
 	parental: 56,
 	unpaid: 14,
+	toil: 14,
 	holiday: 0,
 };
 

@@ -20,6 +20,7 @@ import {
 	LEAVE_STATUS_LABELS,
 	LEAVE_TEXT_MAX_LENGTH,
 	requestableKinds,
+	TOIL_KIND,
 } from "~/leave/kinds";
 import {
 	cancelLeave,
@@ -51,6 +52,8 @@ import {
 	workingDaysLabel,
 } from "~/leave/rules";
 import { timesheetRulesOf } from "~/leave/rules.server";
+import { toilBalanceWords } from "~/leave/toil";
+import { toilOf } from "~/leave/toil.server";
 import {
 	MyWork,
 	type MyWorkItem,
@@ -106,6 +109,18 @@ export function meta() {
 	return [{ title: `${label} · Timesifier` }];
 }
 
+/** One kind's line under "Your balance", with what is listed under it. */
+interface BalanceLine {
+	id: string;
+	name: string;
+	detail: string;
+	value: string | null;
+	/** Annual leave's adjustments this leave year (TS-098b). */
+	adjustments: ReturnType<typeof adjustmentLines>;
+	/** Each day some time off in lieu expires (TS-098c). */
+	expiries: { day: Day; title: string; detail: string }[];
+}
+
 /** The query that opens the Requests tab. */
 const SHOW_PARAM = "show";
 
@@ -123,7 +138,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			: "mine";
 	const access = await accessOf(membership);
 
-	const [mine, timetable, holidays, decidedByOthers, organisationRules, work, teamLeave] =
+	const [mine, timetable, holidays, decidedByOthers, organisationRules, work, teamLeave, toil] =
 		await Promise.all([
 			myLeave(scope, user.id, today),
 			timetableFor(scope, user.id),
@@ -132,7 +147,16 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			timesheetRulesOf(organisation.id, today),
 			myWork(scope, user.id),
 			teamLeaveAhead(scope, organisation, access, today),
+			toilOf(scope, user.id, { today }),
 		]);
+	// Time off in lieu (TS-098c) is theirs to see and ask for once a contract banks their
+	// overtime, or while they hold or asked for some; otherwise the kind is not listed.
+	const theirsToil =
+		toil !== null &&
+		(toil.banks || toil.ledger.earned !== 0 || toil.ledger.taken !== 0 || toil.waiting !== 0);
+	const listed = requestableKinds(mine.kinds).filter(
+		(kind) => kind.key !== TOIL_KIND || theirsToil,
+	);
 	const holidayKind = mine.kinds.find((k) => k.key === HOLIDAY_KIND);
 	const calendar = {
 		timetable,
@@ -207,7 +231,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		/** The leave year the balances are of, as its heading names it (TS-098b). */
 		year: mine.yearLabel,
 		today,
-		kinds: requestableKinds(mine.kinds).map((kind) => ({
+		kinds: listed.map((kind) => ({
 			id: kind.id,
 			name: kind.name,
 			key: kind.key,
@@ -218,32 +242,49 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		workingDays: daysFrom(
 			addDays(today, 1),
 			// The latest of them; days as YYYY-MM-DD sort as they fall.
-			[today, ...requestableKinds(mine.kinds).map((kind) => earliestNoticed(kind, today, worksOn))]
-				.sort()
-				.at(-1) ?? today,
+			[today, ...listed.map((kind) => earliestNoticed(kind, today, worksOn))].sort().at(-1) ??
+				today,
 		).filter(worksOn),
 		shortNotice: rules.shortNotice,
 		workRules: { overtime: rules.overtime, weekend: rules.weekend },
 		/** Each kind's balance in the leave year, said on the server: annual leave from a contract in its own unit, with its adjustments (TS-098b). */
-		balances: mine.balances.map(({ kind, balance, contract }) => {
+		/** Time off in lieu instead has what it holds and each day some of it expires (TS-098c). */
+		balances: mine.balances.flatMap(({ kind, balance, contract }): BalanceLine[] => {
+			if (kind.key === TOIL_KIND) {
+				if (!toil || !theirsToil) return [];
+				return [
+					{
+						id: kind.id,
+						name: kind.name,
+						...toilBalanceWords(toil.ledger, toil.waiting, formatDayWithYear),
+						adjustments: [],
+					},
+				];
+			}
 			if (contract)
-				return {
+				return [
+					{
+						id: kind.id,
+						name: kind.name,
+						...contractBalanceWords(contract, today),
+						adjustments,
+						expiries: [],
+					},
+				];
+			const taken = `Taken: ${halfDaysLabel(balance.approved)}${balance.pending > 0 ? `; waiting: ${halfDaysLabel(balance.pending)}` : ""}.`;
+			return [
+				{
 					id: kind.id,
 					name: kind.name,
-					...contractBalanceWords(contract, today),
-					adjustments,
-				};
-			const taken = `Taken: ${halfDaysLabel(balance.approved)}${balance.pending > 0 ? `; waiting: ${halfDaysLabel(balance.pending)}` : ""}.`;
-			return {
-				id: kind.id,
-				name: kind.name,
-				detail:
-					balance.allowance === null
-						? `No allowance. ${taken}`
-						: `${halfDaysLabel(balance.allowance)} a year. ${taken}`,
-				value: balance.left === null ? null : `${halfDaysLabel(balance.left)} left`,
-				adjustments: [],
-			};
+					detail:
+						balance.allowance === null
+							? `No allowance. ${taken}`
+							: `${halfDaysLabel(balance.allowance)} a year. ${taken}`,
+					value: balance.left === null ? null : `${halfDaysLabel(balance.left)} left`,
+					adjustments: [],
+					expiries: [],
+				},
+			];
 		}),
 		requests: mine.requests.map((r) => ({
 			id: r.id,
@@ -781,6 +822,9 @@ function Mine({
 								detail={b.detail}
 								value={b.value ?? undefined}
 							/>,
+							...b.expiries.map((e) => (
+								<LedgerRow key={`${b.id}-${e.day}`} title={e.title} detail={e.detail} />
+							)),
 							...b.adjustments.map((a) => (
 								<LedgerRow
 									key={a.id}

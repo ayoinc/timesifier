@@ -5,6 +5,7 @@ import { contractSetsCostOn } from "~/contracts/cost";
 import { personCostRatesOf } from "~/contracts/cost.server";
 import { contractsOf } from "~/contracts/read.server";
 import { type OrganisationScope, uuidv7 } from "~/db";
+import { leaveContext } from "~/leave/leave.server";
 import { codedName } from "~/lib/codes";
 import { organisationMoney, pricingOf } from "~/projects/money.server";
 import type { RateRow } from "~/rates/rates";
@@ -12,6 +13,7 @@ import type { Day } from "~/time/calendar";
 
 import {
 	costRateFor,
+	overtimeCostBp,
 	type ProfitLine,
 	type ProfitProject,
 	type ProfitTotals,
@@ -87,7 +89,8 @@ export interface ProfitabilityReport {
  * read as sums (`sumsOf`) apart by person, project, task where it bills by
  * task, overtime, and span of days in which no billable or cost rate starts,
  * so each sum is priced once at the rates every one of its entries has
- * (docs/decisions.md entry 57).
+ * (docs/decisions.md entry 57); overtime is apart by day too, as a day may be
+ * a rest day with a multiplier of its own (TS-098c).
  */
 export async function profitabilityReport(request: ReportRequest): Promise<ProfitabilityReport> {
 	const { scope, days } = request;
@@ -98,7 +101,7 @@ export async function profitabilityReport(request: ReportRequest): Promise<Profi
 		expensesOf(scope, days, request.people),
 	]);
 	const { sums: read } = await sumsOf(request, {
-		money: pricedBy({ projects, rates: billableRates }, costRates),
+		money: { ...pricedBy({ projects, rates: billableRates }, costRates), overtimeByDay: true },
 	});
 	const { lines, totals } = profitability({
 		projects,
@@ -108,6 +111,11 @@ export async function profitabilityReport(request: ReportRequest): Promise<Profi
 		range: days,
 		rows: read,
 		expenses,
+		overtimeBp: await overtimeCosts(
+			scope,
+			read.filter((piece) => piece.entry.overtime).map((piece) => piece.entry.userId),
+			days,
+		),
 	});
 	const missing = new Map<string, number>();
 	for (const piece of read) {
@@ -124,6 +132,32 @@ export async function profitabilityReport(request: ReportRequest): Promise<Profi
 		missingCost: [...missing]
 			.map(([id, seconds]) => ({ id, name: names.get(id) ?? "", seconds }))
 			.sort((a, b) => a.name.localeCompare(b.name, "en")),
+	};
+}
+
+/**
+ * What each person's overtime costs at on a day (`overtimeCostBp`), for the
+ * people with overtime in `days`: their contracts, read once, and the
+ * calendar of the range, read once when any of them has overtime paid.
+ */
+async function overtimeCosts(
+	scope: OrganisationScope,
+	userIds: readonly string[],
+	days: ReportDays,
+): Promise<(userId: string, day: Day) => number | null> {
+	const none = () => null;
+	const ids = [...new Set(userIds)];
+	if (ids.length === 0) return none;
+	const contracts = await contractsOf(scope, ids);
+	const paid = ids.filter((id) =>
+		contracts.get(id)?.some((c) => c.versions.some((v) => v.overtimePay === "paid")),
+	);
+	if (paid.length === 0) return none;
+	const { timetables, holidays } = await leaveContext(scope, paid, days.first, days.last);
+	const calendars = new Map(paid.map((id) => [id, { timetable: timetables(id), holidays }]));
+	return (userId, day) => {
+		const calendar = calendars.get(userId);
+		return calendar ? overtimeCostBp(contracts.get(userId), calendar, day) : null;
 	};
 }
 

@@ -45,4 +45,5 @@ export const KIND_LABELS: Record<SubjectType, string> = {
 	organisation_export: "Exports of everything",
 	contract: "Contracts",
 	leave_adjustment: "Changes to leave balances",
+	toil: "Time off in lieu",
 };

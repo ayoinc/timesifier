@@ -8,7 +8,7 @@
 import { USUAL_CATEGORIES } from "~/expenses/starter";
 import { EVENT_LABELS, SCOPE_LABELS } from "~/integrations/scopes";
 import { FREQUENCY_LABELS } from "~/invoices/recurring";
-import { DEFAULT_KINDS, KIND_KEYS } from "~/leave/kinds";
+import { DEFAULT_KINDS, GIVEN_KEYS } from "~/leave/kinds";
 import { LOCK_LABELS } from "~/locks/locks";
 import { ROLE_LABELS } from "~/organisations/people";
 import { Role } from "~/organisations/roles";
@@ -74,8 +74,8 @@ export const CAPABILITIES: readonly Capability[] = [
 		lead: "Time off is asked for, decided and counted in the same place as the hours worked.",
 		places: ["time-off"],
 		points: [
-			`An organisation starts with ${KIND_KEYS.length} kinds of leave: ${inWords(
-				KIND_KEYS.map((key) => DEFAULT_KINDS[key].name),
+			`An organisation starts with ${GIVEN_KEYS.length} kinds of leave: ${inWords(
+				GIVEN_KEYS.map((key) => DEFAULT_KINDS[key].name),
 			)}. Each can be renamed, and each says whether it needs approval.`,
 			"Leave is taken in whole days or half days, against an allowance where the kind has one.",
 			"A day of leave or a public holiday takes its hours off what a person is expected to work.",

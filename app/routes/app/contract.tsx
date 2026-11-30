@@ -856,9 +856,9 @@ function TermsSheet({
 				onChange={(id) => setOvertime((id as OvertimePay | null) ?? "unpaid")}
 				isRequired
 				// A contractor's overtime is paid on their invoice, never banked (TS-098c).
-				options={OVERTIME_PAYS.filter((id) => id !== "toil" || mayBankOvertime(kind as ContractKind)).map(
-					(id) => ({ id, label: OVERTIME_PAY_LABELS[id] }),
-				)}
+				options={OVERTIME_PAYS.filter(
+					(id) => id !== "toil" || mayBankOvertime(kind as ContractKind),
+				).map((id) => ({ id, label: OVERTIME_PAY_LABELS[id] }))}
 			/>
 			{overtime !== "unpaid" && (
 				<>

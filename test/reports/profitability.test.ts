@@ -1,14 +1,29 @@
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
+import type { Contract, ContractVersion } from "~/contracts/contracts";
+import { giveContract } from "~/contracts/contracts.server";
+import { ContractFields } from "~/contracts/forms";
+import { organisationScope } from "~/db";
+import type { Membership } from "~/organisations/membership.server";
 import type { RateRow } from "~/rates/rates";
 import {
 	marginOf,
+	overtimeCostBp,
 	type ProfitExpense,
 	type ProfitProject,
 	profitability,
 	spreadFee,
 } from "~/reports/profitability";
+import { profitabilityReport } from "~/reports/profitability.server";
 import type { Row } from "~/reports/report";
+import { reportRequest } from "~/reports/reports.server";
+import { STANDARD_WEEK, weekly } from "~/schedules/schedules";
+import type { Day } from "~/time/calendar";
+import { freshDatabase } from "../db/database";
+import { seedMember, seedOrganisation } from "../organisations/harness";
+import { seedHoliday } from "../pages/leave-seed";
+import { markOvertime, seedEntry, seedProject } from "../pages/periods-seed";
 
 // Profitability (TS-071, B6) against the rules of Harvest's own help article,
 // "Profitability report" (docs/research/harvest-b2b.md, [profit]):
@@ -104,6 +119,7 @@ function run(
 		expenses = [] as ProfitExpense[],
 		billableRates = [] as RateRow[],
 		costRates = COST_RATES,
+		overtimeBp = (_userId: string, _day: Day): number | null => null,
 	} = {},
 ) {
 	return profitability({
@@ -114,6 +130,7 @@ function run(
 		range: RANGE,
 		rows,
 		expenses,
+		overtimeBp,
 	});
 }
 
@@ -243,6 +260,195 @@ describe("Non-billable: cost only", () => {
 		expect(lines[0]).toEqual(
 			expect.objectContaining({ revenueMinor: 0, costMinor: 70_00, profitMinor: -70_00 }),
 		);
+	});
+});
+
+/** A permanent contract of `userId`'s from 5 January with these overtime terms. */
+function contract(
+	userId: string,
+	terms: Pick<ContractVersion, "overtimePay" | "overtimeMultiplierBp" | "restDayMultiplierBp">,
+): Contract {
+	return {
+		id: `contract-${userId}`,
+		userId,
+		kind: "permanent",
+		startsOn: "2026-01-05",
+		endsOn: null,
+		endReason: null,
+		worksNumber: null,
+		priorDaysAtAllowance: false,
+		versions: [
+			{
+				id: `version-${userId}`,
+				effectiveFrom: "2026-01-05",
+				jobTitle: null,
+				scheduleId: null,
+				payBasis: "yearly",
+				payMinor: 3_200_000,
+				currency: "GBP",
+				leaveDays: null,
+				carryOverDays: 0,
+				carryOverExpiresAfterDays: null,
+				toilExpiresAfterDays: null,
+				toilCapMinutes: null,
+				optedOutOf48On: null,
+				...terms,
+			},
+		],
+	};
+}
+
+// Contracts-model.md section 3, "Cost of overtime": paid overtime costs the
+// cost rate × its multiplier on the day, the rest-day one on a day not worked
+// or a public holiday (D8); unpaid and TOIL overtime cost the rate alone.
+describe("Cost of overtime (TS-098c)", () => {
+	const TUESDAY = "2026-10-06";
+	const HOLIDAY = "2026-10-07";
+	const SATURDAY = "2026-10-10";
+
+	it("overtime at its multiplier", () => {
+		const contracts: Record<string, Contract[]> = {
+			pat: [
+				contract("pat", {
+					overtimePay: "paid",
+					overtimeMultiplierBp: 15000,
+					restDayMultiplierBp: 20000,
+				}),
+			],
+			ola: [
+				contract("ola", {
+					overtimePay: "paid",
+					overtimeMultiplierBp: 15000,
+					restDayMultiplierBp: null,
+				}),
+			],
+			tia: [
+				contract("tia", {
+					overtimePay: "toil",
+					overtimeMultiplierBp: 15000,
+					restDayMultiplierBp: 20000,
+				}),
+			],
+			una: [
+				contract("una", {
+					overtimePay: "unpaid",
+					overtimeMultiplierBp: null,
+					restDayMultiplierBp: null,
+				}),
+			],
+		};
+		// Monday to Friday, with a public holiday on the Wednesday.
+		const calendar = {
+			timetable: weekly(STANDARD_WEEK),
+			holidays: new Map([[HOLIDAY, "Founders' Day"]]),
+		};
+		const cases = [
+			["paid on a worked day", "pat", TUESDAY, true, 60_00],
+			["paid on a Saturday, at double time", "pat", SATURDAY, true, 80_00],
+			["paid on a public holiday with no rest-day multiplier", "ola", HOLIDAY, true, 60_00],
+			["time off in lieu", "tia", SATURDAY, true, 40_00],
+			["unpaid", "una", TUESDAY, true, 40_00],
+			["regular time of a person paid overtime", "pat", SATURDAY, false, 40_00],
+			["overtime of a person with no contract", ADA, TUESDAY, true, 40_00],
+		] as const;
+		const { lines, totals } = run(
+			cases.map(([name]) => project(name, { billingType: "non_billable" })),
+			cases.map(([name, who, day, overtime]) => row(who, name, day, 60, true, overtime)),
+			{
+				costRates: [rate({ kind: "cost", amountMinor: 40_00 })],
+				overtimeBp: (userId, day) => overtimeCostBp(contracts[userId], calendar, day),
+			},
+		);
+		expect(Object.fromEntries(lines.map((l) => [l.projectId, l.costMinor]))).toEqual(
+			Object.fromEntries(cases.map(([name, , , , cost]) => [name, cost])),
+		);
+		expect(totals.costMinor).toBe(360_00);
+	});
+
+	it("overtime at its multiplier, read from the database", async () => {
+		await freshDatabase();
+		const acme = await seedOrganisation("Acme", "acme");
+		const scope = organisationScope(env.DB, acme.id);
+		const owner = await seedMember(acme.id, "owner", "ada@example.com");
+		const pat = await seedMember(acme.id, "member", "pat@example.com");
+		const tia = await seedMember(acme.id, "member", "tia@example.com");
+		const site = await seedProject(acme.id, "Site");
+		const build = await seedProject(acme.id, "Build");
+		await seedHoliday(acme.id, HOLIDAY, "Founders' Day");
+		for (const who of [pat, tia]) {
+			await scope.rates.insert({
+				kind: "cost",
+				userId: who.userId,
+				amountMinor: 40_00,
+				currency: "GBP",
+				effectiveFrom: "2026-01-01",
+			});
+		}
+		const terms = (overtimePay: string) =>
+			ContractFields.parse({
+				kind: "permanent",
+				payBasis: "yearly",
+				pay: "32000",
+				currency: "GBP",
+				overtimePay,
+				overtimeMultiplier: "15000",
+				restDayMultiplier: "20000",
+			});
+		for (const [who, pay] of [
+			[pat, "paid"],
+			[tia, "toil"],
+		] as const) {
+			const given = await giveContract(
+				scope,
+				owner.userId,
+				who.userId,
+				"2026-01-05",
+				terms(pay),
+				"2026-10-09",
+			);
+			expect(given.change).toBe("done");
+		}
+		const hour = async (who: string, project: string, day: string, overtime: boolean) => {
+			const id = await seedEntry(acme.id, who, project, `${day}T12:00:00Z`, `${day}T13:00:00Z`);
+			if (overtime) await markOvertime(id);
+		};
+		// Site: a regular hour, and paid overtime on a worked day, a public holiday and a Saturday.
+		await hour(pat.userId, site, "2026-10-05", false);
+		await hour(pat.userId, site, TUESDAY, true);
+		await hour(pat.userId, site, HOLIDAY, true);
+		await hour(pat.userId, site, SATURDAY, true);
+		// Build: overtime banked as time off in lieu.
+		await hour(tia.userId, build, TUESDAY, true);
+
+		const membership = {
+			organisation: {
+				id: acme.id,
+				name: "Acme",
+				slug: "acme",
+				timeZone: "UTC",
+				weekStartsOn: 1,
+				workModel: "both",
+				internalTerm: "Work codes",
+				logoVersion: null,
+			},
+			role: "owner",
+			managesTeams: false,
+			leadsProjects: false,
+			user: { id: owner.userId, name: "Ada", email: owner.email },
+		} as Membership;
+		const request = await reportRequest(
+			membership,
+			new URL(
+				"https://timesifier.example/app/acme/reports/profitability?range=week&from=2026-10-05",
+			),
+			Date.parse("2026-10-12T12:00:00Z"),
+		);
+		if ("problem" in request) throw new Error("The week makes no report.");
+		const { lines } = await profitabilityReport(request);
+		expect(Object.fromEntries(lines.map((l) => [l.projectId, l.costMinor]))).toEqual({
+			[site]: 40_00 + 60_00 + 80_00 + 80_00,
+			[build]: 40_00,
+		});
 	});
 });
 

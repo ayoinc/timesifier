@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vitest";
 import { organisationScope, uuidv7 } from "~/db";
 import { memberships, organisations, users } from "~/db/schema";
-import { DEFAULT_KINDS, KIND_KEYS, type KindKey } from "~/leave/kinds";
+import { DEFAULT_KINDS, GIVEN_KEYS, KIND_KEYS, type KindKey } from "~/leave/kinds";
 import { freshDatabase } from "./database";
 
 // The tables of leave (TS-061): every organisation starts with the six kinds
@@ -69,7 +69,7 @@ async function seed() {
 }
 
 describe("a new organisation", () => {
-	it("has the six kinds of leave, as the app's defaults say", async () => {
+	it("has the kinds of leave every organisation is given, as the app's defaults say", async () => {
 		const { acme } = await seed();
 		const kinds = await organisationScope(database, acme.id).leaveKinds.select();
 		expect(
@@ -82,7 +82,7 @@ describe("a new organisation", () => {
 					allowanceHalfDays,
 				}))
 				.sort((a, b) => KIND_KEYS.indexOf(a.key as KindKey) - KIND_KEYS.indexOf(b.key as KindKey)),
-		).toEqual(KIND_KEYS.map((key) => ({ key, enabled: true, ...DEFAULT_KINDS[key] })));
+		).toEqual(GIVEN_KEYS.map((key) => ({ key, enabled: true, ...DEFAULT_KINDS[key] })));
 		// Each id is a UUID version 7, and its own.
 		for (const kind of kinds) {
 			expect(kind.id).toMatch(

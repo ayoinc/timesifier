@@ -352,7 +352,11 @@ export function mayBankOvertime(kind: ContractKind): boolean {
 export function overtimeSentence(
 	terms: Pick<
 		ContractTerms,
-		"overtimePay" | "overtimeMultiplierBp" | "restDayMultiplierBp" | "toilExpiresAfterDays" | "toilCapMinutes"
+		| "overtimePay"
+		| "overtimeMultiplierBp"
+		| "restDayMultiplierBp"
+		| "toilExpiresAfterDays"
+		| "toilCapMinutes"
 	>,
 	seesPay: boolean,
 ): string {

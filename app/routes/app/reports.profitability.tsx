@@ -234,7 +234,7 @@ export default function Profitability({ loaderData }: Route.ComponentProps) {
 				{terms.clients
 					? "revenue from billable time or a fixed fee spread over its days, cost"
 					: "cost"}{" "}
-				from each person's cost rate and every expense.
+				from each person's cost rate, paid overtime at its contract's multiplier, and every expense.
 			</PageLead>
 			<ReportTabs
 				slug={loaderData.slug}

@@ -104,7 +104,8 @@ async function termsOf(
 	if (fields.costRate && costRateMinor === null) return "cost-rate";
 	const banked = fields.overtimePay === "toil";
 	if (banked && !mayBankOvertime(fields.kind)) return "contractor-toil";
-	const toilCapMinutes = banked && fields.toilCap ? minutesFrom(fields.toilCap, "hours", null) : null;
+	const toilCapMinutes =
+		banked && fields.toilCap ? minutesFrom(fields.toilCap, "hours", null) : null;
 	if (
 		banked &&
 		fields.toilCap &&
