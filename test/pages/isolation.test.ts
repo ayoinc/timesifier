@@ -139,6 +139,8 @@ describe("the list of an organisation's routes", () => {
 				"/app/acme/team/allocation",
 				// A person's contract, beside their Week (TS-098a).
 				"/app/acme/team/people/x/contract",
+				// The Give and Change sheets' balance preview, read beside it.
+				"/app/acme/team/people/x/contract/preview",
 				"/app/acme/team/invitations",
 				// Importing people from a CSV (TS-108).
 				"/app/acme/team/invitations/import",

@@ -10,6 +10,7 @@ import {
 	OfferedKind,
 	OvertimePay,
 	PayBasis,
+	PRIOR_DAYS,
 	WORKS_NUMBER_MAX_LENGTH,
 } from "./contracts";
 
@@ -64,3 +65,9 @@ export const ContractFields = TermsFields.extend({
 	worksNumber: Optional(z.string().trim().min(1).max(WORKS_NUMBER_MAX_LENGTH)),
 });
 export type ContractFields = z.infer<typeof ContractFields>;
+
+/** How the days before a first contract count, where the Give sheet asks (decision 76). */
+export const PriorDaysField = z.preprocess(
+	(value) => (value === "" ? undefined : value),
+	z.enum(PRIOR_DAYS).optional(),
+);
