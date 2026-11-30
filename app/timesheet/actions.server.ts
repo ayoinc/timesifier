@@ -30,7 +30,13 @@ import {
 } from "~/time/manual.server";
 import { zoneOfMember } from "~/time/zones.server";
 import { inTerms, type Terms, termsOf } from "~/workspace/work-model";
-import { copyDay, copyWeek, leftOutSentence, offTeamSentence } from "./copy.server";
+import {
+	closedOutSentence,
+	copyDay,
+	copyWeek,
+	leftOutSentence,
+	offTeamSentence,
+} from "./copy.server";
 import { TypedHours } from "./durations";
 import { markCookie } from "./getting-started.server";
 import { entryOfUndo, undoToken } from "./undo.server";
@@ -339,6 +345,9 @@ export async function timesheetAction(request: Request, membership: Membership) 
 						...(copied.leftOut ? [leftOutSentence(copied.leftOut, { naming: false })] : []),
 						...(copied.offTeam > 0
 							? [inTerms(offTeamSentence(copied.offTeam, input.day, { naming: false }), terms)]
+							: []),
+						...(copied.closedOut > 0
+							? [closedOutSentence(copied.closedOut, input.day, { naming: false })]
 							: []),
 					].join(" "),
 				),

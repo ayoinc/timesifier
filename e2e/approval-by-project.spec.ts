@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
 import { projectPath } from "../app/projects/projects";
@@ -9,13 +9,7 @@ import { destinationPath, organisationPath } from "../app/shell/destinations";
 import { foundInMessageSentBy, newPerson, setName, signIn } from "./auth";
 import { contrast, EMPTY_INPUT, OVER_SEVERAL_ELEMENTS, problems, UNDER_AN_OVERLAY } from "./axe";
 import { expect, openShell, test } from "./fixtures";
-import {
-	createOrganisation,
-	expectRefusal,
-	INVITATION_LINK,
-	invite,
-	openInvitations,
-} from "./organisation";
+import { createOrganisation, INVITATION_LINK, invite, openInvitations } from "./organisation";
 import { createClient, createCodedProject, newBrowser } from "./projects";
 import { mondayOf, pastWeekday, zoneIsTheBrowsers } from "./timesheet";
 
@@ -35,8 +29,9 @@ import { mondayOf, pastWeekday, zoneIsTheBrowsers } from "./timesheet";
 //    Projects shows each project's people and their hours on each day.
 // 5. The delivery manager approves her part on one project and returns the
 //    other with a reason. The week is not approved.
-// 6. The member reads which part came back and why, cannot change the
-//    approved part, corrects the returned one and submits again; the week
+// 6. The member reads which part came back and why. The approved part is
+//    read-only on the Week grid and the Day view, saying why, and Track time
+//    refuses it; they correct the returned one and submit again; the week
 //    cannot be withdrawn with a part approved.
 // 7. The delivery manager approves the part that came back, and only then
 //    does the member's week show as approved.
@@ -54,8 +49,9 @@ const WEBSITE = "Website";
 const BRAND = "Brand";
 const REASON = "The brand hours were on the website.";
 // The pages' own words (app/time/manual.server.ts, app/approvals/parts.ts).
-const LOCKED = "That day is locked";
 const WAITING = "Waiting for approval";
+/** What a cell, an entry and Track time say of the approved part (app/approvals/parts.ts). */
+const APPROVED_BY = /Approved by Grace Hopper on \w+ \d+ \w+, so it cannot be changed\./;
 /** What axe says of text that a scrolled container clips. */
 const PARTLY_SCROLLED_AWAY = "elmPartiallyObscured";
 
@@ -172,6 +168,19 @@ async function submitWeek(page: Page) {
 	await expect(dialog).toBeHidden();
 }
 
+/** Chooses a project in a sheet's project picker by the keyboard: its code typed, then the first match. */
+async function pickProject(page: Page, sheet: Locator, code: string, name: string) {
+	const picker = sheet.getByRole("combobox", { name: "Project" });
+	await tabTo(page, picker);
+	await page.keyboard.press("ControlOrMeta+A");
+	await page.keyboard.press("Delete");
+	await page.keyboard.type(code);
+	await expect(page.getByRole("listbox")).toBeVisible();
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("Enter");
+	await expect(picker).toHaveValue(`${code} · ${name}`);
+}
+
 /** The Timesheet's list of the parts of a week held in parts. */
 const partsList = (page: Page) => page.getByRole("list", { name: "Parts of this week" });
 
@@ -198,7 +207,7 @@ for (const viewport of [
 			async function shoot(page: Page, what: string, subject?: Locator) {
 				if (!SHOT_DIR) return;
 				await subject?.evaluate((element) => element.scrollIntoView({ block: "center" }));
-				mkdirSync(SHOT_DIR, { recursive: true });
+				mkdirSync(dirname(join(SHOT_DIR, what)), { recursive: true });
 				await page.screenshot({
 					path: join(SHOT_DIR, `${what}-${viewport.width}-${scheme}.png`),
 				});
@@ -543,9 +552,8 @@ for (const viewport of [
 			test.describe("the member, with a part returned", () => {
 				test.use({ storageState: session("member") });
 
-				test("6. corrects the returned part alone and submits the week again", async ({
+				test("6. corrects the returned part alone, the approved one read-only, and submits the week again", async ({
 					page,
-					refusals,
 				}) => {
 					await openWeek(page, slug, mondayOf(day));
 					await expect(page.getByText("Status: Returned")).toBeAttached();
@@ -559,12 +567,62 @@ for (const viewport of [
 					await expectNoGridProblems(page, "on a week with a part returned");
 					await shoot(page, "timesheet-part-returned", partsList(page));
 
-					// The approved part stays as it was.
-					expectRefusal(refusals, `${organisationPath(slug)}.data`, 409);
-					await typeHours(page, cell(page, WEBSITE, day), "4");
-					await expect(main.getByRole("alert").filter({ hasText: LOCKED })).toHaveCount(1);
+					// The approved part is read-only and says why; the returned part takes hours (TS-117b).
+					const website = page.getByRole("row", { name: /Website/ });
+					const brand = page.getByRole("row", { name: /Brand/ });
+					await expect(website.getByRole("textbox")).toHaveCount(0);
+					await expect(website.getByRole("cell", { name: APPROVED_BY })).toHaveCount(7);
+					const approvedDay = website.getByRole("cell", {
+						name: new RegExp(`^3:00 ${APPROVED_BY.source}$`),
+					});
+					await expect(approvedDay).toHaveCount(1);
+					await expect(cell(page, BRAND, day)).toBeEditable();
+					// By the keyboard, Brand's cells lead out of the grid, never into Website's.
+					await tabTo(page, brand.getByRole("textbox").last());
+					await page.keyboard.press("Tab");
+					await expect(website.locator(":focus")).toHaveCount(0);
+					await tabTo(page, brand.getByRole("textbox").first());
+					await page.keyboard.press("Shift+Tab");
+					await expect(website.locator(":focus")).toHaveCount(0);
+					await expectNoGridProblems(page, "with the approved part read-only");
+					await shoot(page, "locked-part/week-grid", approvedDay);
+
+					// The Day view shows the approved entry without its actions, saying why.
+					await openShell(page, `${organisationPath(slug)}?day=${day}`);
+					const entries = main.getByRole("list", { name: "Entries" });
+					const approvedEntry = entries.getByRole("listitem").filter({ hasText: WEBSITE });
+					await expect(approvedEntry).toContainText(APPROVED_BY);
+					await expect(approvedEntry.getByRole("button")).toHaveCount(0);
+					await expect(
+						entries
+							.getByRole("listitem")
+							.filter({ hasText: BRAND })
+							.getByRole("button", { name: /^Actions for / }),
+					).toBeVisible();
+					await expectNoProblems(page, "on the Day view with the approved part read-only");
+					await shoot(page, "locked-part/day-view", approvedEntry);
+
+					// Track time refuses Website this week, saying why, and Save entry does not send; Brand it takes.
+					await tabTo(page, main.getByRole("button", { name: "Track time", exact: true }));
+					await page.keyboard.press("Enter");
+					const sheet = page.getByRole("dialog", { name: "Track time" });
+					await expect(sheet).toBeVisible();
+					const save = sheet.getByRole("button", { name: "Save entry" });
+					await pickProject(page, sheet, "ACME-001", WEBSITE);
+					await expect(sheet).toContainText(
+						new RegExp(`Time on ACME-001 · ${WEBSITE} this week: ${APPROVED_BY.source}`),
+					);
+					await expect(save).toBeDisabled();
+					await expectNoProblems(page, "in Track time on the approved part", [UNDER_AN_OVERLAY]);
+					await shoot(page, "locked-part/track-time-approved");
+					await pickProject(page, sheet, "ACME-002", BRAND);
+					await expect(sheet).not.toContainText("this week: Approved");
+					await expect(save).toBeEnabled();
+					await tabTo(page, sheet.getByRole("button", { name: "Cancel" }));
+					await page.keyboard.press("Enter");
+					await expect(sheet).toBeHidden();
+
 					await openWeek(page, slug, mondayOf(day));
-					await expect(cell(page, WEBSITE, day)).toHaveValue("3:00");
 
 					// The returned part is corrected.
 					await typeHours(page, cell(page, BRAND, day), "1.5");

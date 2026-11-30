@@ -70,6 +70,63 @@ export function partIsOpen(status: PartStatus | undefined): boolean {
 	return status === undefined || status === "returned";
 }
 
+/**
+ * A part of a returned week that is not back with its person (TS-117b):
+ * approved, or still waiting for its approver. Its time is read-only until
+ * then, wherever the person could change it.
+ */
+export interface ClosedPart {
+	status: "approved" | "submitted";
+	/** Who approved it, as the organisation names them; null while it waits, or when the system did. */
+	by: string | null;
+	/** The day it was approved, in its person's zone; null while it waits. */
+	on: Day | null;
+}
+
+/**
+ * A returned week held in parts, with which of its parts are closed: the
+ * week's project parts by project, and the line part for every other project.
+ */
+export interface HeldWeek {
+	startsOn: Day;
+	endsOn: Day;
+	/** Each project with a part of its own in the week: its part, or null where it is back with the person. */
+	projects: Record<string, ClosedPart | null>;
+	/** The line part, the rest of the week: null where it is back with the person. */
+	line: ClosedPart | null;
+}
+
+/** The closed part that time on `projectId` on `day` belongs to, or null where it may change. */
+export function closedPartOf(
+	weeks: readonly HeldWeek[],
+	day: Day,
+	projectId: string,
+): ClosedPart | null {
+	const week = weeks.find((w) => w.startsOn <= day && day <= w.endsOn);
+	if (!week) return null;
+	return Object.hasOwn(week.projects, projectId) ? (week.projects[projectId] ?? null) : week.line;
+}
+
+/**
+ * Why time in a closed part cannot change, in a sentence: "Approved by Grace
+ * Hopper on Friday 27 November, so it cannot be changed." `formatDay` writes
+ * the day as the page writes days. With `project`, where the person is
+ * choosing one, the sentence names it: "Time on ACME-001 · Website this week:
+ * Approved by…".
+ */
+export function closedPartSentence(
+	part: ClosedPart,
+	formatDay: (day: Day) => string,
+	project?: string,
+): string {
+	const on = part.on ? ` on ${formatDay(part.on)}` : "";
+	const why =
+		part.status === "submitted"
+			? "Waiting for approval, so it cannot be changed until it is decided."
+			: `Approved by ${part.by ?? "the system"}${on}, so it cannot be changed.`;
+	return project === undefined ? why : `Time on ${project} this week: ${why}`;
+}
+
 /** How a part is named to people: "your time on Acme Website", or "the rest of your week". */
 export function partWords(project: string | null): {
 	yours: string;

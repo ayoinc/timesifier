@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 
 import { type PersonPlan, plansOf, total } from "~/allocations/allocations.server";
-import type { PartStatus } from "~/approvals/parts";
+import type { HeldWeek, PartStatus } from "~/approvals/parts";
 import { partsOf } from "~/approvals/parts.server";
 import {
 	among,
@@ -16,7 +16,7 @@ import { daysOf } from "~/leave/leave.server";
 import type { DayRule } from "~/leave/rules";
 import { dayRulesOf } from "~/leave/rules.server";
 import type { LockNotice, LockReason } from "~/locks/locks";
-import { lockNoticeOf, lockReasonsOn } from "~/locks/locks.server";
+import { heldWeeksOn, lockNoticeOf, lockReasonsOn } from "~/locks/locks.server";
 import type { Membership } from "~/organisations/membership.server";
 import {
 	type PeriodDays,
@@ -269,6 +269,8 @@ export interface DayData extends TimesheetBase {
 	lockReason: LockReason | null;
 	/** Why each locked day of the period is locked. */
 	lockReasons: LockReasons;
+	/** The period, when it is returned and held in parts, with the parts not back with the person (TS-117b). */
+	heldWeeks: HeldWeek[];
 	/** The organisation's lock date and its reason, or null when it has none (TS-065). */
 	lockDate: LockNotice | null;
 	/** The seven days of the period the day is in, each with its total, and the period's: the Week view's sums (TS-056). */
@@ -312,6 +314,8 @@ export interface WeekData extends TimesheetBase, PeriodSubmission {
 	lockedDays: Day[];
 	/** Why each of them is locked. */
 	lockReasons: LockReasons;
+	/** The week, when it is returned and held in parts, with the parts not back with the person (TS-117b). */
+	heldWeeks: HeldWeek[];
 	/** The organisation's lock date and its reason, or null when it has none (TS-065). */
 	lockDate: LockNotice | null;
 	/** The days of the week as leave sees them, and the time expected over it (TS-061). */
@@ -362,6 +366,8 @@ export interface CalendarData extends TimesheetBase {
 	lockedDays: Day[];
 	/** Why each of them is locked. */
 	lockReasons: LockReasons;
+	/** The returned weeks held in parts among the days shown, with the parts not back with the person (TS-117b). */
+	heldWeeks: HeldWeek[];
 	/** The days shown as leave sees them (TS-061), which Track time reads as the Day view does. */
 	away: WeekAway;
 	/** What each day is besides its time: leave, a public holiday or a day not worked, muted when nothing is expected on it. */
@@ -424,10 +430,11 @@ export async function timesheetData(
 			const { days, month } = calendarDays(chosen.scale, date, organisation.weekStartsOn);
 			const first = days[0] as Day;
 			const last = days.at(-1) as Day;
-			const [entries, reasons, away] = await Promise.all([
+			const [entries, reasons, away, heldWeeks] = await Promise.all([
 				entriesOn(scope, user.id, addDays(first, -1), last),
 				lockReasonsOn(scope, user.id, days),
 				weekAway(scope, user.id, { startsOn: first, endsOn: last }),
+				heldWeeksOn(scope, user.id, days, zone),
 			]);
 			const period = month === null ? { startsOn: first, endsOn: last } : null;
 			const [rules, row] = await Promise.all([
@@ -445,6 +452,7 @@ export async function timesheetData(
 				entries,
 				lockedDays: days.filter((day) => reasons.has(day)),
 				lockReasons: Object.fromEntries(reasons),
+				heldWeeks,
 				away,
 				statuses: Object.fromEntries(
 					away.days.flatMap(({ day, label, expectedMinutes }) =>
@@ -525,6 +533,10 @@ async function dayData(
 		weekAway(scope, userId, period),
 	]);
 	const entries = ofPeriod.filter((entry) => entry.day === day);
+	const heldWeeks =
+		submission.state === "returned"
+			? await heldWeeksOn(scope, userId, daysFrom(period.startsOn, period.endsOn), zone)
+			: [];
 	const { days, total } = weekSheet(ofPeriod, daysFrom(period.startsOn, period.endsOn), now);
 	const rule = rules.find((r) => r.day === day);
 	const fits =
@@ -549,6 +561,7 @@ async function dayData(
 		locked: reasons.has(day),
 		lockReason: reasons.get(day) ?? null,
 		lockReasons: Object.fromEntries(reasons),
+		heldWeeks,
 		lockDate,
 		week: { days, total },
 		submission,
@@ -584,6 +597,8 @@ async function weekData(
 	const source = open ? await copySourceWeek(scope, userId, period) : null;
 	const projectOrder = projects.map((p) => p.id);
 	const sheet = weekSheet(entries, days, now, { projectOrder });
+	const heldWeeks =
+		submission.state === "returned" ? await heldWeeksOn(scope, userId, days, zone) : [];
 	return {
 		view: "week" as const,
 		copyWeekRefusal:
@@ -613,6 +628,7 @@ async function weekData(
 		],
 		lockedDays: days.filter((day) => reasons.has(day)),
 		lockReasons: Object.fromEntries(reasons),
+		heldWeeks,
 		lockDate,
 		away,
 		rules,
@@ -701,6 +717,8 @@ export interface TrackDay {
 	projects: ProjectName[];
 	rule: DayRule | null;
 	lockReason: LockReason | null;
+	/** The day's week, when it is returned and held in parts, with the parts not back with the person (TS-117b). */
+	heldWeeks: HeldWeek[];
 }
 
 export async function trackDayData(
@@ -713,10 +731,11 @@ export async function trackDayData(
 	const zone = await zoneOfMember(membership);
 	const today = dayOf(now, zone);
 	const shown = day ?? today;
-	const [projects, entries, reasons] = await Promise.all([
+	const [projects, entries, reasons, heldWeeks] = await Promise.all([
 		projectsOf(scope),
 		entriesOn(scope, user.id, shown, shown),
 		lockReasonsOn(scope, user.id, [shown]),
+		heldWeeksOn(scope, user.id, [shown], zone),
 	]);
 	const [rule] = await dayRulesOf(scope, user.id, [shown], entries, now);
 	return {
@@ -725,6 +744,7 @@ export async function trackDayData(
 		projects,
 		rule: rule ?? null,
 		lockReason: reasons.get(shown) ?? null,
+		heldWeeks,
 	};
 }
 

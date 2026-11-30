@@ -2,6 +2,7 @@ import { use, useEffect, useId, useState, ViewTransition } from "react";
 import { Link, useFetcher } from "react-router";
 
 import { entryHistoryPath } from "~/activity/paths";
+import { closedPartOf, closedPartSentence } from "~/approvals/parts";
 import { Button } from "~/components/Button";
 import { cx } from "~/components/cx";
 import { Digits } from "~/components/Digits";
@@ -15,6 +16,7 @@ import { TextField } from "~/components/TextField";
 import { StartArrowhead } from "~/components/TimerMark";
 import { Tooltip } from "~/components/Tooltip";
 import { type DayRule, overLabel } from "~/leave/rules";
+import { codedName } from "~/lib/codes";
 import { LOCK_LABELS, lockSentence } from "~/locks/locks";
 import type { Outcome } from "~/organisations/problems";
 import { WORK_PACKAGE_FIELD } from "~/projects/work-packages";
@@ -59,7 +61,9 @@ import { WeekDays } from "./WeekDays";
  * in a sheet or deleted at once, with Undo in the snackbar. An empty day says
  * so with its action, and offers the entries of the last working day with
  * time. Nothing on a day in a submitted or approved period, or on or before
- * the lock date, can be tracked, started again or changed.
+ * the lock date, can be tracked, started again or changed; nor can an entry
+ * in a part of a returned week that is approved or still waiting, which says
+ * why, and no entry is moved into one (TS-117b).
  *
  * A day's limit (TS-090): beside Track time, what is left of a day that has
  * one; on a day that takes no time, or has none left, Track time is disabled
@@ -111,6 +115,7 @@ export function DayView({ data, slug, aim }: { data: DayData; slug: string; aim:
 		.filter((each) => each.overtime)
 		.reduce((sum, each) => sum + durationOf(each, now), 0);
 	const [entry, setEntry] = useState<SheetEntry | null>(null);
+	const [editRefused, setEditRefused] = useState<string | null>(null);
 	const [said, setSaid] = useState<string | null>(null);
 	usePutAwayAnswer(setSaid);
 	const openTrackTime = useTrackTime();
@@ -256,6 +261,8 @@ export function DayView({ data, slug, aim }: { data: DayData; slug: string; aim:
 										const isRunning = each.endedAt === null;
 										const name = projectName(each.projectId, each.workPackageId);
 										const what = each.description || name;
+										const closed = closedPartOf(data.heldWeeks, each.day, each.projectId);
+										const why = closed ? closedPartSentence(closed, formatDay) : null;
 										return (
 											<LedgerRow
 												key={each.id}
@@ -277,9 +284,9 @@ export function DayView({ data, slug, aim }: { data: DayData; slug: string; aim:
 													</>
 												}
 												detail={
-													each.description ? (
+													each.description || why ? (
 														<span className={isRunning ? "text-on-primary-fixed" : undefined}>
-															{name}
+															{[each.description ? name : null, why].filter(Boolean).join(". ")}
 														</span>
 													) : undefined
 												}
@@ -291,7 +298,8 @@ export function DayView({ data, slug, aim }: { data: DayData; slug: string; aim:
 												value={formatDuration(durationOf(each, now))}
 												action={
 													!locked &&
-													!isRunning && (
+													!isRunning &&
+													why === null && (
 														<>
 															<Tooltip label="Start again">
 																<IconButton
@@ -352,11 +360,20 @@ export function DayView({ data, slug, aim }: { data: DayData; slug: string; aim:
 				submitLabel="Save"
 				action={timerAction(slug)}
 				isOpen={entry !== null}
+				isSubmitDisabled={editRefused !== null}
 				onClose={() => setEntry(null)}
 				onDone={(_said, answer) => report(answer)}
 			>
 				<input type="hidden" name="entryId" value={entry?.id ?? ""} />
-				{entry && <EntryFields key={`edit-${entry.id}`} data={data} entry={entry} clock={clock} />}
+				{entry && (
+					<EntryFields
+						key={`edit-${entry.id}`}
+						data={data}
+						entry={entry}
+						clock={clock}
+						onRefused={setEditRefused}
+					/>
+				)}
 			</FormSheet>
 
 			<ShortcutsSheet isOpen={keys.helpOpen} onOpenChange={keys.setHelpOpen} />
@@ -443,15 +460,30 @@ export function EntryFields({
 	data,
 	entry,
 	clock,
+	onRefused,
 }: {
-	data: Pick<DayData, "zone" | "projects">;
+	data: Pick<DayData, "zone" | "projects" | "heldWeeks">;
 	entry: SheetEntry;
 	clock: (instant: number) => string;
+	/**
+	 * Told why the project chosen cannot take the entry, its part of a returned
+	 * week being approved or still waiting (TS-117b), or null when it can.
+	 */
+	onRefused: (why: string | null) => void;
 }) {
+	const formatDay = useDayFormat();
 	const offered = data.projects.filter((p) => !p.archived || p.id === entry.projectId);
 	const [start, setStart] = useState(() => clock(entry.startedAt));
 	const [end, setEnd] = useState(() => (entry.endedAt ? clock(entry.endedAt) : ""));
 	const endsNextDay = start !== "" && end !== "" && end <= start;
+	const [projectId, setProjectId] = useState<string | null>(entry.projectId);
+	const project = offered.find((p) => p.id === projectId);
+	const closed = project ? closedPartOf(data.heldWeeks, entry.day, project.id) : null;
+	const refused =
+		closed && project
+			? closedPartSentence(closed, formatDay, codedName(project.code, project.name))
+			: null;
+	useEffect(() => onRefused(refused), [onRefused, refused]);
 	return (
 		<>
 			<EntryChoices
@@ -459,7 +491,9 @@ export function EntryFields({
 				defaultProjectId={entry.projectId}
 				entryId={entry.id}
 				day={entry.day}
+				onProjectChange={setProjectId}
 			/>
+			{refused && <p className="text-body-medium text-error">{refused}</p>}
 			<TextField label="Date" name="date" type="date" defaultValue={entry.day} isRequired />
 			<div className="grid grid-cols-2 gap-4">
 				<TextField

@@ -8,7 +8,7 @@ import {
 	useState,
 } from "react";
 import { Link, useFetcher, useRouteLoaderData } from "react-router";
-
+import { closedPartOf, closedPartSentence } from "~/approvals/parts";
 import { Skeleton } from "~/components/Skeleton";
 import { showSnackbar } from "~/components/Snackbar";
 import { TextField } from "~/components/TextField";
@@ -148,6 +148,7 @@ function heldDay(page: TimesheetAnswer | undefined, day: Day | undefined) {
 		projects: data.projects,
 		rule,
 		lockReason: data.lockReasons[day] ?? null,
+		heldWeeks: data.heldWeeks,
 		track: page.track,
 	};
 }
@@ -190,6 +191,7 @@ function TrackTimeSheet({
 	// No day asked for is today; the Timesheet on screen knows which day that is.
 	const [date, setDate] = useState<string>(request.day ?? page?.data.today ?? "");
 	const [hours, setHours] = useState("");
+	const [projectId, setProjectId] = useState<string | null>(null);
 
 	// The day's rules: from the page when it shows the day, read again behind
 	// the sheet only when the page's answer is older than its refresh; from the
@@ -231,6 +233,14 @@ function TrackTimeSheet({
 	const lockReason = current?.lockReason ?? null;
 	const closed = lockReason ? null : refusalOfDay(rule);
 	const overtime = lockReason === null && takesOvertimeOnly(rule);
+	// Time on a project whose part of a returned week is approved or waiting is refused (TS-117b).
+	const part =
+		current && projectId !== null ? closedPartOf(current.heldWeeks, current.day, projectId) : null;
+	const partProject = part ? active.find((p) => p.id === projectId) : undefined;
+	const partWhy =
+		part && partProject
+			? closedPartSentence(part, formatDay, codedName(partProject.code, partProject.name))
+			: null;
 	const recent = shown?.track.recent ?? [];
 	const firstChoice = recent.find((id) => active.some((p) => p.id === id)) ?? active[0]?.id ?? null;
 	const loading = shown === undefined;
@@ -242,7 +252,11 @@ function TrackTimeSheet({
 			action={timerAction(slug)}
 			submitLabel={startsTimer ? "Start timer" : "Save entry"}
 			isSubmitDisabled={
-				current === undefined || active.length === 0 || lockReason !== null || closed !== null
+				current === undefined ||
+				active.length === 0 ||
+				lockReason !== null ||
+				closed !== null ||
+				partWhy !== null
 			}
 			isOpen={isOpen}
 			onClose={onClose}
@@ -275,6 +289,7 @@ function TrackTimeSheet({
 						defaultProjectId={firstChoice}
 						autoFocusProject
 						day={asked ?? current?.day}
+						onProjectChange={setProjectId}
 					/>
 					<TextField
 						label="Description"
@@ -320,7 +335,7 @@ function TrackTimeSheet({
 						day={current?.day}
 						near={current ? nearWord(current.day, current.day, current.today) : null}
 						formatDay={formatDay}
-						lock={lockReason ? lockSentence(lockReason, null, formatDay) : null}
+						lock={lockReason ? lockSentence(lockReason, null, formatDay) : partWhy}
 						lockLabel={lockReason ? LOCK_LABELS[lockReason] : null}
 						closed={closed}
 						left={
