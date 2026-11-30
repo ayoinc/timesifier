@@ -13,7 +13,7 @@ import { organisationScope } from "~/db";
 import { annualLeaveOf, annualLeftWords } from "~/leave/leave.server";
 import { versionOn, weekOfMinutes } from "~/schedules/schedules";
 import { assignSchedule } from "~/schedules/schedules.server";
-import { contractPath } from "~/shell/destinations";
+import { contractPath, contractPreviewPath } from "~/shell/destinations";
 import { captureEmail, type Mailbox } from "../auth/harness";
 import { freshDatabase } from "../db/database";
 import { createOrganisation, seedMembership, value } from "../organisations/harness";
@@ -70,6 +70,17 @@ function terms(more: Record<string, string> = {}) {
 
 const ask = async (who: Person, fields: Record<string, string>, of: Person = linus) => {
 	const response = await submit(page(of), fields, who, { byScript: true });
+	return { status: response.status, said: await response.text() };
+};
+
+/**
+ * The Give or Change sheet's balance preview of `fields`, read as the sheet
+ * reads it: a GET, no submission, and no pay in its address.
+ */
+const previewed = async (who: Person, fields: Record<string, string>, of: Person = linus) => {
+	const { pay: _pay, ...read } = fields;
+	const path = contractPreviewPath(acme.slug, of.user.id, new URLSearchParams(read));
+	const response = await openData(path, who);
 	return { status: response.status, said: await response.text() };
 };
 
@@ -590,7 +601,7 @@ describe("the days before a first contract", () => {
 	const giveFrom = (startsOn: string, of: Person, more: Record<string, string> = {}) =>
 		ask(roles.people.owner, { intent: "give", startsOn, leaveDays: "25", ...terms(more) }, of);
 	const preview = (startsOn: string, of: Person, more: Record<string, string> = {}) =>
-		ask(roles.people.owner, { intent: "preview", startsOn, leaveDays: "25", ...terms(more) }, of);
+		previewed(roles.people.owner, { startsOn, leaveDays: "25", ...terms(more) }, of);
 	/** What `contract.created` recorded of how the days before count; undefined where it was not asked. */
 	const answered = async (who: Person) => {
 		const summary = await value<string>(
@@ -695,7 +706,7 @@ describe("the days before a first contract", () => {
 // leaves one this leave year previews its effect on the balance.
 describe("a gap between contracts", () => {
 	const said = async (fields: Record<string, string>) =>
-		(await ask(roles.people.owner, { intent: "preview", leaveDays: "25", ...terms(fields) })).said;
+		(await previewed(roles.people.owner, { leaveDays: "25", ...terms(fields) })).said;
 	const thisYear = async () => {
 		const annual = await annualLeaveOf(scope(), linus.user.id);
 		if (!annual) throw new Error("No annual leave.");
@@ -748,6 +759,24 @@ describe("a gap between contracts", () => {
 		expect(await said({ contractId: only.id, from: "2026-11-09", leaveDays: "30" })).not.toContain(
 			"This year",
 		);
+	});
+});
+
+// The balance preview is a read of its own (`contract.preview.ts`), not the
+// page's action: asking it reloads nothing. It is answered to whoever may give
+// or change the contract, and to nobody else.
+describe("the balance preview", () => {
+	it("is read with a GET by owners and admins alone, and changes nothing", async () => {
+		const fields = { startsOn: "2026-01-05", leaveDays: "25", ...terms() };
+		const expected = { owner: 200, admin: 200, finance: 404, manager: 403, member: 404 } as const;
+		for (const kind of KINDS) {
+			const { status, said } = await previewed(roles.people[kind], fields);
+			expect(status, `${kind}: ${said}`).toBe(expected[kind]);
+		}
+		expect((await previewed(roles.people.owner, fields)).said).toContain("This year:");
+		expect(await theirs()).toEqual([]);
+		// The page's action no longer takes it.
+		expect((await ask(roles.people.owner, { intent: "preview", ...fields })).status).toBe(400);
 	});
 });
 

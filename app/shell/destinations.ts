@@ -353,6 +353,22 @@ export function contractPath(slug: string, personId: string): string {
 }
 
 /**
+ * What follows the organisation in the address the Give and Change sheets read
+ * their balance preview from: a read of its own, beside the page, so that
+ * asking it is no submission and the page is not read again after it.
+ */
+export const CONTRACT_PREVIEW_SEGMENT = `${CONTRACT_SEGMENT}/preview`;
+
+/** The address of the balance preview for `personId`'s contracts, with the sheet's fields as its query. */
+export function contractPreviewPath(
+	slug: string,
+	personId: string,
+	fields: URLSearchParams,
+): string {
+	return `${contractPath(slug, personId)}/preview?${fields}`;
+}
+
+/**
  * What follows the organisation in the address of My account: the person's
  * own name, colour scheme, sign-out and leaving. It is a utility item, not a
  * destination: every member opens it, and the navigation has no link to it.

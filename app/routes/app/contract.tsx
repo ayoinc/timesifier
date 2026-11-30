@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { useEffect, useRef, useState } from "react";
-import { Link, type ShouldRevalidateFunctionArgs, useFetcher } from "react-router";
+import { Link, useFetcher, useParams } from "react-router";
 import * as z from "zod";
 
 import { Button } from "~/components/Button";
@@ -40,11 +40,8 @@ import {
 	endContract,
 	giveContract,
 	otherAdministrators,
-	type Previewed,
-	previewedChange,
-	previewedContracts,
 } from "~/contracts/contracts.server";
-import { ContractFields } from "~/contracts/forms";
+import { ContractFields, PriorDaysField } from "~/contracts/forms";
 import { contractsOf, joinedOnOf } from "~/contracts/read.server";
 import { type ContractDefaults, contractsView, defaultsOf } from "~/contracts/view";
 import { type OrganisationScope, organisationScope, users } from "~/db";
@@ -56,12 +53,11 @@ import {
 	contractBalanceWords,
 	holidayMinutesOn,
 	LONGEST_ADJUSTMENT_MINUTES,
-	leavesGap,
 	minutesFrom,
 	USUAL_SETTINGS,
 } from "~/leave/entitlement";
 import { addAdjustment, adjustmentLines, adjustmentsOf } from "~/leave/entitlement.server";
-import { annualLeaveOf, annualLeftWords } from "~/leave/leave.server";
+import { annualLeaveOf } from "~/leave/leave.server";
 import { leaveYear, leaveYearLabel, leaveYearOf } from "~/leave/years";
 import { parseRequest } from "~/lib/validate";
 import { mayChangeContractOf, maySeeContractOf, maySeePayOf } from "~/organisations/access";
@@ -73,7 +69,12 @@ import { NOT_ALLOWED, type Outcome } from "~/organisations/problems";
 import { organisationMoney } from "~/projects/money.server";
 import { type ScheduleWeek, versionOn } from "~/schedules/schedules";
 import { scheduleBookOf } from "~/schedules/schedules.server";
-import { CONTRACT_PERSON_PARAM, canSee, destinationPath } from "~/shell/destinations";
+import {
+	CONTRACT_PERSON_PARAM,
+	canSee,
+	contractPreviewPath,
+	destinationPath,
+} from "~/shell/destinations";
 import { ACTION_LINK } from "~/shell/links";
 import { EmptySheet, PageHeading, PageLead } from "~/shell/PageHeading";
 import { type PersonTab, PersonTabs } from "~/teams/PersonTabs";
@@ -99,15 +100,6 @@ const ADJUST_NEEDS_CONTRACT =
 // their own while another owner or admin could.
 
 const TITLE = "Contract";
-
-/** The Give and Change sheets' preview reads; it changes nothing the page shows. */
-export function shouldRevalidate({
-	formData,
-	defaultShouldRevalidate,
-}: ShouldRevalidateFunctionArgs) {
-	if (formData?.get("intent") === "preview") return false;
-	return defaultShouldRevalidate;
-}
 
 export function meta({ loaderData }: Route.MetaArgs) {
 	return [{ title: `${loaderData?.person.name ?? TITLE} · ${TITLE} · Timesifier` }];
@@ -242,30 +234,8 @@ export async function loader({ params, context }: Route.LoaderArgs) {
 
 const Id = z.string().min(1).max(64);
 
-/** How the days before a first contract count, where the Give sheet asks (decision 76). */
-const PriorDaysField = z.preprocess(
-	(value) => (value === "" ? undefined : value),
-	z.enum(PRIOR_DAYS).optional(),
-);
-
-/** What the Give sheet's preview reads of its fields. Pay plays no part in leave, and may not be typed yet. */
-const GivePreview = ContractFields.extend({
-	startsOn: Day,
-	priorDays: PriorDaysField,
-	pay: z.unknown().transform(() => "0"),
-});
-
-/** What the Change sheet's preview reads of its fields: the contract and the day it changes from. */
-const ChangePreview = ContractFields.extend({
-	contractId: Id,
-	from: Day,
-	pay: z.unknown().transform(() => "0"),
-});
-
 const form = z.discriminatedUnion("intent", [
 	ContractFields.extend({ intent: z.literal("give"), startsOn: Day, priorDays: PriorDaysField }),
-	// The Give or Change sheet's fields as they stand, half filled in maybe: read in the action, never refused.
-	z.looseObject({ intent: z.literal("preview") }),
 	ContractFields.extend({ intent: z.literal("change"), contractId: Id, from: Day }),
 	z.object({
 		intent: z.literal("end"),
@@ -352,42 +322,6 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 				input.priorDays,
 			);
 			return answer(change, `The contract is given, from ${formatDayWithYear(input.startsOn)}.`);
-		}
-		case "preview": {
-			// What the sheet's fields would make of this leave year's balance, saving nothing.
-			const changing = ChangePreview.safeParse(input);
-			const giving = GivePreview.safeParse(input);
-			let planned: Previewed | null = null;
-			if (changing.success) {
-				// A contract named by the form is this person's, or the preview says nothing.
-				const theirs = (await contractsOf(scope, [personId])).get(personId) ?? [];
-				if (!theirs.some((c) => c.id === changing.data.contractId)) return done("");
-				const { contractId, from } = changing.data;
-				planned = await previewedChange(scope, contractId, from, changing.data, today);
-			} else if (giving.success) {
-				const { startsOn, priorDays } = giving.data;
-				planned = await previewedContracts(
-					scope,
-					personId,
-					startsOn,
-					giving.data,
-					today,
-					priorDays,
-				);
-			}
-			if (planned?.change !== "planned") return done("");
-			const [now, then] = await Promise.all([
-				annualLeaveOf(scope, personId),
-				annualLeaveOf(scope, personId, planned),
-			]);
-			if (!now || !then) return done("");
-			const year = leaveYearOf(now.settings.leaveYearStarts, today);
-			// A change says it only where it leaves a gap this leave year, which gives nothing (decision 76).
-			const thisYear = leaveYear(now.settings.leaveYearStarts, year);
-			if (changing.success && !leavesGap(planned.contracts, thisYear)) return done("");
-			const before = annualLeftWords(now, year);
-			const after = annualLeftWords(then, year);
-			return done(before && after ? `This year: ${before} → ${after}` : "");
 		}
 		case "change": {
 			const change = await changeContract(
@@ -988,6 +922,9 @@ interface KeptFields {
 	leaveDays: string;
 }
 
+/** Fields of the sheet the preview does not read, kept out of its address: pay above all. */
+const UNREAD_BY_PREVIEW = ["intent", "pay", "costRate", "jobTitle", "worksNumber"];
+
 /**
  * What the sheet's fields would make of this leave year's balance, "This
  * year: 25 days → 25 days", asked of the server as they change (decision 76):
@@ -995,10 +932,17 @@ interface KeptFields {
  * Change sheet where the change leaves a gap between contracts this leave
  * year, which gives nothing. The fields the sheet keeps are sent as it holds
  * them; the others are heard as they are typed.
+ *
+ * It is a read, a GET of its own address (`contract.preview.ts`), not a form
+ * sent to the page's action: a submission reloads the page after it, and that
+ * reload, landing after a Give's or a Change's answer, cancelled their own
+ * reload and left the page as it was.
  */
 function BalancePreview({ kept }: { kept: KeptFields }) {
+	const organisation = useOrganisation();
+	const personId = useParams()[CONTRACT_PERSON_PARAM] ?? "";
 	const fetcher = useFetcher<Outcome>();
-	const { submit } = fetcher;
+	const { load } = fetcher;
 	const anchor = useRef<HTMLParagraphElement>(null);
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	const { startsOn, kind, scheduleId, leaveDays, priorDays } = kept;
@@ -1008,8 +952,12 @@ function BalancePreview({ kept }: { kept: KeptFields }) {
 		const ask = () => {
 			clearTimeout(timer.current);
 			timer.current = setTimeout(() => {
-				const fields = new FormData(form);
-				fields.set("intent", "preview");
+				const fields = new URLSearchParams();
+				for (const [name, value] of new FormData(form)) {
+					if (typeof value === "string" && !UNREAD_BY_PREVIEW.includes(name)) {
+						fields.set(name, value);
+					}
+				}
 				for (const [name, value] of Object.entries({
 					startsOn,
 					kind,
@@ -1019,7 +967,7 @@ function BalancePreview({ kept }: { kept: KeptFields }) {
 				})) {
 					if (value !== undefined) fields.set(name, value);
 				}
-				void submit(fields, { method: "post" });
+				void load(contractPreviewPath(organisation.slug, personId, fields));
 			}, 300);
 		};
 		ask();
@@ -1028,7 +976,7 @@ function BalancePreview({ kept }: { kept: KeptFields }) {
 			clearTimeout(timer.current);
 			form.removeEventListener("input", ask);
 		};
-	}, [submit, startsOn, kind, scheduleId, leaveDays, priorDays]);
+	}, [load, organisation.slug, personId, startsOn, kind, scheduleId, leaveDays, priorDays]);
 	return (
 		<p ref={anchor} role="status" className="text-body-medium text-on-surface empty:hidden">
 			{fetcher.data?.ok ? fetcher.data.said : ""}
