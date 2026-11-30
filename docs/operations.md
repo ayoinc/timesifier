@@ -12,7 +12,7 @@ What watches Timesifier in production, and the steps the owner takes to set up w
 | UptimeRobot (107b)         | UptimeRobot Free                                                                            | `/health` for the keyword `"status":"ok"`, and `/` for `200`                                                                                                                                                    | 5 minutes                | Email to the platform owner                                     |
 | Cloudflare Monitors (107e) | Cloudflare Observability, on Workers Logs and HTTP requests                                 | Error lines, browser error lines, failed email, and the 5xx rate                                                                                                                                                | 1 minute, over 5 minutes | Email to the platform owner                                     |
 
-The status page is `https://status.timesifier.com`, on GitHub Pages, outside Cloudflare. Until that name resolves and has its certificate, the footer's Status link goes to the repository instead (`OUTSIDE_LINKS.status` in `app/landing/Site.tsx`); change it to `https://status.timesifier.com/` once `curl -sI https://status.timesifier.com/` answers `200`. If that address does not open (for example, when Cloudflare's DNS is down), use the repository itself, `https://github.com/ayoinc/timesifier-status`: its README shows the same table, and each outage is an issue. With a custom domain set, GitHub redirects `ayoinc.github.io/timesifier-status` to that domain, so the `github.io` address is not a fallback.
+The status page is `https://status.timesifier.com`, on GitHub Pages, outside Cloudflare. The footer's Status link goes to it (`OUTSIDE_LINKS.status` in `app/landing/Site.tsx`). If that address does not open (for example, when Cloudflare's DNS is down), use the repository itself, `https://github.com/ayoinc/timesifier-status`: its README shows the same table, and each outage is an issue. With a custom domain set, GitHub redirects `ayoinc.github.io/timesifier-status` to that domain, so the `github.io` address is not a fallback.
 
 ## Lines the Worker writes for monitors
 
@@ -26,8 +26,8 @@ The status page is `https://status.timesifier.com`, on GitHub Pages, outside Clo
 
 1. Cloudflare dashboard → `timesifier.com` → **DNS** → **Records** → **Add record**.
 2. Type `CNAME`, name `status`, target `ayoinc.github.io`, proxy status **DNS only** (grey cloud), TTL Auto. Save.
-3. GitHub → `ayoinc/timesifier-status` → **Settings** → **Pages**. The custom domain `status.timesifier.com` is already set. Wait until the DNS check passes and the certificate is issued (up to an hour), then tick **Enforce HTTPS**.
-4. Check: `curl -sI https://status.timesifier.com/` answers `200`.
+3. Done on 30 November 2026. GitHub → `ayoinc/timesifier-status` → **Settings** → **Pages**. The custom domain `status.timesifier.com` is already set. Wait until the DNS check passes and the certificate is issued (up to an hour), then tick **Enforce HTTPS**.
+4. Done on 30 November 2026. Check: `curl -sI https://status.timesifier.com/` answers `200`.
 
 The repository needs no token. Every workflow runs on its own `GITHUB_TOKEN` with only the permissions it declares. The repository allows only GitHub's actions and `upptime/uptime-monitor` at one pinned commit.
 
