@@ -101,7 +101,7 @@ Builder: an AI session on branch `ts-153-average-48`, stacked on `ts-152-finding
 - [x] The register on Working time, by role: owner, admin, Finance, manager, member, contractor and stranger; the person gives notice on My account, an owner or admin records it on the contract (`test/pages/opt-outs.test.ts`, "by role", "what owners and admins record").
 - [x] Team and Approvals flag a person over the average from their findings, to those who may see their working time, never Finance (`test/pages/opt-outs.test.ts`, "by role", "Approvals flags a waiting week").
 - [x] Sunday objections: `takes_effect_on` is one month for a large shop, three months otherwise, and one month without the statement; a register only (`test/compliance/sunday.test.ts`, one case each).
-- [ ] `e2e/average-48.spec.ts`: an owner sees a provisional 48-hour finding and the opt-out register, records a Sunday objection and sets the reference period, by the keyboard alone, with axe at 390px and 1280px, light and dark.
+- [x] `e2e/average-48.spec.ts`: an owner sees a provisional 48-hour finding and the opt-out register, records a Sunday objection and sets fixed reference periods under an agreement, by the keyboard alone, the fields filled, with axe on the page and each sheet at 390px and 1280px, light and dark (4 passed locally on 30 November 2026; shots in `cmux-assets/browser/timesifier/TS-153/`).
 - [ ] typecheck, lint, tests and the browser tests pass in the pipeline.
 - [ ] The owner's look at the screenshots in `cmux-assets/browser/timesifier/TS-153/`.
 
