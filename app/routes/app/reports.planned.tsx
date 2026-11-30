@@ -8,7 +8,8 @@ import { Headline, RangeSteps } from "~/reports/RangeSteps";
 import { ReportChoice } from "~/reports/ReportChoice";
 import { ReportTabs } from "~/reports/ReportTabs";
 import { reportRequest } from "~/reports/reports.server";
-import { viewFrame, viewsFor } from "~/reports/view.server";
+import { SaveReport } from "~/reports/SaveReport";
+import { openedFrom, viewAction, viewFrame, viewsFor } from "~/reports/view.server";
 import { destination } from "~/shell/destinations";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
 import { inTerms } from "~/workspace/work-model";
@@ -21,7 +22,9 @@ import { useTerms } from "./useOrganisation";
 // person and by project, and in all (`plannedReport`). Whose time it holds is
 // the viewer's to see, as for time (`timeScopeOf`); of those people's shares,
 // only the ones the viewer sees (`ShareSight`). It shows no money, so it is
-// shown to everyone Utilisation is.
+// shown to everyone Utilisation is, and saved as Utilisation is: a saved
+// Planned report keeps its range and person, and is asked again as whoever
+// opens it.
 
 const { label } = destination("reports");
 
@@ -38,17 +41,22 @@ function shown(figures: PlanFigures) {
 	};
 }
 
+export async function action({ request, context }: Route.ActionArgs) {
+	return viewAction(request, context.get(membershipContext), "planned");
+}
+
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
-	const report = await reportRequest(membership, new URL(request.url), Date.now());
+	const url = new URL(request.url);
+	const report = await reportRequest(membership, url, Date.now());
 	const around = {
 		...viewFrame(report, { grouped: false }),
 		views: viewsFor(membership.role),
 		slug: membership.organisation.slug,
 	};
 	// A custom range that makes no report: the fields again, with the reason (TS-091, W05).
-	if ("problem" in report) return data({ ...around, view: null }, { status: 400 });
-	const planned = await plannedReport(report);
+	if ("problem" in report) return data({ ...around, opened: null, view: null }, { status: 400 });
+	const [planned, opened] = await Promise.all([plannedReport(report), openedFrom(membership, url)]);
 	const view = {
 		people: planned.people.map((p) => ({
 			id: p.id,
@@ -59,7 +67,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		work: planned.work.map((w) => ({ key: w.key, label: w.label, shared: w.shared, ...shown(w) })),
 		total: shown(planned.total),
 	};
-	return data({ ...around, view }, { status: 200 });
+	return data({ ...around, opened, view }, { status: 200 });
 }
 
 export default function Planned({ loaderData }: Route.ComponentProps) {
@@ -76,7 +84,7 @@ export default function Planned({ loaderData }: Route.ComponentProps) {
 			/>
 			<ReportChoice {...loaderData} />
 			<RangeSteps range={loaderData.range} steps={loaderData.steps} />
-			{view && <Figures {...view} range={loaderData.range} />}
+			{view && <Figures {...view} range={loaderData.range} opened={loaderData.opened} />}
 		</>
 	);
 }
@@ -106,7 +114,13 @@ function TotalLabel({
 	);
 }
 
-function Figures({ people, work, total, range }: Shown & { range: string }) {
+function Figures({
+	people,
+	work,
+	total,
+	range,
+	opened,
+}: Shown & Pick<Route.ComponentProps["loaderData"], "range" | "opened">) {
 	const terms = useTerms();
 	return (
 		<>
@@ -115,6 +129,7 @@ function Figures({ people, work, total, range }: Shown & { range: string }) {
 				value={total.tracked}
 				beside={`of ${total.planned} planned · ${total.difference}`}
 			/>
+			<SaveReport opened={opened} />
 
 			<div className="mt-10 max-w-200">
 				<Ledger heading="By person" note={range}>

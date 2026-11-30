@@ -93,6 +93,8 @@ const malformedInput: Record<string, () => Request | Promise<Request>> = {
 		formFromAMember("/app/acme/reports?range=this-week", "intent=keep&name=Mine"),
 	"routes/app/reports.utilisation": () =>
 		formFromAMember("/app/acme/reports/utilisation?range=this-week", "intent=keep&name=Mine"),
+	"routes/app/reports.planned": () =>
+		formFromAMember("/app/acme/reports/planned?range=this-week", "intent=keep&name=Mine"),
 	"routes/app/reports.leave": () =>
 		formFromAMember("/app/acme/reports/leave", "intent=keep&name=Mine"),
 	// A cost rate starts on a date the calendar has; 31 February is not.
