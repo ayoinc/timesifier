@@ -1190,11 +1190,13 @@ export const teamMembers = sqliteTable(
 // the same rows.
 
 /**
- * A kind of leave in one organisation: one row for each of the six keys
+ * A kind of leave in one organisation: one row for each of the keys
  * (`app/leave/kinds.ts`). Owners and admins rename a kind, switch it off, set
  * its yearly allowance and whether its requests wait for a decision; they never
  * add or delete one. The allowance is in half days; null is no allowance, so
- * nothing is counted against it.
+ * nothing is counted against it. `toil`, time off in lieu (TS-098c), is allowed
+ * by `0045_leave_kind_toil`, which rebuilt the table and the two that refer to
+ * it, ahead of the code that gives organisations the kind.
  */
 export const leaveKinds = sqliteTable(
 	"leave_kinds",
@@ -1203,7 +1205,7 @@ export const leaveKinds = sqliteTable(
 		organisationId: text("organisation_id")
 			.notNull()
 			.references(() => organisations.id, { onDelete: "cascade" }),
-		/** `annual`, `sick`, `study`, `parental`, `unpaid` or `holiday`. Never changes. */
+		/** `annual`, `sick`, `study`, `parental`, `unpaid`, `toil` or `holiday`. Never changes. */
 		key: text("key").notNull(),
 		name: text("name").notNull(),
 		enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
@@ -1216,6 +1218,12 @@ export const leaveKinds = sqliteTable(
 		 * never held to it. The migration sets each kind's start.
 		 */
 		noticeDays: integer("notice_days").notNull().default(0),
+		/**
+		 * How the payroll software pays a day of it (TS-098): `paid`, `unpaid`, or
+		 * `statutory`, paid by rules the payroll software applies. Annual, study,
+		 * holiday and toil are paid; unpaid unpaid; sick and parental statutory.
+		 */
+		pay: text("pay").notNull().default("paid"),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 	},
@@ -1224,12 +1232,13 @@ export const leaveKinds = sqliteTable(
 		uniqueIndex("leave_kinds_organisation_id_key_unique").on(table.organisationId, table.key),
 		check(
 			"leave_kinds_key_known",
-			sql`${table.key} IN ('annual', 'sick', 'study', 'parental', 'unpaid', 'holiday')`,
+			sql`${table.key} IN ('annual', 'sick', 'study', 'parental', 'unpaid', 'toil', 'holiday')`,
 		),
 		check(
 			"leave_kinds_allowance_in_range",
 			sql`${table.allowanceHalfDays} IS NULL OR ${table.allowanceHalfDays} BETWEEN 0 AND 730`,
 		),
+		check("leave_kinds_pay_known", sql`${table.pay} IN ('paid', 'unpaid', 'statutory')`),
 	],
 );
 
