@@ -303,7 +303,11 @@ for (const viewport of [
 				const optOut = change.getByLabel("Opted out of the 48-hour week on");
 				await optOut.fill("2026-01-05");
 				await lasts.evaluate((e) => e.scrollIntoView({ block: "center" }));
-				await checkToil(page, `contract-change-toil-${at}`, IN_A_SHEET);
+				// A field the sheet has scrolled partly out of its top: axe cannot see the colour behind it.
+				await checkToil(page, `contract-change-toil-${at}`, [
+					...IN_A_SHEET,
+					"elmPartiallyObscured",
+				]);
 				await tabTo(page, change.getByRole("button", { name: "Change contract" }));
 				await page.keyboard.press("Enter");
 				await expect(change).toBeHidden();
