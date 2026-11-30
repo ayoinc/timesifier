@@ -551,6 +551,76 @@ describe("a contract (TS-098a)", () => {
 	});
 });
 
+describe("cost from the contract (TS-098d)", () => {
+	it("prices a contractor's time by the version of each day: a day rate over their average day's hours", async () => {
+		const [site] = await scope.projects.insert([{ name: "Site", nameKey: "site" }]);
+		if (!site) throw new Error("seed failed");
+		// A rate from Rates before the contract: the contract's days are not priced by it.
+		await scope.rates.insert({
+			kind: "cost",
+			userId: mallory.user.id,
+			amountMinor: 10_00,
+			currency: "GBP",
+			effectiveFrom: "2026-01-01",
+		});
+		const contract = `/app/acme/team/people/${mallory.user.id}/contract`;
+		const daily = (pay: string) => ({
+			kind: "contractor",
+			payBasis: "daily",
+			pay,
+			currency: "GBP",
+			overtimePay: "unpaid",
+		});
+		// £400 a day over the organisation's 7½-hour day: £53.33 an hour, from Monday 5 October.
+		expect(
+			(
+				await submit(contract, { intent: "give", startsOn: "2026-10-05", ...daily("400") }, ada, {
+					byScript: true,
+				})
+			).status,
+		).toBe(200);
+		const contractId = await value<string>(
+			"select id from contracts where user_id = ?",
+			mallory.user.id,
+		);
+		// £480 a day from Thursday 8 October: £64.00 an hour.
+		const changed = await submit(
+			contract,
+			{ intent: "change", contractId: contractId ?? "", from: "2026-10-08", ...daily("480") },
+			ada,
+			{ byScript: true },
+		);
+		expect(changed.status).toBe(200);
+		const track = (from: string, to: string) =>
+			scope.timeEntries.insert({
+				userId: mallory.user.id,
+				projectId: site.id,
+				startedAt: new Date(from),
+				spentOn: dayOf(Date.parse(from), "UTC"),
+				endedAt: new Date(to),
+			});
+		await track("2026-10-06T09:00:00Z", "2026-10-06T10:00:00Z");
+		await track("2026-10-09T09:00:00Z", "2026-10-09T10:00:00Z");
+
+		// One hour at £53.33 and one at £64.00.
+		for (const who of [ada, grace, katherine]) {
+			const text = textOf(await pageBody(await open(`${REPORT}?${WEEK}`, who)));
+			expect(text).toContain("mallory@example.com 2:00 hours £117.33");
+		}
+		const csv = await (await open(`${EXPORT}?${WEEK}`, katherine)).text();
+		expect(csv).toContain("117.33");
+		// A week before the change is priced as it was: the change leaves 6 October at £53.33.
+		const first = textOf(
+			await pageBody(await open(`${REPORT}?range=custom&from=2026-10-05&to=2026-10-07`, katherine)),
+		);
+		expect(first).toContain("mallory@example.com 1:00 hours £53.33");
+		// Managers and members never see it: the report is the organisation's 404.
+		for (const who of [hedy, linus]) {
+			expect((await open(`${REPORT}?${WEEK}`, who)).status).toBe(404);
+		}
+	});
+});
+
 describe("the export's figures", () => {
 	it("writes hours to six places and amounts with their currency's places", () => {
 		expect(decimalHours(0)).toBe("0.000000");

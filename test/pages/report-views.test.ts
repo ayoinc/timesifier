@@ -245,6 +245,161 @@ describe("Cost rates (TS-071)", () => {
 	});
 });
 
+describe("Cost rates from a contract (TS-098d)", () => {
+	const PROFITABILITY = `${BASE}/profitability`;
+	const contractOfLinus = () => `/app/acme/team/people/${linus.user.id}/contract`;
+	const hourly = (pay: string) => ({
+		kind: "permanent",
+		payBasis: "hourly",
+		pay,
+		currency: "GBP",
+		overtimePay: "unpaid",
+	});
+	const send = async (path: string, fields: Record<string, string>, who: Person) => {
+		const response = await submit(path, fields, who, { byScript: true });
+		return { status: response.status, said: await response.text() };
+	};
+	const projectId = async (nameKey: string) =>
+		(await scope.projects.select()).find((p) => p.nameKey === nameKey)?.id ?? "";
+	const rows = () =>
+		env.DB.prepare(
+			"select amount_minor as amount, project_id as project, effective_from as day, source_kind as source from rates where kind = 'cost' and user_id = ? order by effective_from, project_id",
+		)
+			.bind(linus.user.id)
+			.all()
+			.then((found) => found.results);
+
+	/**
+	 * Linus is paid by the hour from Monday 5 October, £20 and then £30 from
+	 * Wednesday 7 October, with an on-cost of 13.8 %: £22.76, then £34.14. His
+	 * rate on Site, a person-on-project rate, is his own and stays £50.
+	 */
+	beforeEach(async () => {
+		const site = await projectId("site");
+		await scope.rates.insert({
+			kind: "cost",
+			userId: linus.user.id,
+			projectId: site,
+			amountMinor: 50_00,
+			currency: "GBP",
+			effectiveFrom: "2026-01-01",
+		});
+		expect((await send(PROFITABILITY, { intent: "on-cost", onCost: "13.8" }, ada)).status).toBe(
+			200,
+		);
+		expect(
+			(
+				await send(
+					contractOfLinus(),
+					{ intent: "give", startsOn: "2026-10-05", ...hourly("20") },
+					ada,
+				)
+			).status,
+		).toBe(200);
+		const contractId = await env.DB.prepare("select id from contracts where user_id = ?")
+			.bind(linus.user.id)
+			.first<string>("id");
+		const changed = await send(
+			contractOfLinus(),
+			{ intent: "change", contractId: contractId ?? "", from: "2026-10-07", ...hourly("30") },
+			ada,
+		);
+		expect(changed.status).toBe(200);
+		// A later on-cost re-prices neither version.
+		expect((await send(PROFITABILITY, { intent: "on-cost", onCost: "20" }, ada)).status).toBe(200);
+		const launch = await projectId("launch");
+		await track(linus, launch, "2026-10-06T09:00:00Z", "2026-10-06T10:00:00Z");
+		await track(linus, launch, "2026-10-08T09:00:00Z", "2026-10-08T10:00:00Z");
+	});
+
+	it("writes the person's default from each version's day, and leaves the earlier and the project-person rates", async () => {
+		const site = await projectId("site");
+		expect(await rows()).toEqual([
+			{ amount: 30_00, project: null, day: "2026-01-01", source: "manual" },
+			{ amount: 50_00, project: site, day: "2026-01-01", source: "manual" },
+			{ amount: 22_76, project: null, day: "2026-10-05", source: "contract" },
+			{ amount: 34_14, project: null, day: "2026-10-07", source: "contract" },
+		]);
+	});
+
+	it.each(["owner", "admin", "finance"] as const)(
+		"shows the %s the rate as from the contract, to read only",
+		async (role) => {
+			const html = await pageBody(await open(`${PROFITABILITY}?${WEEK}`, ROLES()[role]));
+			const text = textOf(html);
+			expect(text).toMatch(
+				/linus@example\.com £34\.14 an hour from \S+ 7 Oct\S* From the contract/,
+			);
+			expect(html).not.toContain(`Set rate for linus`);
+			expect(html).toContain("Set rate for ada");
+			expect(text).toContain("20% of pay");
+			// Owners and admins change the on-cost; Finance reads it.
+			expect(html.includes('aria-label="Change employer on-cost"')).toBe(role !== "finance");
+		},
+	);
+
+	it("prices Linus's time by the version of each day, and by his Site rate on Site", async () => {
+		const text = await read(`${PROFITABILITY}?${WEEK}`, fin);
+		// Site: 3 h × £40 + 2 h × £50 = £220. Launch: 2 h × £40 + £22.76 + £34.14 = £136.90.
+		expect(text).toContain("on £1,200.00 revenue, £356.90 cost");
+		expect(headline(text, "Profit")).toBe("£843.10");
+	});
+
+	it.each(["owner", "admin", "finance"] as const)(
+		"refuses the %s a manual default while the contract sets one, with the sentence, and changes nothing",
+		async (role) => {
+			const before = await rows();
+			const refused = await send(
+				PROFITABILITY,
+				{
+					intent: "cost-rate",
+					userId: linus.user.id,
+					amount: "25.00",
+					effectiveFrom: "2026-10-20",
+				},
+				ROLES()[role],
+			);
+			expect(refused.status).toBe(409);
+			expect(refused.said).toContain(
+				"Their cost rate comes from their contract on that day. Change the contract instead, from Team.",
+			);
+			expect(await rows()).toEqual(before);
+			// A day before the contract is Rates' own.
+			const earlier = await send(
+				PROFITABILITY,
+				{
+					intent: "cost-rate",
+					userId: linus.user.id,
+					amount: "25.00",
+					effectiveFrom: "2026-09-01",
+				},
+				ROLES()[role],
+			);
+			expect(earlier.status).toBe(200);
+		},
+	);
+
+	it("lets only owners and admins change the on-cost; managers and members get the 404", async () => {
+		const expected = { owner: 200, admin: 200, finance: 403, manager: 404, member: 404 } as const;
+		for (const [role, status] of Object.entries(expected)) {
+			const answer = await send(
+				PROFITABILITY,
+				{ intent: "on-cost", onCost: "12" },
+				ROLES()[role as RoleName],
+			);
+			expect(answer.status, role).toBe(status);
+		}
+		expect((await send(PROFITABILITY, { intent: "on-cost", onCost: "abc" }, ada)).status).toBe(400);
+	});
+
+	it("sends a manager no cost figure: Profitability is the 404, and Linus's contract carries none", async () => {
+		await read(`${PROFITABILITY}?${WEEK}`, hedy, 404);
+		const contract = await open(contractOfLinus(), hedy);
+		expect(contract.status).toBe(200);
+		expect(await contract.text()).not.toMatch(/22\.76|34\.14|2276|3414|£20|£30|cost rate/i);
+	});
+});
+
 describe("Leave balances (TS-084)", () => {
 	it.each([
 		["owner", ["ada", "fin", "grace", "hedy", "linus"]],

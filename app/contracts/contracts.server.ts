@@ -30,6 +30,7 @@ import {
 	priorDaysQuestion,
 	spansOf,
 } from "./contracts";
+import { costStatements } from "./cost.server";
 import type { ContractFields, TermsFields } from "./forms";
 import { contractsOf, joinedOnOf } from "./read.server";
 
@@ -51,6 +52,7 @@ export type ContractChange =
 				| "missing"
 				| "schedule"
 				| "pay"
+				| "cost-rate"
 				| "fixed-term-end"
 				| "ends-before-start"
 				| "outside"
@@ -90,9 +92,11 @@ export async function otherAdministrators(scope: OrganisationScope, userId: stri
 async function termsOf(
 	scope: OrganisationScope,
 	fields: TermsFields,
-): Promise<ContractTerms | "pay" | "schedule"> {
+): Promise<ContractTerms | "pay" | "cost-rate" | "schedule"> {
 	const payMinor = parseMoney(fields.pay, fields.currency);
 	if (payMinor === null) return "pay";
+	const costRateMinor = fields.costRate ? parseMoney(fields.costRate, fields.currency) : null;
+	if (fields.costRate && costRateMinor === null) return "cost-rate";
 	if (fields.scheduleId) {
 		const [schedule] = await scope.workSchedules.select((s) => eq(s.id, fields.scheduleId ?? ""), {
 			limit: 1,
@@ -113,6 +117,7 @@ async function termsOf(
 		carryOverExpiresAfterDays: fields.carryOverDays
 			? (fields.carryOverExpiresAfterDays ?? null)
 			: null,
+		costRateMinor,
 	};
 }
 
@@ -216,15 +221,21 @@ const PAY_FIELDS = [
 	"overtimeMultiplier",
 	"restDayMultiplier",
 	"worksNumber",
+	"costRate",
 ] as const;
 
-function payRecord(terms: ContractTerms, worksNumber: string | null) {
+/** The pay of `terms` as its record says it, with the cost rate an hour the version sets (`costMinor`, null for none). */
+function payRecord(terms: ContractTerms, worksNumber: string | null, costMinor: number | null) {
 	const words = (bp: number | null) => (bp === null ? null : MULTIPLIER_LABELS[bp as Multiplier]);
 	return {
 		pay: payWords(terms),
 		overtimeMultiplier: words(terms.overtimeMultiplierBp),
 		restDayMultiplier: words(terms.restDayMultiplierBp),
 		worksNumber,
+		costRate:
+			costMinor === null
+				? null
+				: payWords({ payMinor: costMinor, currency: terms.currency, payBasis: "hourly" }),
 	};
 }
 
@@ -393,6 +404,8 @@ export async function giveContract(
 	const { id, endsOn } = contract;
 	const versionId = contract.versions[0]?.id ?? uuidv7();
 	const alone = { changedAlone: actor === userId || null };
+	const { timetable } = await plannedTimetable(scope, userId, [...theirs, contract], today);
+	const cost = await costStatements(scope, contract, startsOn, timetable);
 	return written(
 		scope,
 		[
@@ -408,6 +421,7 @@ export async function giveContract(
 			}),
 			...versionStatements(scope, actor, id, startsOn, terms, versionId),
 			...(await assignmentStatements(scope, userId, [...theirs, contract], today)),
+			...cost.statements,
 			...termRecords(
 				scope,
 				actor,
@@ -425,7 +439,7 @@ export async function giveContract(
 					...(asked ? { priorDaysAtAllowance: contract.priorDaysAtAllowance } : {}),
 				},
 				null,
-				payRecord(terms, contract.worksNumber),
+				payRecord(terms, contract.worksNumber, cost.after.get(versionId) ?? null),
 			),
 		],
 		id,
@@ -604,6 +618,8 @@ export async function changeContract(
 		const alone = { changedAlone: actor === contract.userId || null };
 		const firstVersion = next.versions[0];
 		if (!firstVersion) throw new Error("A contract has at least one version.");
+		const { timetable } = await plannedTimetable(scope, contract.userId, contracts, today);
+		const cost = await costStatements(scope, next, from, timetable);
 		return written(
 			scope,
 			[
@@ -633,6 +649,7 @@ export async function changeContract(
 				}),
 				...versionStatements(scope, actor, next.id, from, terms, firstVersion.id),
 				...(await assignmentStatements(scope, contract.userId, contracts, today)),
+				...cost.statements,
 				...termRecords(
 					scope,
 					actor,
@@ -648,7 +665,7 @@ export async function changeContract(
 						...alone,
 					},
 					null,
-					payRecord(terms, next.worksNumber),
+					payRecord(terms, next.worksNumber, cost.after.get(firstVersion.id) ?? null),
 				),
 			],
 			next.id,
@@ -660,6 +677,8 @@ export async function changeContract(
 	const { contract, terms, was, version, changed, contracts } = planned;
 	const { endsOn, worksNumber } = changed;
 	const alone = { changedAlone: actor === contract.userId || null };
+	const { timetable } = await plannedTimetable(scope, contract.userId, contracts, today);
+	const cost = await costStatements(scope, changed, from, timetable);
 	return written(
 		scope,
 		[
@@ -672,6 +691,7 @@ export async function changeContract(
 				: []),
 			...versionStatements(scope, actor, contract.id, from, terms, version.id),
 			...(await assignmentStatements(scope, contract.userId, contracts, today)),
+			...cost.statements,
 			...termRecords(
 				scope,
 				actor,
@@ -679,8 +699,8 @@ export async function changeContract(
 				"contract.changed",
 				{ endsOn: contract.endsOn, ...openTerms(was) },
 				{ endsOn, effectiveFrom: from, ...openTerms(terms), ...alone },
-				payRecord(was, contract.worksNumber),
-				payRecord(terms, worksNumber),
+				payRecord(was, contract.worksNumber, cost.before.get(was.id) ?? null),
+				payRecord(terms, worksNumber, cost.after.get(version.id) ?? null),
 			),
 		],
 		contract.id,

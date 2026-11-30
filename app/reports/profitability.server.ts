@@ -1,6 +1,9 @@
-import { and, asc, desc, eq, gte, isNull, lte } from "drizzle-orm";
+import { and, eq, gte, lte } from "drizzle-orm";
 
 import { changes, recordStatement } from "~/activity/activity.server";
+import { contractSetsCostOn } from "~/contracts/cost";
+import { personCostRatesOf } from "~/contracts/cost.server";
+import { contractsOf } from "~/contracts/read.server";
 import { type OrganisationScope, uuidv7 } from "~/db";
 import { codedName } from "~/lib/codes";
 import { organisationMoney, pricingOf } from "~/projects/money.server";
@@ -148,10 +151,10 @@ export interface PersonCostRates {
 	id: string;
 	name: string;
 	address: string | null;
-	/** The rate in force today, or null for none. */
-	current: { amountMinor: number; effectiveFrom: Day } | null;
-	/** Every rate they have been given, the latest first. */
-	rates: { id: string; amountMinor: number; effectiveFrom: Day }[];
+	/** The rate in force today, or null for none; `fromContract` when a contract that covers today sets it, so Rates may not. */
+	current: { amountMinor: number; effectiveFrom: Day; fromContract: boolean } | null;
+	/** Every rate they have been given, the latest first, each said as set by a contract or on Rates. */
+	rates: { id: string; amountMinor: number; effectiveFrom: Day; fromContract: boolean }[];
 }
 
 /** Each person among `people`, with their cost rates in the organisation's currency. */
@@ -161,20 +164,29 @@ export async function personCostRates(
 	currency: string,
 	today: Day,
 ): Promise<PersonCostRates[]> {
-	const rows = await scope.rates.select(
-		(r) => and(eq(r.kind, "cost"), eq(r.currency, currency), isNull(r.projectId), isNull(r.taskId)),
-		{ orderBy: (r) => [desc(r.effectiveFrom), asc(r.id)] },
-	);
+	const ids = people.map((p) => p.id);
+	const [rows, contracts] = await Promise.all([
+		personCostRatesOf(scope, ids),
+		contractsOf(scope, ids),
+	]);
 	return people.map((person) => {
-		const theirs = rows
-			.filter((r) => r.userId === person.id)
-			.map((r) => ({ id: r.id, amountMinor: r.amountMinor, effectiveFrom: r.effectiveFrom }));
+		const all = rows.get(person.id) ?? [];
+		const theirs = all
+			.filter((r) => r.currency === currency)
+			.sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom) || a.id.localeCompare(b.id))
+			.map((r) => ({
+				id: r.id,
+				amountMinor: r.amountMinor,
+				effectiveFrom: r.effectiveFrom,
+				fromContract: r.sourceKind === "contract",
+			}));
 		const current = theirs.find((r) => r.effectiveFrom <= today) ?? null;
 		return {
 			...person,
 			current: current && {
 				amountMinor: current.amountMinor,
 				effectiveFrom: current.effectiveFrom,
+				fromContract: contractSetsCostOn(all, contracts.get(person.id) ?? [], today),
 			},
 			rates: theirs,
 		};
@@ -185,29 +197,38 @@ export async function personCostRates(
  * Gives `userId` a cost rate of `amountMinor` an hour in `currency` from the
  * local day `effectiveFrom`. A rate already given from that day is changed;
  * earlier and later rates stay, so work before the date keeps its cost.
+ * Refused (`contract`) while a contract sets their cost rate on that day
+ * (TS-098d): the contract is changed instead.
  */
 export async function setCostRate(
 	scope: OrganisationScope,
 	actor: string,
 	rate: { userId: string; amountMinor: number; currency: string; effectiveFrom: Day },
-): Promise<void> {
-	const [held] = await scope.rates.select(
-		(r) =>
-			and(
-				eq(r.kind, "cost"),
-				eq(r.userId, rate.userId),
-				eq(r.effectiveFrom, rate.effectiveFrom),
-				isNull(r.projectId),
-				isNull(r.taskId),
-			),
-		{ limit: 1 },
-	);
+): Promise<"done" | "contract"> {
+	const [rows, contracts] = await Promise.all([
+		personCostRatesOf(scope, [rate.userId]).then((found) => found.get(rate.userId) ?? []),
+		contractsOf(scope, [rate.userId]).then((found) => found.get(rate.userId) ?? []),
+	]);
+	if (contractSetsCostOn(rows, contracts, rate.effectiveFrom)) return "contract";
+	const held = rows.find((r) => r.effectiveFrom === rate.effectiveFrom);
 	const fields = ["amountMinor", "currency", "effectiveFrom"] as const;
 	if (held) {
-		if (held.amountMinor === rate.amountMinor && held.currency === rate.currency) return;
+		if (
+			held.amountMinor === rate.amountMinor &&
+			held.currency === rate.currency &&
+			held.sourceKind === "manual"
+		) {
+			return "done";
+		}
 		await scope.batch([
+			// A rate a version no longer holds (one replaced since) becomes Rates' own.
 			scope.rates.statements.update(
-				{ amountMinor: rate.amountMinor, currency: rate.currency },
+				{
+					amountMinor: rate.amountMinor,
+					currency: rate.currency,
+					sourceKind: "manual",
+					sourceId: null,
+				},
 				(r) => eq(r.id, held.id),
 			),
 			recordStatement(
@@ -219,7 +240,7 @@ export async function setCostRate(
 				changes(held, rate, fields),
 			),
 		]);
-		return;
+		return "done";
 	}
 	const id = uuidv7();
 	await scope.batch([
@@ -239,6 +260,7 @@ export async function setCostRate(
 			changes(null, { ...rate, kind: "cost" }, ["kind", "userId", ...fields]),
 		),
 	]);
+	return "done";
 }
 
 /** Sets a project's first and last day; false when the organisation has no such project. */

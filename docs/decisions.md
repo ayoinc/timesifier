@@ -1451,3 +1451,34 @@ Decided by the owner on 2026-11-27, on card TS-127. Amends entry 59 (its sub-pro
 | `dpa` made optional on `SubProcessor` | A missing link would read as an oversight, not a fact; the type would not make the row say there is no agreement. |
 
 **What it costs.** Article 28(4) of the UK GDPR asks a processor to bind its sub-processors by contract; for mail to the company that carries an organisation's personal data, such as a request passed on from one of its people, nothing binds Google, and the agreement says so rather than claiming otherwise. Moving the mailbox to a service with a processing agreement would be a new decision, a new `DPA_VERSION`, and the 30-day notice to every organisation's owners.
+
+### 84. Cost rate from the contract: a row of `rates` a version writes from its day, worked out once and rounded once
+
+Decided on 2026-11-30 for TS-098d (research/contracts-model.md sections 3, 6 and 9, TS-098d).
+
+A contract version sets the person's default cost rate (no project, no task) from its day, as a schedule's is set by decision 74: a row of `rates` with `source_kind = 'contract'` and `source_id` the version's id, written in the batch that gives or changes the contract (`app/contracts/cost.server.ts`, `costStatements`). Profitability, a project's profit and the Contractors report already price each day by the latest cost rate on or before it (`resolveRate`, `sumsOf`'s spans), so they price time by the contract, day by day and version by version, with no change of their own.
+
+**The figure** (`app/contracts/cost.ts`, `costRateOf`), in minor units of the contract's currency an hour:
+
+- the version's own `cost_rate_minor` where it has one;
+- hourly: pay × (10 000 + on-cost) ÷ 10 000;
+- daily: pay × 60 × worked days ÷ the week's minutes, the day rate over the hours of the average working day, with no on-cost (a contractor's day rate is the whole cost);
+- yearly: pay × (10 000 + on-cost) × 60 ÷ (10 000 × 52 × the week's minutes).
+
+The week is the version's own schedule on its day, or, where it gives none, the person's schedule that day. A week of no hours sets no rate for daily and yearly pay, and the rate before stands. The on-cost is `organisations.employer_on_cost_bp` (0 to 10 000, default 0), set on Profitability's Cost rates by owners and admins; Finance reads it.
+
+**Rounding.** Each figure is one fraction of whole numbers, multiplied out in BigInt and rounded half up in magnitude once, at the end (`productQuotient` in `app/money/money.ts`), the rule of the money module. Nothing rounds on the way.
+
+**Days before keep their cost.** A version's rate is written once: a later change of the on-cost or of a schedule never re-prices it. A change from a day writes the rate of the version from that day, takes away a replaced version's rate and any rate set on Rates within the contract from that day where a version with a rate covers it, and touches nothing before it (`costChanges`; a property in `test/contracts/cost.test.ts` holds over 500 random cases). Ending a contract changes no rate: the last one stands after it, until Rates gives another.
+
+**Rates.** A person whose rate today comes from a version of the contract that covers today is shown "From the contract", with no Set rate. A rate from a day a contract sets one on is refused (409): "Their cost rate comes from their contract on that day. Change the contract instead, from Team." Project-person and other project rates are not touched, and still come before the person's default.
+
+**Who sees it.** As section 6: owners, admins and Finance read it on Cost rates; the version's rate is in its `contract_pay.changed` record, the organisation's own, which no manager reads; a manager's Contract page carries no cost figure, and Profitability and Contractors are their 404.
+
+| Option                                             | Evidence                                                                                                                                          |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A row of `rates` a version writes (chosen)         | Every report prices it already; the rate a day had is stored, so a later on-cost or schedule change cannot re-price the past; the spec's columns. |
+| Worked out from the versions when a report is read | Each report would read contracts, schedules and the on-cost; a change of the on-cost or of a schedule's hours would re-price every earlier day.   |
+| Rounding each step                                 | Up to a penny an hour apart from the one fraction, by the order the steps happen to run in.                                                       |
+
+**What it costs.** Migration `0048_contract_cost` adds four columns in place, with hand-written CHECKs: `rates.source_kind` and `source_id`, `contract_versions.cost_rate_minor`, `organisations.employer_on_cost_bp`. Rates already given stay `manual`; a contract given before this writes its rate when next changed. Giving or changing a contract reads the person's cost rates, the on-cost and the schedules once more.

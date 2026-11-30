@@ -126,6 +126,9 @@ async function* personalFiles(userId: string, now: Date): AsyncGenerator<ZipEntr
 					v.leaveDays === null ? "" : String(v.leaveDays),
 					String(v.carryOverDays),
 					v.carryOverExpiresAfterDays === null ? "" : String(v.carryOverExpiresAfterDays),
+					v.costRateMinor === null
+						? ""
+						: (v.costRateMinor / 10 ** minorDigits(v.currency)).toFixed(minorDigits(v.currency)),
 				]);
 			}
 		}
@@ -226,6 +229,7 @@ async function* personalFiles(userId: string, now: Date): AsyncGenerator<ZipEntr
 				"Annual leave (days a year)",
 				"Days carried over",
 				"Carried leave lasts (days)",
+				"Cost rate an hour, set by hand",
 			],
 			contracts,
 		),

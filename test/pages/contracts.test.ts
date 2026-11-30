@@ -16,8 +16,8 @@ import { assignSchedule } from "~/schedules/schedules.server";
 import { contractPath } from "~/shell/destinations";
 import { captureEmail, type Mailbox } from "../auth/harness";
 import { freshDatabase } from "../db/database";
-import { value } from "../organisations/harness";
-import { open, openData, type Person, pageBody, submit, textOf } from "./harness";
+import { createOrganisation, seedMembership, value } from "../organisations/harness";
+import { open, openData, type Person, pageBody, person, submit, textOf } from "./harness";
 import { kindOf, seedLeave } from "./leave-seed";
 import { KINDS, type Roles, seedRoles } from "./roles-seed";
 import { seedSchedule } from "./schedule-seed";
@@ -748,5 +748,146 @@ describe("a gap between contracts", () => {
 		expect(await said({ contractId: only.id, from: "2026-11-09", leaveDays: "30" })).not.toContain(
 			"This year",
 		);
+	});
+});
+
+describe("the cost rate a contract sets (TS-098d)", () => {
+	const profitability = () => `/app/${acme.slug}/reports/profitability`;
+	/** Linus's default cost rates, oldest first. */
+	const costRates = async () =>
+		(
+			await env.DB.prepare(
+				"select amount_minor as amount, effective_from as day, source_kind as source, source_id as version from rates where kind = 'cost' and user_id = ? and project_id is null and task_id is null order by effective_from",
+			)
+				.bind(linus.user.id)
+				.all<{ amount: number; day: string; source: string; version: string | null }>()
+		).results;
+
+	it("writes the cost rate from each version's day; a change or an end leaves the days before it alone", async () => {
+		const ada = roles.people.owner;
+		const onCost = (percent: string) =>
+			submit(profitability(), { intent: "on-cost", onCost: percent }, ada, { byScript: true });
+		expect((await onCost("10")).status).toBe(200);
+		// A rate from Rates before the contract, and one within it that the contract takes over.
+		await scope().rates.insert([
+			{
+				kind: "cost",
+				userId: linus.user.id,
+				amountMinor: 20_00,
+				currency: "GBP",
+				effectiveFrom: "2025-06-01",
+			},
+			{
+				kind: "cost",
+				userId: linus.user.id,
+				amountMinor: 21_00,
+				currency: "GBP",
+				effectiveFrom: "2026-03-02",
+			},
+		]);
+		// £32,000 × 1.1 ÷ (52 × 15 hours) = £45.128…: £45.13 an hour.
+		expect((await give(ada, { scheduleId: threeDays })).status).toBe(200);
+		const [contract] = await theirs();
+		const first = contract?.versions[0]?.id;
+		expect(await costRates()).toEqual([
+			{ amount: 20_00, day: "2025-06-01", source: "manual", version: null },
+			{ amount: 45_13, day: "2026-01-05", source: "contract", version: first },
+		]);
+
+		// The on-cost changes: the version already written keeps its figure.
+		expect((await onCost("15")).status).toBe(200);
+		// A change from 6 April with a cost rate of its own: £60 an hour from that day.
+		const changed = await ask(ada, {
+			intent: "change",
+			contractId: contract?.id ?? "",
+			from: "2026-04-06",
+			...terms({ scheduleId: threeDays, costRate: "60.00" }),
+		});
+		expect(changed.status).toBe(200);
+		// Paid by the day from 1 June: £300 ÷ 5 hours = £60.00; hourly from 1 July: £20 × 1.15 = £23.00.
+		const id = contract?.id ?? "";
+		for (const [from, more] of [
+			["2026-06-01", { payBasis: "daily", pay: "300" }],
+			["2026-07-01", { payBasis: "hourly", pay: "20" }],
+		] as const) {
+			const answer = await ask(ada, {
+				intent: "change",
+				contractId: id,
+				from,
+				...terms({ scheduleId: threeDays, ...more }),
+			});
+			expect(answer.status, from).toBe(200);
+		}
+		const rates = await costRates();
+		expect(rates.map(({ amount, day, source }) => [day, amount, source])).toEqual([
+			["2025-06-01", 20_00, "manual"],
+			["2026-01-05", 45_13, "contract"],
+			["2026-04-06", 60_00, "contract"],
+			["2026-06-01", 60_00, "contract"],
+			["2026-07-01", 23_00, "contract"],
+		]);
+
+		// Ending it changes no rate.
+		const ended = await ask(ada, {
+			intent: "end",
+			contractId: id,
+			lastDay: "2026-12-31",
+			reason: "resigned",
+		});
+		expect(ended.status).toBe(200);
+		expect(await costRates()).toEqual(rates);
+
+		// Each version's rate is in its pay record, which a manager never reads.
+		const records = await env.DB.prepare(
+			"select summary, owner_id as owner from activity_records where organisation_id = ? and action = 'contract_pay.changed'",
+		)
+			.bind(acme.id)
+			.all<{ summary: string; owner: string | null }>();
+		expect(records.results.map((r) => r.owner)).toEqual(records.results.map(() => null));
+		expect(records.results.map((r) => r.summary).join(" ")).toContain("£45.13 an hour");
+
+		// A manager's page and its data carry no cost figure.
+		const manager = roles.people.manager;
+		for (const response of [await open(page(), manager), await openData(page(), manager)]) {
+			const body = await response.text();
+			expect(response.status).toBe(200);
+			expect(body).not.toMatch(/45\.13|4513|60\.00|23\.00|costRate|cost rate/i);
+		}
+	});
+
+	it("refuses an override that is not an amount, and writes nothing", async () => {
+		const said = await give(roles.people.owner, { costRate: "lots" });
+		expect(said.status).toBe(409);
+		expect(said.said).toContain("Enter the cost rate as an amount an hour");
+		expect(await costRates()).toEqual([]);
+	});
+
+	it("is written only by those who change contracts: owners and admins", async () => {
+		// Signed in on the real clock, as the others were before it was stopped.
+		vi.mocked(Date.now).mockRestore();
+		const stranger = await person(mailbox, "stranger@example.com");
+		await createOrganisation(stranger.cookie, "Initech");
+		const contractor = await person(mailbox, "eve@example.com");
+		vi.spyOn(Date, "now").mockReturnValue(T0);
+		await seedMembership(acme.id, contractor.user.id, "member");
+		await env.DB.prepare("update memberships set is_contractor = 1 where user_id = ?")
+			.bind(contractor.user.id)
+			.run();
+		const refused = [
+			[roles.people.finance, 403],
+			[roles.people.manager, 403],
+			[linus, 404],
+			[contractor, 404],
+			[stranger, 404],
+		] as const;
+		for (const [who, status] of refused) {
+			expect((await give(who)).status, who.user.email).toBe(status);
+			expect(await costRates(), who.user.email).toEqual([]);
+		}
+		expect((await give(roles.people.admin)).status).toBe(200);
+		// £32,000 ÷ (52 × 37½ hours), no on-cost: £16.41 an hour.
+		expect((await costRates()).map((r) => [r.day, r.amount, r.source])).toEqual([
+			["2026-01-05", 16_41, "contract"],
+		]);
 	});
 });

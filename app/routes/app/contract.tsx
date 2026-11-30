@@ -291,6 +291,8 @@ function refusal(change: Exclude<ContractChange, { change: "done" }>): string {
 			return "That schedule is archived or no longer here. Choose another.";
 		case "pay":
 			return "Enter the pay as an amount, such as 32000 or 15.50.";
+		case "cost-rate":
+			return "Enter the cost rate as an amount an hour, such as 45.00, or leave it empty to work it out from the pay.";
 		case "fixed-term-end":
 			return "A fixed term needs its last day.";
 		case "ends-before-start":
@@ -833,6 +835,13 @@ function TermsSheet({
 				/>
 			</div>
 			<input type="hidden" name="currency" value={defaults?.currency ?? sheets.currency} />
+			<TextField
+				label={`Cost rate an hour, in ${sheets.currency}`}
+				name="costRate"
+				defaultValue={defaults?.costRate ?? ""}
+				inputMode="decimal"
+				description="Leave empty to work it out from the pay and the employer on-cost. Profitability and the Contractors report price their time by it, from this day."
+			/>
 			<Select
 				label="Overtime"
 				name="overtimePay"

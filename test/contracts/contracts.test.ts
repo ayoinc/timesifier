@@ -66,6 +66,7 @@ const TERMS: ContractTerms = {
 	leaveDays: 25,
 	carryOverDays: 0,
 	carryOverExpiresAfterDays: null,
+	costRateMinor: null,
 };
 
 function contract(

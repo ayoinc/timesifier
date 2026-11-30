@@ -7,11 +7,13 @@ import * as z from "zod";
 import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows, LedgerTotal } from "~/components/Ledger";
 import { TextField } from "~/components/TextField";
+import { COST_FROM_CONTRACT } from "~/contracts/cost";
+import { changeOnCost, onCostOf } from "~/contracts/cost.server";
 import { organisationScope } from "~/db";
 import { codedName } from "~/lib/codes";
 import { parseRequest } from "~/lib/validate";
 import { formatMoney } from "~/money/money";
-import { moneyText, parseMoney } from "~/money/typed";
+import { moneyText, parseMoney, parsePercent } from "~/money/typed";
 import { isAdministrator, mayManageRates, maySeeRates } from "~/organisations/access";
 import { membershipContext, notFound } from "~/organisations/membership.server";
 import { declined, done } from "~/organisations/outcome.server";
@@ -57,6 +59,7 @@ const Id = z.string().min(1).max(64);
 
 const ProfitForm = z.discriminatedUnion("intent", [
 	z.object({ intent: z.literal("cost-rate"), userId: Id, amount: z.string(), effectiveFrom: Day }),
+	z.object({ intent: z.literal("on-cost"), onCost: z.string().max(10) }),
 	z.object({ intent: z.literal("project-dates"), projectId: Id, startsOn: Day, endsOn: Day }),
 ]);
 
@@ -79,17 +82,24 @@ export async function action({ request, context }: Route.ActionArgs) {
 		const amountMinor = parseMoney(input.amount, currency);
 		if (amountMinor === null)
 			return declined(`Enter an amount an hour in ${currency}, such as 45.00.`);
-		await setCostRate(scope, membership.user.id, {
+		const set = await setCostRate(scope, membership.user.id, {
 			userId: input.userId,
 			amountMinor,
 			currency,
 			effectiveFrom: input.effectiveFrom,
 		});
+		if (set === "contract") return declined(COST_FROM_CONTRACT, 409);
 		return done(
 			`Cost rate set: ${formatMoney(amountMinor, currency, DEFAULT_LOCALE)} an hour from ${dayLabel(input.effectiveFrom)}.`,
 		);
 	}
 	if (!isAdministrator(membership.role)) return declined(NOT_ALLOWED, 403);
+	if (input.intent === "on-cost") {
+		const basisPoints = parsePercent(input.onCost);
+		if (basisPoints === null) return declined("Enter a share of pay, such as 13.8 or 0.");
+		await changeOnCost(scope, membership.user.id, basisPoints);
+		return done(`Employer on-cost set: ${basisPoints / 100}% of pay.`);
+	}
 	if (input.endsOn < input.startsOn) return declined("The last day is before the first.");
 	const set = await setProjectDates(scope, membership.user.id, input.projectId, {
 		startsOn: input.startsOn,
@@ -112,6 +122,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		scope.projects.select((p) => and(eq(p.billingType, "fixed_fee"), isNull(p.archivedAt))),
 		organisationMoney(membership.organisation.id),
 	]);
+	const onCost = await onCostOf(membership.organisation.id);
 	const { currency } = money;
 	const amount = (minor: number) => formatMoney(minor, currency, DEFAULT_LOCALE);
 	const bills = hasClients(membership.organisation.workModel);
@@ -164,6 +175,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			currency,
 			mayManageRates: mayManageRates(membership.role),
 			maySetDates: isAdministrator(membership.role),
+			// Owners and admins change it, Finance reads it (contracts-model.md section 6).
+			mayChangeOnCost: isAdministrator(membership.role),
+			onCost: {
+				words: `${onCost / 100}% of pay`,
+				value: String(onCost / 100),
+			},
 			today: report.today,
 			figures,
 			people: costRates.map((p) => ({
@@ -173,10 +190,14 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 				current: p.current
 					? `${amount(p.current.amountMinor)} an hour from ${dayLabel(p.current.effectiveFrom)}`
 					: "No cost rate",
+				fromContract: p.current?.fromContract ?? false,
 				amount: p.current ? moneyText(p.current.amountMinor, currency) : "",
 				later: p.rates
 					.filter((r) => r.effectiveFrom > report.today)
-					.map((r) => `${amount(r.amountMinor)} from ${dayLabel(r.effectiveFrom)}`),
+					.map(
+						(r) =>
+							`${amount(r.amountMinor)} from ${dayLabel(r.effectiveFrom)}${r.fromContract ? ", from the contract" : ""}`,
+					),
 			})),
 			fixedFee: fixedFee.map((p) => ({
 				id: p.id,
@@ -198,6 +219,7 @@ type Data = Route.ComponentProps["loaderData"];
 export default function Profitability({ loaderData }: Route.ComponentProps) {
 	const { figures, steps, people, fixedFee } = loaderData;
 	const [person, setPerson] = useState<Data["people"][number] | null>(null);
+	const [changingOnCost, setChangingOnCost] = useState(false);
 	const [project, setProject] = useState<Data["fixedFee"][number] | null>(null);
 	const [said, setSaid] = useState<string | null>(null);
 	// Every "project" the page says, in the organisation's own word (TS-115a).
@@ -241,9 +263,28 @@ export default function Profitability({ loaderData }: Route.ComponentProps) {
 			<Section
 				id="cost-rates"
 				heading="Cost rates"
-				lead={`What an hour of each person costs, in ${loaderData.currency}. A new rate applies from its date; time before it keeps the rate it had.`}
+				lead={`What an hour of each person costs, in ${loaderData.currency}. A new rate applies from its date; time before it keeps the rate it had. A contract sets the rate of the days it covers, from its pay or its own cost rate.`}
 			>
-				<div className="max-w-200">
+				<div className="flex max-w-200 flex-col gap-6">
+					<Ledger heading="Employer on-cost">
+						<LedgerRows label="Employer on-cost">
+							<LedgerRow
+								title={loaderData.onCost.words}
+								detail="National Insurance and pension on top of pay. A contract's yearly or hourly pay counts it in its cost rate, from the day the contract is given or changed."
+								action={
+									loaderData.mayChangeOnCost && (
+										<Button
+											variant="text"
+											aria-label="Change employer on-cost"
+											onPress={() => setChangingOnCost(true)}
+										>
+											Change
+										</Button>
+									)
+								}
+							/>
+						</LedgerRows>
+					</Ledger>
 					<Ledger heading="People" note={people.length}>
 						<LedgerRows label="Cost rates by person">
 							{people.map((p) => (
@@ -254,13 +295,15 @@ export default function Profitability({ loaderData }: Route.ComponentProps) {
 										<>
 											{p.address && <span className="block wrap-anywhere">{p.address}</span>}
 											{p.current}
+											{p.fromContract && <span className="block">From the contract</span>}
 											{p.later.length > 0 && (
 												<span className="block">Then {p.later.join(", ")}</span>
 											)}
 										</>
 									}
 									action={
-										loaderData.mayManageRates && (
+										loaderData.mayManageRates &&
+										!p.fromContract && (
 											<Button
 												variant="text"
 												aria-label={`Set rate for ${p.name}`}
@@ -337,6 +380,26 @@ export default function Profitability({ loaderData }: Route.ComponentProps) {
 					name="effectiveFrom"
 					type="date"
 					defaultValue={loaderData.today}
+					isRequired
+				/>
+			</FormSheet>
+
+			<FormSheet
+				title="Employer on-cost"
+				intent="on-cost"
+				submitLabel="Set on-cost"
+				isOpen={changingOnCost}
+				onClose={() => setChangingOnCost(false)}
+				onDone={setSaid}
+			>
+				<TextField
+					label="Share of pay, in per cent"
+					name="onCost"
+					inputMode="decimal"
+					defaultValue={loaderData.onCost.value}
+					description="Rates a contract has already set keep their figure."
+					autoComplete="off"
+					autoFocus
 					isRequired
 				/>
 			</FormSheet>

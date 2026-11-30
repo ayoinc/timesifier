@@ -132,6 +132,8 @@ export interface ContractTerms {
 	carryOverDays: number;
 	/** Days into the next leave year that carried leave lasts; null to that year's end. */
 	carryOverExpiresAfterDays: number | null;
+	/** The cost rate an hour this version sets, overriding the one worked out from its pay (TS-098d); null works it out. */
+	costRateMinor: number | null;
 }
 
 /** One version of a contract. */
