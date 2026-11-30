@@ -78,7 +78,7 @@ import { setupImportPath } from "~/setup-import/paths";
 import { destination, destinationLabel } from "~/shell/destinations";
 import { ACTION_LINK } from "~/shell/links";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
-import { onlyQueryMoved } from "~/shell/revalidation";
+import { mayKeep, onlyQueryMoved } from "~/shell/revalidation";
 import { dayOf } from "~/time/calendar";
 import {
 	hasClients,
@@ -202,8 +202,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
  */
 export function shouldRevalidate(args: ShouldRevalidateFunctionArgs) {
 	const { currentUrl, nextUrl, formMethod, defaultShouldRevalidate } = args;
-	if (!formMethod && onlyTabChanged(currentUrl, nextUrl)) return false;
-	if (onlyQueryMoved(args) && onlySearchChanged(currentUrl, nextUrl)) return false;
+	if (mayKeep(!formMethod && onlyTabChanged(currentUrl, nextUrl))) return false;
+	if (mayKeep(onlyQueryMoved(args) && onlySearchChanged(currentUrl, nextUrl))) return false;
 	return defaultShouldRevalidate;
 }
 

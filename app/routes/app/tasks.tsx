@@ -20,6 +20,7 @@ import { ArchiveTabs } from "~/projects/ArchiveTabs";
 import { onlyTabChanged } from "~/projects/projects";
 import { destination, destinationPath } from "~/shell/destinations";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
+import { mayKeep } from "~/shell/revalidation";
 import { createTag, listTags, renameTag, setTagArchived, type TagResult } from "~/tags/tags.server";
 import {
 	changeTask,
@@ -67,7 +68,7 @@ export function shouldRevalidate({
 	formMethod,
 	defaultShouldRevalidate,
 }: ShouldRevalidateFunctionArgs) {
-	if (!formMethod && onlyTabChanged(currentUrl, nextUrl)) return false;
+	if (mayKeep(!formMethod && onlyTabChanged(currentUrl, nextUrl))) return false;
 	return defaultShouldRevalidate;
 }
 
