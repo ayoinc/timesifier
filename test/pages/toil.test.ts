@@ -9,7 +9,7 @@ import { captureEmail, type Mailbox } from "../auth/harness";
 import { freshDatabase } from "../db/database";
 import { createOrganisation, seedMembership, value } from "../organisations/harness";
 import { open, type Person, pageBody, person, submit, textOf } from "./harness";
-import { kindOf, seedLeave, seedToilKind } from "./leave-seed";
+import { kindOf, seedLeave } from "./leave-seed";
 import { markOvertime, seedEntry, seedPeriod, seedProject } from "./periods-seed";
 import { type Roles, seedRoles } from "./roles-seed";
 
@@ -56,7 +56,7 @@ beforeEach(async () => {
 	await env.DB.prepare("update organisations set overtime_policy = 'allowed' where id = ?")
 		.bind(acme.id)
 		.run();
-	toilKind = await seedToilKind(acme.id);
+	toilKind = await kindOf(acme.id, "toil");
 	// Every clock the server reads, `new Date()` too, as a request is approved on its day.
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(T0);

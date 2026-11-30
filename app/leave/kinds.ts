@@ -30,14 +30,6 @@ export const HOLIDAY_KIND: KindKey = "holiday";
 /** The kind taken from what overtime earned, time off in lieu (TS-098c). */
 export const TOIL_KIND: KindKey = "toil";
 
-/**
- * The kinds every organisation has now. Time off in lieu is given to every
- * organisation by a migration of its own (TS-098c-3, decision 83) once the
- * code that reads it is live; until then an organisation has it only where it
- * was given by hand, and everything about it waits on its row.
- */
-export const GIVEN_KEYS = KIND_KEYS.filter((key) => key !== TOIL_KIND);
-
 /** Whether a kind is counted against a yearly allowance: not public holidays, nor time off in lieu, which overtime earns. */
 export function hasAllowance(kind: { key: KindKey }): boolean {
 	return kind.key !== HOLIDAY_KIND && kind.key !== TOIL_KIND;

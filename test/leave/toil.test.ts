@@ -17,7 +17,7 @@ import { addDays, type Day } from "~/time/calendar";
 import { captureEmail } from "../auth/harness";
 import { freshDatabase } from "../db/database";
 import { type Person, submit } from "../pages/harness";
-import { seedHoliday, seedLeave, seedToilKind } from "../pages/leave-seed";
+import { seedHoliday, seedLeave } from "../pages/leave-seed";
 import { markOvertime, seedEntry, seedPeriod, seedProject } from "../pages/periods-seed";
 import { type Roles, seedRoles } from "../pages/roles-seed";
 
@@ -220,7 +220,6 @@ describe("from the database", () => {
 		)
 			.bind(acme.id)
 			.run();
-		await seedToilKind(acme.id);
 		site = await seedProject(acme.id, "Site");
 		vi.spyOn(Date, "now").mockReturnValue(T0);
 	}, 60_000);
