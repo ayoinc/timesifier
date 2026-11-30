@@ -41,6 +41,7 @@ import { keptTab, onlyTabChanged, SEARCH_PARAM, searchIn } from "~/projects/proj
 import { destination } from "~/shell/destinations";
 import { ACTION_LINK } from "~/shell/links";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
+import { mayKeep } from "~/shell/revalidation";
 import { peopleOf } from "~/teams/people.server";
 
 import type { Route } from "./+types/clients";
@@ -105,7 +106,7 @@ export function shouldRevalidate({
 	formMethod,
 	defaultShouldRevalidate,
 }: ShouldRevalidateFunctionArgs) {
-	if (!formMethod && onlyTabChanged(currentUrl, nextUrl)) return false;
+	if (mayKeep(!formMethod && onlyTabChanged(currentUrl, nextUrl))) return false;
 	return defaultShouldRevalidate;
 }
 

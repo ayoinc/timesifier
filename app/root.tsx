@@ -28,7 +28,7 @@ import { DEFAULT_LOCALE, negotiateLocale } from "./shell/locale";
 import { OUTSIDE_COLUMN, OUTSIDE_FRAME, OUTSIDE_MAIN } from "./shell/Outside";
 import { PendingBar } from "./shell/PendingBar";
 import { useRequestColorScheme } from "./shell/request-scheme";
-import { onlyQueryMoved } from "./shell/revalidation";
+import { mayKeep, onlyQueryMoved, useSaveReloads } from "./shell/revalidation";
 import { ignoreSkippedTransitions } from "./shell/transitions";
 import { THEME_COLOUR } from "./styles/theme-colour";
 
@@ -79,13 +79,15 @@ export function meta({ error }: Route.MetaArgs) {
  * Moving to another page changes neither value, so it asks the server nothing;
  * nor does a move of the query alone (`onlyQueryMoved`). A submitted form may
  * have changed the colour scheme; the answer to one arrives as a load of the
- * page it was sent from.
+ * page it was sent from. While that load is on its way, a move keeps nothing
+ * (`mayKeep`): React Router's own answer stands.
  */
 export function shouldRevalidate(args: ShouldRevalidateFunctionArgs) {
-	const { formMethod, currentUrl, nextUrl } = args;
-	if (onlyQueryMoved(args)) return false;
+	const { formMethod, currentUrl, nextUrl, defaultShouldRevalidate } = args;
 	const submitted = formMethod !== undefined && formMethod.toUpperCase() !== "GET";
-	return submitted || currentUrl.pathname === nextUrl.pathname;
+	const keeps = onlyQueryMoved(args) || (!submitted && currentUrl.pathname !== nextUrl.pathname);
+	if (!keeps) return true;
+	return mayKeep(keeps) ? false : defaultShouldRevalidate;
 }
 
 export function Layout({ children }: { children: React.ReactNode }) {
@@ -134,6 +136,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+	// Whether a save's reload is on its way, for every route's `shouldRevalidate` (revalidation.ts).
+	useSaveReloads();
 	useFreshOnReturn();
 	// A view transition the browser skips is the shell's design, not an error (transitions.ts).
 	useEffect(ignoreSkippedTransitions, []);
