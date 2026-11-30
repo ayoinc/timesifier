@@ -245,7 +245,7 @@ export const organisations = sqliteTable("organisations", {
 	 * The employer's National Insurance and pension as a share of pay, in basis
 	 * points (TS-098d): used only to work out a contract's cost rate from a
 	 * yearly or hourly pay, and read when a version is written. Its bounds, 0 to
-	 * 10 000, are a CHECK on the column, written by hand in 0048.
+	 * 10 000, are a CHECK on the column, written by hand in 0046.
 	 */
 	employerOnCostBp: integer("employer_on_cost_bp").notNull().default(0),
 });
@@ -1772,7 +1772,7 @@ export const rates = sqliteTable(
 		 * `manual`, set on Rates, or `contract`: a person's default cost rate a
 		 * contract version writes from its day (TS-098d), named by `source_id`,
 		 * the version's id. Rates shows a contract's to read only. The CHECK on
-		 * the column is written by hand in 0048, so the table is not rebuilt.
+		 * the column is written by hand in 0046, so the table is not rebuilt.
 		 */
 		sourceKind: text("source_kind").notNull().default("manual"),
 		sourceId: text("source_id"),
@@ -3899,7 +3899,7 @@ export const contractVersions = sqliteTable(
 		carryOverExpiresAfterDays: integer("carry_over_expires_after_days"),
 		/**
 		 * The cost rate an hour this version sets, in minor units of `currency`
-		 * (TS-098d); null works it out from the pay. Its CHECK is the column's own, from 0048.
+		 * (TS-098d); null works it out from the pay. Its CHECK is the column's own, from 0046.
 		 */
 		costRateMinor: integer("cost_rate_minor"),
 		createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
