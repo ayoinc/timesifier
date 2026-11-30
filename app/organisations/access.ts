@@ -229,3 +229,12 @@ export function maySeePayOf(access: Access, personId: string): boolean {
 export function mayChangeContractOf(access: Access, personId: string, others: number): boolean {
 	return isAdministrator(access.role) && (access.userId !== personId || others === 0);
 }
+
+/**
+ * Whether `access` may accept `personId`'s expenses for payroll (TS-098e):
+ * Finance, owners and admins, and never their own while `others` of them
+ * could, as with contracts. With nobody else, their own is accepted alone.
+ */
+export function mayAcceptForPayroll(access: Access, personId: string, others: number): boolean {
+	return maySeeRates(access.role) && (access.userId !== personId || others === 0);
+}

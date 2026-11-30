@@ -1,12 +1,13 @@
 import { env } from "cloudflare:workers";
 import { and, eq, isNull } from "drizzle-orm";
-import { useCallback, useState } from "react";
-import { Form, Link } from "react-router";
+import { useCallback, useEffect, useState } from "react";
+import { Form, Link, useFetcher } from "react-router";
 import * as z from "zod";
-
+import { namesOf } from "~/approvals/refusals.server";
 import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows, LedgerTotal } from "~/components/Ledger";
 import { Select } from "~/components/Select";
+import { contractsOf } from "~/contracts/read.server";
 import { among, type OrganisationScope, organisationScope } from "~/db";
 import { categoryKeepers, listCategories } from "~/expenses/categories.server";
 import { UsualCategoriesSheet } from "~/expenses/ExpenseCategories";
@@ -32,16 +33,24 @@ import {
 	termsOf,
 } from "~/expenses/expenses.server";
 import { receiptPath } from "~/expenses/paths";
+import { flagSentence, type MileageSpan, mileageSpans } from "~/expenses/rules";
+import { acceptForPayroll, otherAcceptors, weekRulesOf } from "~/expenses/rules.server";
 import { overDaysRefusal } from "~/leave/rules";
 import { daysOver } from "~/leave/rules.server";
 import { parseRequest } from "~/lib/validate";
 import { type LockReason, lockDateNotice } from "~/locks/locks";
 import { lockNoticeOf } from "~/locks/locks.server";
 import { formatMoney, totalsByCurrency } from "~/money/money";
-import { isAdministrator, maySeeExpensesOf } from "~/organisations/access";
+import {
+	isAdministrator,
+	mayAcceptForPayroll,
+	maySeeExpensesOf,
+	maySeePayOf,
+} from "~/organisations/access";
 import { accessOf } from "~/organisations/access.server";
 import { membershipContext, notFound } from "~/organisations/membership.server";
 import { declined, done } from "~/organisations/outcome.server";
+import type { Outcome } from "~/organisations/problems";
 import type { PeriodDays } from "~/periods/periods";
 import { type NotMoved, submitPeriod, withdrawPeriod } from "~/periods/submission.server";
 import { activeProjects } from "~/projects/projects.server";
@@ -54,7 +63,7 @@ import { TagIds } from "~/tags/tags";
 import { tagOptions } from "~/tags/tags.server";
 import { viewedPeriod } from "~/teams/viewed-period.server";
 import { dayLabel, periodLabel, WEEK_PARAM } from "~/teams/words";
-import { Day } from "~/time/calendar";
+import { Day, dayOf } from "~/time/calendar";
 import { formatDay } from "~/time/format";
 import { zoneOfMember } from "~/time/zones.server";
 import { PeriodHeader } from "~/timesheet/Submission";
@@ -112,7 +121,20 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const own = personId === user.id;
 	const { period } = viewed;
 
-	const expenses = await expensesOf(scope, personId, period.startsOn, period.endsOn);
+	const [expenses, rules, others, week] = await Promise.all([
+		expensesOf(scope, personId, period.startsOn, period.endsOn),
+		weekRulesOf(scope, personId, period.startsOn, period.endsOn),
+		otherAcceptors(scope, user.id),
+		periodOf(scope, personId, period.startsOn),
+	]);
+	const [acceptors, zone] = await Promise.all([
+		namesOf(expenses.flatMap((e) => (e.acceptedBy ? [e.acceptedBy] : []))),
+		zoneOfMember(membership),
+	]);
+	// The rules of the contract (TS-098e): a limit's amount only to those who see the person's pay.
+	const whose = own ? "your" : `${person.name}'s`;
+	const seesAmount = maySeePayOf(access, personId);
+	const accepts = mayAcceptForPayroll(access, personId, others) && week?.status === "approved";
 	const money = (minor: number, currency: string) => formatMoney(minor, currency, LOCALE);
 	const sum = (rows: typeof expenses) =>
 		totalsByCurrency(rows.map(({ amountMinor, currency }) => ({ amountMinor, currency })))
@@ -131,13 +153,16 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		noCategories: { usual: boolean; ask: string | null } | null;
 		/** Whether the person keeps the categories, and so has the sheet that adds the usual ones. */
 		keepsCategories: boolean;
+		/** Where their contract prices their mileage itself (TS-098e). */
+		mileage: MileageSpan[];
 	} | null = null;
 	if (own) {
-		const [projects, recent, categories, submission] = await Promise.all([
+		const [projects, recent, categories, submission, contracts] = await Promise.all([
 			activeProjects(scope),
 			recentProjectIds(scope, user.id),
 			listCategories(scope),
 			submissionOf(scope, user.id, period, viewed),
+			contractsOf(scope, [user.id]),
 		]);
 		const clientIds = [
 			...new Set(projects.flatMap((p) => (p.clientId === null ? [] : [p.clientId]))),
@@ -162,6 +187,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			categories: active.map(({ id, name, unitName, prices }) => ({ id, name, unitName, prices })),
 			submission,
 			keepsCategories: administers,
+			mileage: mileageSpans(contracts.get(user.id) ?? []),
 			noCategories:
 				active.length > 0
 					? null
@@ -218,6 +244,14 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 					? null
 					: { name: e.receiptName, to: receiptPath(organisation.slug, e.id) },
 			lock: e.lock === null ? null : LOCK_WORDS[e.lock],
+			// Over a limit of the contract, and where it stands for payroll (TS-098e).
+			limits: (rules.flags.get(e.id) ?? []).map((f) => flagSentence(f, whose, seesAmount)),
+			payroll: !rules.asked.has(e.id)
+				? null
+				: e.acceptedAt === null
+					? "Not yet accepted for payroll."
+					: `Accepted for payroll by ${(e.acceptedBy && acceptors.get(e.acceptedBy)) || "a former member"} on ${formatDay(dayOf(e.acceptedAt, zone))}.`,
+			accept: accepts && rules.asked.has(e.id) && e.acceptedAt === null,
 			// What its sheet offers when its project or category has since been archived.
 			project: {
 				id: e.projectId,
@@ -309,6 +343,7 @@ const form = z.discriminatedUnion("intent", [
 	z.object({ intent: z.literal("delete"), expenseId: Id }),
 	z.object({ intent: z.literal("submit"), startsOn: Day }),
 	z.object({ intent: z.literal("withdraw"), startsOn: Day }),
+	z.object({ intent: z.literal("accept"), expenseId: Id }),
 ]);
 
 /** Room for the receipt and the rest of the form. */
@@ -342,6 +377,20 @@ export async function action({ request, context }: Route.ActionArgs) {
 		case "change": {
 			const changed = await changeExpense(scope, user.id, input.expenseId, expense(input));
 			return changed.ok ? done("Expense saved.") : declined(changed.problem, changed.status);
+		}
+		case "accept": {
+			const accepted = await acceptForPayroll(
+				scope,
+				await accessOf(membership),
+				input.expenseId,
+				new Date(),
+			);
+			if (!accepted.ok) return declined(accepted.problem, accepted.status);
+			return done(
+				accepted.already
+					? "That expense was already accepted for payroll."
+					: "Accepted for payroll.",
+			);
 		}
 		case "delete": {
 			const deleted = await deleteExpense(scope, user.id, input.expenseId);
@@ -393,6 +442,12 @@ export default function Expenses({ loaderData }: Route.ComponentProps) {
 	const [task, setTask] = useState<Task | null>(null);
 	const [target, setTarget] = useState<Shown | null>(null);
 	const [said, setSaid] = useState<string | null>(null);
+	// Accepting an expense for payroll (TS-098e): the page holds the answer, as the button goes once it is done.
+	const accepting = useFetcher<Outcome>();
+	useEffect(() => {
+		const answer = accepting.data;
+		if (answer) setSaid(answer.ok ? answer.said : answer.problem);
+	}, [accepting.data]);
 	const close = useCallback(() => setTask(null), []);
 	const open = (next: Task, on: Shown | null) => {
 		setTarget(on);
@@ -518,28 +573,54 @@ export default function Expenses({ loaderData }: Route.ComponentProps) {
 												</span>
 											)}
 											{e.lock && <span className="block">{e.lock}</span>}
+											{e.limits.map((line) => (
+												<span key={line} className="block text-error">
+													{line}
+												</span>
+											))}
+											{e.payroll && <span className="block">{e.payroll}</span>}
 										</>
 									}
 									value={e.amount}
 									action={
-										person.own &&
-										e.lock === null && (
-											<span className="flex gap-1">
-												<Button
-													variant="text"
-													aria-label={`Change ${e.title}, ${e.day}`}
-													onPress={() => open("change", e)}
-												>
-													Change
-												</Button>
-												<Button
-													variant="text"
-													aria-label={`Delete ${e.title}, ${e.day}`}
-													onPress={() => open("delete", e)}
-												>
-													Delete
-												</Button>
-											</span>
+										e.accept ? (
+											<Button
+												variant="text"
+												aria-label={`Accept for payroll: ${e.title}, ${e.day}`}
+												isPending={
+													accepting.state !== "idle" &&
+													accepting.formData?.get("expenseId") === e.id
+												}
+												pendingLabel="Accepting…"
+												onPress={() =>
+													accepting.submit(
+														{ intent: "accept", expenseId: e.id },
+														{ method: "post" },
+													)
+												}
+											>
+												Accept for payroll
+											</Button>
+										) : (
+											person.own &&
+											e.lock === null && (
+												<span className="flex gap-1">
+													<Button
+														variant="text"
+														aria-label={`Change ${e.title}, ${e.day}`}
+														onPress={() => open("change", e)}
+													>
+														Change
+													</Button>
+													<Button
+														variant="text"
+														aria-label={`Delete ${e.title}, ${e.day}`}
+														onPress={() => open("delete", e)}
+													>
+														Delete
+													</Button>
+												</span>
+											)
 										)
 									}
 								/>
@@ -594,6 +675,7 @@ export default function Expenses({ loaderData }: Route.ComponentProps) {
 							tags={loaderData.tags}
 							currency={loaderData.currency}
 							recent={form.recent}
+							mileage={form.mileage}
 							values={{
 								spentOn: loaderData.firstDay,
 								projectId: form.projects[0]?.id ?? "",
@@ -626,6 +708,7 @@ export default function Expenses({ loaderData }: Route.ComponentProps) {
 									tags={loaderData.tags}
 									currency={loaderData.currency}
 									recent={form.recent}
+									mileage={form.mileage}
 									values={target.values}
 								/>
 							</>

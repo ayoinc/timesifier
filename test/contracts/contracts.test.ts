@@ -70,6 +70,9 @@ const TERMS: ContractTerms = {
 	toilExpiresAfterDays: null,
 	toilCapMinutes: null,
 	optedOutOf48On: null,
+	mileagePence: null,
+	expenseCheck: "with_week",
+	limits: [],
 };
 
 function contract(
@@ -307,7 +310,7 @@ describe("a contract in words", () => {
 	});
 
 	it("says the pay, the multipliers and the works number to those who see pay", () => {
-		const view = contractsView([paid], book, "2026-03-02", true, false);
+		const view = contractsView([paid], book, "2026-03-02", true, false, new Map());
 		expect(view.current?.heading).toBe("Permanent, part time, from Monday 2 February 2026.");
 		expect(view.current?.lines).toEqual([
 			"Consultant.",
@@ -323,7 +326,7 @@ describe("a contract in words", () => {
 	});
 
 	it("leaves out every amount, multiplier and works number, and a change only of pay, for a manager", () => {
-		const view = contractsView([paid], book, "2026-03-02", false, false);
+		const view = contractsView([paid], book, "2026-03-02", false, false, new Map());
 		const words = JSON.stringify(view.current);
 		expect(words).not.toMatch(/£|44,000|42,000|time and a half|double time|W-7/);
 		expect(view.current?.lines).toContain("Overtime is paid.");

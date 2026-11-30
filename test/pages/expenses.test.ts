@@ -1,8 +1,10 @@
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { giveContract } from "~/contracts/contracts.server";
 import { organisationScope } from "~/db";
 import { receiptKey } from "~/expenses/receipts.server";
+import { expenseFlagsOf } from "~/expenses/rules.server";
 
 import { captureEmail, type Mailbox, ORIGIN } from "../auth/harness";
 import { freshDatabase } from "../db/database";
@@ -924,5 +926,244 @@ describe("the tabs of Reports hold Expenses and Contractors (TS-092)", () => {
 			expect(html).toContain('aria-label="Report views"');
 			expect(html).toContain("/app/acme/reports/expenses?");
 		}
+	});
+});
+
+// Expense rules from the contract (TS-098e, research/contracts-model.md
+// sections 3 and 9): mileage priced by the contract from its day, limits that
+// flag and never refuse, and reimbursable expenses Finance, an owner or an
+// admin accepts for payroll.
+
+/** Gives `who` a contract from `startsOn` with these expense rules, as Ada. */
+async function contractFor(
+	who: Person,
+	rules: {
+		mileage?: string;
+		expenseCheck?: "with_week" | "finance";
+		limits?: { categoryId: string; claim: string; month: string }[];
+		kind?: "permanent" | "contractor";
+	},
+	startsOn = "2026-11-02",
+) {
+	const given = await giveContract(
+		organisationScope(env.DB, acme.id),
+		ada.user.id,
+		who.user.id,
+		startsOn,
+		{
+			kind: rules.kind ?? "permanent",
+			payBasis: rules.kind === "contractor" ? "daily" : "yearly",
+			pay: "30000",
+			currency: "GBP",
+			overtimePay: "unpaid",
+			mileage: rules.mileage,
+			expenseCheck: rules.expenseCheck,
+			limitCategory: rules.limits?.map((l) => l.categoryId),
+			limitClaim: rules.limits?.map((l) => l.claim),
+			limitMonth: rules.limits?.map((l) => l.month),
+		},
+		"2026-11-11",
+	);
+	expect(given.change).toBe("done");
+}
+
+/** Submits `who`'s week and has Ada approve it. */
+async function approved(who: Person) {
+	expect((await ask(who, { intent: "submit", startsOn: WEEK })).status).toBe(200);
+	const periodId =
+		(await value<string>(
+			"select id from periods where user_id = ? and starts_on = ?",
+			who.user.id,
+			WEEK,
+		)) ?? "";
+	expect((await ask(ada, { intent: "approve", periodId }, APPROVALS)).status).toBe(200);
+	return periodId;
+}
+
+const accepted = (id: string | null) =>
+	row<{ accepted_at: number | null; accepted_by: string | null }>(
+		"select accepted_at, accepted_by from expenses where id = ?",
+		id,
+	);
+
+describe("expense rules from the contract (TS-098e)", () => {
+	it("mileage from the contract: its rate prices this person's miles from the version's day", async () => {
+		const { grace, bob, apex, mileage } = await seed();
+		await contractFor(grace, { mileage: "0.60" });
+		const fields = { projectId: apex.id, categoryId: mileage, quantity: "100" };
+		// The day before the contract: the category's price.
+		const before = await record(grace, { ...fields, spentOn: "2026-11-01" });
+		expect((await expense(before.id))?.unit_price_minor).toBe(45);
+		expect((await expense(before.id))?.amount_minor).toBe(4_500);
+		// From its day: the contract's.
+		const from = await record(grace, { ...fields, spentOn: "2026-11-10" });
+		expect((await expense(from.id))?.unit_price_minor).toBe(60);
+		expect((await expense(from.id))?.amount_minor).toBe(6_000);
+		// Someone with no contract keeps the category's price.
+		const theirs = await record(bob, { ...fields, spentOn: "2026-11-10" });
+		expect((await expense(theirs.id))?.unit_price_minor).toBe(45);
+		expect(await textAt(EXPENSES, grace)).toContain("100 × £0.60 per mile");
+	});
+
+	it("over the limit: a claim and a month over their limits are flagged, never refused, and a manager is not told the amount", async () => {
+		const { mona, grace, apex, travel } = await seed();
+		await contractFor(grace, { limits: [{ categoryId: travel, claim: "50", month: "80" }] });
+		const fields = { projectId: apex.id, categoryId: travel, reimbursable: "on" };
+		const big = await record(grace, { ...fields, spentOn: "2026-11-10", amount: "60" });
+		expect(big.status).toBe(200);
+		const more = await record(grace, { ...fields, spentOn: "2026-11-11", amount: "30" });
+		expect(more.status).toBe(200);
+
+		const own = await textAt(EXPENSES, grace);
+		expect(own).toContain("Over your limit of £50.00 a claim");
+		expect(own).toContain("Over your limit of £80.00 a month");
+
+		const flags = await expenseFlagsOf(
+			organisationScope(env.DB, acme.id),
+			grace.user.id,
+			"2026-11",
+		);
+		expect(flags.map((f) => [f.expenseId, f.kind, f.limitMinor])).toEqual([
+			[big.id, "claim", 5_000],
+			[more.id, "month", 8_000],
+		]);
+
+		await ask(grace, { intent: "submit", startsOn: WEEK });
+		const managers = await textAt(`${APPROVALS}?week=${WEEK}`, mona);
+		expect(managers).toMatch(/Over \S+'s limit for a claim/);
+		expect(managers).toMatch(/Over \S+'s limit for a month/);
+		expect(managers).not.toMatch(/limit of £/);
+		const owners = await textAt(`${APPROVALS}?week=${WEEK}`, ada);
+		expect(owners).toMatch(/Over \S+'s limit of £50\.00 a claim/);
+		const theirs = await textAt(`${EXPENSES}?person=${grace.user.id}`, mona);
+		expect(theirs).toMatch(/Over \S+'s limit for a claim/);
+		expect(theirs).not.toContain("£50.00 a claim");
+	});
+
+	it("accepted for payroll: a reimbursable expense waits for Finance, an owner or an admin, by role", async () => {
+		// Signed in before the seed holds the clock still.
+		const carl = await memberOfAcme("member", "carl@example.com");
+		const stranger = await person(mailbox, "stranger@example.com");
+		const { hedy, fay, mona, grace, bob, apex, travel } = await seed();
+		await contractFor(grace, { expenseCheck: "finance" });
+		await contractFor(carl, { kind: "contractor" });
+		const fields = { projectId: apex.id, categoryId: travel, spentOn: "2026-11-10" };
+		const [a, b, c] = [
+			await record(grace, { ...fields, amount: "20", reimbursable: "on" }),
+			await record(grace, { ...fields, amount: "21", reimbursable: "on" }),
+			await record(grace, { ...fields, amount: "22", reimbursable: "on" }),
+		];
+		// Not reimbursable: it never waits.
+		await record(grace, { ...fields, amount: "10" });
+		const own = await textAt(EXPENSES, grace);
+		expect(own.match(/Not yet accepted for payroll\./g)?.length).toBe(3);
+
+		// Approvals says what waits.
+		await ask(grace, { intent: "submit", startsOn: WEEK });
+		expect(await textAt(`${APPROVALS}?week=${WEEK}`, mona)).toContain(
+			"Not yet accepted for payroll: 3 expenses, £63.00",
+		);
+		// Not before its week is approved.
+		const early = await ask(fay, { intent: "accept", expenseId: a.id ?? "" });
+		expect(early.status).toBe(409);
+		expect(early.said).toContain("isn't approved yet");
+		const periodId =
+			(await value<string>("select id from periods where user_id = ?", grace.user.id)) ?? "";
+		expect((await ask(mona, { intent: "approve", periodId }, APPROVALS)).status).toBe(200);
+
+		// Finance is offered it; a manager is not.
+		const graces = `${EXPENSES}?person=${grace.user.id}`;
+		expect(await textAt(graces, fay)).toContain("Accept for payroll");
+		expect(await textAt(graces, mona)).not.toContain("Accept for payroll");
+
+		const refused = { manager: mona, member: bob, contractor: carl } as const;
+		for (const [kind, who] of Object.entries(refused)) {
+			const answer = await ask(who, { intent: "accept", expenseId: a.id ?? "" });
+			expect(answer.status, kind).toBe(403);
+		}
+		expect((await ask(stranger, { intent: "accept", expenseId: a.id ?? "" })).status).toBe(404);
+		expect((await accepted(a.id))?.accepted_at).toBeNull();
+
+		expect((await ask(ada, { intent: "accept", expenseId: a.id ?? "" })).status).toBe(200);
+		expect((await ask(hedy, { intent: "accept", expenseId: b.id ?? "" })).status).toBe(200);
+		// A double click: two at once record one acceptance.
+		const twice = await Promise.all([
+			ask(fay, { intent: "accept", expenseId: c.id ?? "" }),
+			ask(fay, { intent: "accept", expenseId: c.id ?? "" }),
+		]);
+		expect(twice.map((t) => t.status)).toEqual([200, 200]);
+		expect((await accepted(a.id))?.accepted_by).toBe(ada.user.id);
+		expect((await accepted(b.id))?.accepted_by).toBe(hedy.user.id);
+		expect((await accepted(c.id))?.accepted_by).toBe(fay.user.id);
+		expect(
+			await value<number>(
+				"select count(*) from activity_records where action = 'expense.accepted' and subject_id = ?",
+				c.id,
+			),
+		).toBe(1);
+		expect(
+			await value<number>(
+				"select count(*) from activity_records where action = 'expense.accepted'",
+			),
+		).toBe(3);
+		expect(await textAt("/app/acme/activity?from=2026-11-01&to=2026-11-30", ada)).toContain(
+			"Accepted for payroll an expense of",
+		);
+		const after = await textAt(EXPENSES, grace);
+		expect(after).not.toContain("Not yet accepted for payroll");
+		expect(after).toContain("Accepted for payroll by");
+
+		// A change takes the acceptance away.
+		await env.DB.prepare("update periods set status = 'returned' where id = ?")
+			.bind(periodId)
+			.run();
+		expect(
+			(
+				await send(grace, {
+					intent: "change",
+					expenseId: a.id ?? "",
+					...fields,
+					amount: "25",
+					reimbursable: "on",
+				})
+			).status,
+		).toBe(200);
+		expect((await accepted(a.id))?.accepted_at).toBeNull();
+		expect(await textAt(EXPENSES, grace)).toContain("Not yet accepted for payroll.");
+	});
+
+	it("nobody accepts their own while another could", async () => {
+		const { fay, apex, travel } = await seed();
+		await contractFor(fay, { expenseCheck: "finance" });
+		const mine = await record(fay, {
+			projectId: apex.id,
+			categoryId: travel,
+			spentOn: "2026-11-10",
+			amount: "15",
+			reimbursable: "on",
+		});
+		await approved(fay);
+		const own = await ask(fay, { intent: "accept", expenseId: mine.id ?? "" });
+		expect(own.status).toBe(403);
+		expect(own.said).toContain("Someone else here accepts your expenses for payroll");
+		expect(await textAt(EXPENSES, fay)).not.toContain("Accept for payroll");
+		expect((await ask(ada, { intent: "accept", expenseId: mine.id ?? "" })).status).toBe(200);
+	});
+
+	it("with the week, as before, nothing waits for payroll", async () => {
+		const { fay, grace, apex, travel } = await seed();
+		await contractFor(grace, {});
+		const made = await record(grace, {
+			projectId: apex.id,
+			categoryId: travel,
+			spentOn: "2026-11-10",
+			amount: "15",
+			reimbursable: "on",
+		});
+		await approved(grace);
+		expect(await textAt(EXPENSES, grace)).not.toContain("accepted for payroll");
+		const answer = await ask(fay, { intent: "accept", expenseId: made.id ?? "" });
+		expect(answer.status).toBe(409);
+		expect(answer.said).toContain("doesn't wait");
 	});
 });

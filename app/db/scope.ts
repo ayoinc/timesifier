@@ -30,6 +30,7 @@ import {
 	clientContacts,
 	clientManagers,
 	clients,
+	contractExpenseLimits,
 	contracts,
 	contractVersions,
 	entryTags,
@@ -477,6 +478,7 @@ export const tenantTables = {
 	organisationExports,
 	contracts,
 	contractVersions,
+	contractExpenseLimits,
 	leaveAdjustments,
 } as const;
 

@@ -23,15 +23,23 @@ export const HMRC_MILEAGE_RATES =
  * - "Approved mileage rates from tax year 2011 to 2026 … Cars and vans | 45p"
  * - "Approved mileage rates from tax year 2026 to 2027 … Cars and vans | 55p"
  *
- * A tax year starts on 6 April. Each mile over 10,000 in a tax year is 25p,
+ * A tax year starts on 6 April. Each mile over 10,000 in a tax year is 25p
+ * (`HMRC_CAR_MILEAGE_LATER_PENCE`, after `HMRC_CAR_MILEAGE_FIRST_MILES`),
  * which a price per unit cannot tell apart; an owner who pays it changes the
- * price. The rates are in pounds, so a starter Mileage is priced only for an
- * organisation whose currency is GBP.
+ * price, and TS-098e's approved amount (`app/expenses/mileage.ts`) reads both
+ * from here. The rates are in pounds, so a starter Mileage is priced only for
+ * an organisation whose currency is GBP.
  */
 export const HMRC_CAR_MILEAGE_PENCE: readonly DatedPrice[] = [
 	{ effectiveFrom: "2011-04-06", unitPriceMinor: 45 },
 	{ effectiveFrom: "2026-04-06", unitPriceMinor: 55 },
 ];
+
+/** The business miles of a tax year at HMRC's first rate, for cars and vans: the same in every year above. */
+export const HMRC_CAR_MILEAGE_FIRST_MILES = 10_000;
+
+/** HMRC's approved pence for each business mile over 10,000 in a tax year, for cars and vans: the same in every year above. */
+export const HMRC_CAR_MILEAGE_LATER_PENCE = 25;
 
 /** The one currency HMRC's rate is in. */
 export const MILEAGE_RATE_CURRENCY = "GBP";

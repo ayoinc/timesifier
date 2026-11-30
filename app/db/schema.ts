@@ -2017,6 +2017,13 @@ export const expenses = sqliteTable(
 		receiptType: text("receipt_type"),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
+		/**
+		 * When Finance, an owner or an admin accepted it for payroll (TS-098e),
+		 * under a contract whose expense check is `finance`; null while it waits,
+		 * or where nothing waits. Any change to the expense takes it away.
+		 */
+		acceptedAt: integer("accepted_at", { mode: "timestamp_ms" }),
+		acceptedBy: text("accepted_by").references(() => users.id, { onDelete: "set null" }),
 	},
 	(table) => [
 		uniqueIndex("expenses_organisation_id_id_unique").on(table.organisationId, table.id),
@@ -3913,6 +3920,18 @@ export const contractVersions = sqliteTable(
 		toilCapMinutes: integer("toil_cap_minutes"),
 		/** The day the person signed an opt-out of the 48-hour week, or null when they have not. */
 		optedOutOf48On: text("opted_out_of_48_on"),
+		/**
+		 * The price of a mile of this person's mileage from this day (TS-098e),
+		 * in minor units of the organisation's currency; null means the mileage
+		 * category's own price. Its bound is a CHECK on the column, written by hand in 0049.
+		 */
+		mileagePence: integer("mileage_pence"),
+		/**
+		 * Who checks a reimbursable expense before payroll (TS-098e): `with_week`,
+		 * the week's approver alone, or `finance`, and then Finance, an owner or an
+		 * admin accepts it for payroll. A CHECK on the column, written by hand in 0049.
+		 */
+		expenseCheck: text("expense_check").notNull().default("with_week"),
 		createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
@@ -3963,6 +3982,62 @@ export const contractVersions = sqliteTable(
 		check(
 			"contract_versions_leave_days_in_range",
 			sql`${table.leaveDays} IS NULL OR ${table.leaveDays} BETWEEN 0 AND 366`,
+		),
+	],
+);
+
+/**
+ * A limit of a contract version on one expense category (TS-098e): a claim
+ * over `claim_max_minor`, or a calendar month's claims over
+ * `month_max_minor`, both in minor units of the organisation's currency, is
+ * flagged and never refused. Null sets no limit of that kind. It goes with
+ * its version: a change from a day writes the version and its limits again.
+ */
+export const contractExpenseLimits = sqliteTable(
+	"contract_expense_limits",
+	{
+		id: id(),
+		organisationId: text("organisation_id")
+			.notNull()
+			.references(() => organisations.id, { onDelete: "cascade" }),
+		contractVersionId: text("contract_version_id").notNull(),
+		categoryId: text("category_id").notNull(),
+		claimMaxMinor: integer("claim_max_minor"),
+		monthMaxMinor: integer("month_max_minor"),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(table) => [
+		uniqueIndex("contract_expense_limits_organisation_id_id_unique").on(
+			table.organisationId,
+			table.id,
+		),
+		uniqueIndex("contract_expense_limits_version_category_unique").on(
+			table.organisationId,
+			table.contractVersionId,
+			table.categoryId,
+		),
+		index("contract_expense_limits_organisation_id_category_id_index").on(
+			table.organisationId,
+			table.categoryId,
+		),
+		foreignKey({
+			name: "contract_expense_limits_version_fk",
+			columns: [table.organisationId, table.contractVersionId],
+			foreignColumns: [contractVersions.organisationId, contractVersions.id],
+		}).onDelete("cascade"),
+		foreignKey({
+			name: "contract_expense_limits_category_fk",
+			columns: [table.organisationId, table.categoryId],
+			foreignColumns: [expenseCategories.organisationId, expenseCategories.id],
+		}).onDelete("cascade"),
+		check(
+			"contract_expense_limits_not_negative",
+			sql`(${table.claimMaxMinor} IS NULL OR ${table.claimMaxMinor} >= 0) AND (${table.monthMaxMinor} IS NULL OR ${table.monthMaxMinor} >= 0)`,
+		),
+		check(
+			"contract_expense_limits_some_limit",
+			sql`${table.claimMaxMinor} IS NOT NULL OR ${table.monthMaxMinor} IS NOT NULL`,
 		),
 	],
 );

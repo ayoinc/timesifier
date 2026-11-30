@@ -2,6 +2,7 @@ import { and, eq, ne, or } from "drizzle-orm";
 
 import { changes, recordStatement } from "~/activity/activity.server";
 import { among, type OrganisationScope, type ScopedStatement, uuidv7 } from "~/db";
+import { limitsWords, mileageWords } from "~/expenses/rules";
 import { minutesFrom } from "~/leave/entitlement";
 import { parseMoney } from "~/money/typed";
 import {
@@ -58,6 +59,8 @@ export type ContractChange =
 				| "cost-rate"
 				| "contractor-toil"
 				| "toil-cap"
+				| "mileage"
+				| "limit"
 				| "fixed-term-end"
 				| "ends-before-start"
 				| "outside"
@@ -97,7 +100,16 @@ export async function otherAdministrators(scope: OrganisationScope, userId: stri
 async function termsOf(
 	scope: OrganisationScope,
 	fields: ContractFields,
-): Promise<ContractTerms | "pay" | "cost-rate" | "schedule" | "contractor-toil" | "toil-cap"> {
+): Promise<
+	| ContractTerms
+	| "pay"
+	| "cost-rate"
+	| "schedule"
+	| "contractor-toil"
+	| "toil-cap"
+	| "mileage"
+	| "limit"
+> {
 	const payMinor = parseMoney(fields.pay, fields.currency);
 	if (payMinor === null) return "pay";
 	const costRateMinor = fields.costRate ? parseMoney(fields.costRate, fields.currency) : null;
@@ -119,6 +131,12 @@ async function termsOf(
 		});
 		if (!schedule || schedule.archivedAt !== null) return "schedule";
 	}
+	const mileagePence = fields.mileage ? parseMoney(fields.mileage, fields.currency) : null;
+	if (fields.mileage && (mileagePence === null || mileagePence > MILEAGE_PENCE_MAX)) {
+		return "mileage";
+	}
+	const limits = await limitsOf(scope, fields);
+	if (limits === null) return "limit";
 	return {
 		jobTitle: fields.jobTitle ?? null,
 		scheduleId: fields.scheduleId ?? null,
@@ -138,7 +156,38 @@ async function termsOf(
 		toilExpiresAfterDays: banked ? (fields.toilExpiresAfterDays ?? null) : null,
 		toilCapMinutes: banked ? toilCapMinutes : null,
 		optedOutOf48On: fields.optedOutOf48On ?? null,
+		mileagePence,
+		expenseCheck: fields.expenseCheck ?? "with_week",
+		limits,
 	};
+}
+
+/** The most a mile may be priced at: £1,000.00, far above any rate paid. */
+const MILEAGE_PENCE_MAX = 100_000;
+
+/**
+ * The limits the sheet's rows set, one a category of this organisation's,
+ * in the contract's currency; a row with neither limit sets none. Null when
+ * an amount is not one, or a category is not the organisation's.
+ */
+async function limitsOf(
+	scope: OrganisationScope,
+	fields: ContractFields,
+): Promise<ContractTerms["limits"] | null> {
+	const limits = new Map<string, ContractTerms["limits"][number]>();
+	for (const [index, categoryId] of (fields.limitCategory ?? []).entries()) {
+		const claim = fields.limitClaim?.[index] ?? "";
+		const month = fields.limitMonth?.[index] ?? "";
+		const claimMaxMinor = claim ? parseMoney(claim, fields.currency) : null;
+		const monthMaxMinor = month ? parseMoney(month, fields.currency) : null;
+		if ((claim && claimMaxMinor === null) || (month && monthMaxMinor === null)) return null;
+		if (claimMaxMinor === null && monthMaxMinor === null) continue;
+		if (!limits.has(categoryId))
+			limits.set(categoryId, { categoryId, claimMaxMinor, monthMaxMinor });
+	}
+	if (limits.size === 0) return [];
+	const known = await scope.expenseCategories.select((c) => among(c.id, [...limits.keys()]));
+	return known.length === limits.size ? [...limits.values()] : null;
 }
 
 /**
@@ -234,6 +283,7 @@ const OPEN_FIELDS = [
 	"endReason",
 	"changedAlone",
 	"priorDaysAtAllowance",
+	"expenseCheck",
 ] as const;
 
 /** The fields of pay, as `contract_pay.changed` records them, which managers never read. */
@@ -245,10 +295,21 @@ const PAY_FIELDS = [
 	"restDayMultiplier",
 	"worksNumber",
 	"costRate",
+	"mileage",
+	"limits",
 ] as const;
 
-/** The pay of `terms` as its record says it, with the cost rate an hour the version sets (`costMinor`, null for none). */
-function payRecord(terms: ContractTerms, worksNumber: string | null, costMinor: number | null) {
+/**
+ * The pay of `terms` as its record says it, with the cost rate an hour the
+ * version sets (`costMinor`, null for none), and its expense rules, naming
+ * each limit's category from `categories` (TS-098e).
+ */
+function payRecord(
+	terms: ContractTerms,
+	worksNumber: string | null,
+	costMinor: number | null,
+	categories: ReadonlyMap<string, string>,
+) {
 	const words = (bp: number | null) => (bp === null ? null : MULTIPLIER_LABELS[bp as Multiplier]);
 	return {
 		pay: payWords(terms),
@@ -259,7 +320,15 @@ function payRecord(terms: ContractTerms, worksNumber: string | null, costMinor: 
 			costMinor === null
 				? null
 				: payWords({ payMinor: costMinor, currency: terms.currency, payBasis: "hourly" }),
+		mileage: terms.mileagePence === null ? null : mileageWords(terms.mileagePence, terms.currency),
+		limits: limitsWords(terms.limits, categories, terms.currency),
 	};
+}
+
+/** The names of the organisation's expense categories, which a record of limits names them by. */
+async function categoryNamesOf(scope: OrganisationScope): Promise<Map<string, string>> {
+	const categories = await scope.expenseCategories.select(() => undefined);
+	return new Map(categories.map((c) => [c.id, c.name]));
 }
 
 /** The records of a version's terms: what managers may read, about the person, and its pay, the organisation's own. */
@@ -317,6 +386,7 @@ function openTerms(terms: ContractTerms) {
 		toilExpiresAfterDays: terms.toilExpiresAfterDays,
 		toilCapMinutes: terms.toilCapMinutes,
 		optedOutOf48On: terms.optedOutOf48On,
+		expenseCheck: terms.expenseCheck,
 	};
 }
 
@@ -329,7 +399,9 @@ function versionStatements(
 	terms: ContractTerms,
 	versionId: string,
 ) {
+	const { limits, ...columns } = terms;
 	return [
+		// Its limits go with it, by the foreign key.
 		scope.contractVersions.statements.delete((v) =>
 			and(eq(v.contractId, contractId), eq(v.effectiveFrom, from)),
 		),
@@ -338,8 +410,15 @@ function versionStatements(
 			contractId,
 			effectiveFrom: from,
 			createdBy: actor,
-			...terms,
+			...columns,
 		}),
+		...limits.map((limit) =>
+			scope.contractExpenseLimits.statements.insert({
+				id: uuidv7(),
+				contractVersionId: versionId,
+				...limit,
+			}),
+		),
 	];
 }
 
@@ -428,6 +507,7 @@ export async function giveContract(
 	if (planned.change !== "planned") return planned;
 	const { contract, terms, theirs, asked } = planned;
 	const { id, endsOn } = contract;
+	const categories = await categoryNamesOf(scope);
 	const versionId = contract.versions[0]?.id ?? uuidv7();
 	const alone = { changedAlone: actor === userId || null };
 	const { timetable } = await plannedTimetable(scope, userId, [...theirs, contract], today);
@@ -465,7 +545,7 @@ export async function giveContract(
 					...(asked ? { priorDaysAtAllowance: contract.priorDaysAtAllowance } : {}),
 				},
 				null,
-				payRecord(terms, contract.worksNumber, cost.after.get(versionId) ?? null),
+				payRecord(terms, contract.worksNumber, cost.after.get(versionId) ?? null, categories),
 			),
 		],
 		id,
@@ -638,7 +718,10 @@ export async function changeContract(
 	fields: ContractFields,
 	today: Day,
 ): Promise<ContractChange> {
-	const planned = await plannedChange(scope, contractId, from, fields, today);
+	const [planned, categories] = await Promise.all([
+		plannedChange(scope, contractId, from, fields, today),
+		categoryNamesOf(scope),
+	]);
 	if (planned.change === "replaced") {
 		const { contract, terms, ended, next, contracts } = planned;
 		const alone = { changedAlone: actor === contract.userId || null };
@@ -691,7 +774,7 @@ export async function changeContract(
 						...alone,
 					},
 					null,
-					payRecord(terms, next.worksNumber, cost.after.get(firstVersion.id) ?? null),
+					payRecord(terms, next.worksNumber, cost.after.get(firstVersion.id) ?? null, categories),
 				),
 			],
 			next.id,
@@ -725,8 +808,8 @@ export async function changeContract(
 				"contract.changed",
 				{ endsOn: contract.endsOn, ...openTerms(was) },
 				{ endsOn, effectiveFrom: from, ...openTerms(terms), ...alone },
-				payRecord(was, contract.worksNumber, cost.before.get(was.id) ?? null),
-				payRecord(terms, worksNumber, cost.after.get(version.id) ?? null),
+				payRecord(was, contract.worksNumber, cost.before.get(was.id) ?? null, categories),
+				payRecord(terms, worksNumber, cost.after.get(version.id) ?? null, categories),
 			),
 		],
 		contract.id,

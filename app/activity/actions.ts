@@ -78,6 +78,8 @@ export const ActivityAction = z.enum([
 	"expense.created",
 	"expense.updated",
 	"expense.deleted",
+	// Accepted for payroll by Finance, an owner or an admin (TS-098e).
+	"expense.accepted",
 	"expense_category.created",
 	"expense_category.updated",
 	"expense_category.archived",

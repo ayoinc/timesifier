@@ -3,6 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { among, type OrganisationScope, organisations, users } from "~/db";
+import type { ExpenseCheck } from "~/expenses/rules";
 import { type Day, dayOf } from "~/time/calendar";
 import { zoneOf } from "~/time/zones";
 
@@ -32,6 +33,16 @@ export async function contractsOf(
 			),
 		{ orderBy: (v) => [asc(v.effectiveFrom)] },
 	);
+	// Each version's limits on expense categories (TS-098e).
+	const limits =
+		versions.length === 0
+			? []
+			: await scope.contractExpenseLimits.select((l) =>
+					among(
+						l.contractVersionId,
+						versions.map((v) => v.id),
+					),
+				);
 	for (const row of rows) {
 		const list = result.get(row.userId) ?? [];
 		list.push({
@@ -59,6 +70,15 @@ export async function contractsOf(
 						restDayMultiplierBp: v.restDayMultiplierBp as Multiplier | null,
 						leaveDays: v.leaveDays,
 						carryOverDays: v.carryOverDays,
+						mileagePence: v.mileagePence,
+						expenseCheck: v.expenseCheck as ExpenseCheck,
+						limits: limits
+							.filter((l) => l.contractVersionId === v.id)
+							.map(({ categoryId, claimMaxMinor, monthMaxMinor }) => ({
+								categoryId,
+								claimMaxMinor,
+								monthMaxMinor,
+							})),
 						carryOverExpiresAfterDays: v.carryOverExpiresAfterDays,
 						costRateMinor: v.costRateMinor,
 						toilExpiresAfterDays: v.toilExpiresAfterDays,

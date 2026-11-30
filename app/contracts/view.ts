@@ -1,3 +1,4 @@
+import { limitsWords, mileageWords } from "~/expenses/rules";
 import { moneyText } from "~/money/typed";
 import { assignmentOn, type ScheduleBook, versionOn, weekTotal } from "~/schedules/schedules";
 import type { Day } from "~/time/calendar";
@@ -59,6 +60,11 @@ export interface ContractDefaults {
 	toilCap: string;
 	optedOutOf48On: string;
 	worksNumber: string;
+	/** The contract's price of a mile, as typed; empty for the category's own (TS-098e). */
+	mileage: string;
+	expenseCheck: ContractVersion["expenseCheck"];
+	/** Each category's limits as typed, by its id; a category with none is not here. */
+	limits: Record<string, { claim: string; month: string }>;
 	/** The earliest day a change may be from. */
 	firstDay: Day;
 }
@@ -95,6 +101,7 @@ function changeWords(
 	before: ContractVersion,
 	after: ContractVersion,
 	seesPay: boolean,
+	categories: ReadonlyMap<string, string>,
 ): string[] {
 	const words: string[] = [];
 	if (before.jobTitle !== after.jobTitle) words.push(`job title ${after.jobTitle ?? "none"}`);
@@ -140,6 +147,13 @@ function changeWords(
 				: `up to ${after.carryOverDays} days carried over${after.carryOverExpiresAfterDays === null ? "" : `, for ${after.carryOverExpiresAfterDays} days`}`,
 		);
 	}
+	if (before.expenseCheck !== after.expenseCheck) {
+		words.push(
+			after.expenseCheck === "finance"
+				? "expenses then accepted for payroll by Finance"
+				: "expenses checked with the week",
+		);
+	}
 	if (seesPay) {
 		if (
 			before.payMinor !== after.payMinor ||
@@ -165,6 +179,18 @@ function changeWords(
 					: `days off and public holidays at ${multiplierWords(after.restDayMultiplierBp)}`,
 			);
 		}
+		if (before.mileagePence !== after.mileagePence) {
+			words.push(
+				after.mileagePence === null
+					? "mileage at its category's price"
+					: `mileage at ${mileageWords(after.mileagePence, after.currency)}`,
+			);
+		}
+		const limitsBefore = limitsWords(before.limits, categories, before.currency);
+		const limitsAfter = limitsWords(after.limits, categories, after.currency);
+		if (limitsBefore !== limitsAfter) {
+			words.push(limitsAfter === null ? "no expense limits" : `expense limits: ${limitsAfter}`);
+		}
 	}
 	return words;
 }
@@ -176,6 +202,7 @@ function linesOf(
 	today: Day,
 	seesPay: boolean,
 	holidaysFromAllowance: boolean,
+	categories: ReadonlyMap<string, string>,
 ): ContractLines {
 	const day =
 		today < contract.startsOn
@@ -197,6 +224,15 @@ function linesOf(
 		...(contract.kind === "contractor" ? [] : [leaveSentence(terms, holidaysFromAllowance)]),
 		...(seesPay ? [`Paid ${payWords(terms)}.`] : []),
 		...(seesPay && contract.worksNumber ? [`Works number ${contract.worksNumber}.`] : []),
+		...(seesPay && terms.mileagePence !== null
+			? [`Mileage is paid at ${mileageWords(terms.mileagePence, terms.currency)}.`]
+			: []),
+		...(seesPay && terms.limits.length > 0
+			? [`Expense limits: ${limitsWords(terms.limits, categories, terms.currency)}.`]
+			: []),
+		...(terms.expenseCheck === "finance"
+			? ["Reimbursable expenses are then accepted for payroll by Finance."]
+			: []),
 		...(contract.endReason
 			? [`Ended: ${END_REASON_LABELS[contract.endReason].toLowerCase()}.`]
 			: []),
@@ -205,7 +241,7 @@ function linesOf(
 		.flatMap((version, index) => {
 			const before = contract.versions[index - 1];
 			if (!before) return [];
-			const words = changeWords(book, before, version, seesPay);
+			const words = changeWords(book, before, version, seesPay, categories);
 			if (words.length === 0) return [];
 			const sentence = words.join("; ");
 			return [
@@ -224,7 +260,7 @@ function linesOf(
 /**
  * `contracts` as `viewer` reads them on `today`. Annual leave is said with
  * public holidays on top of it, or inside it where the organisation counts
- * them so (TS-098b).
+ * them so (TS-098b). Expense limits name their categories from `categories`.
  */
 export function contractsView(
 	contracts: readonly Contract[],
@@ -232,16 +268,19 @@ export function contractsView(
 	today: Day,
 	seesPay: boolean,
 	holidaysFromAllowance: boolean,
+	categories: ReadonlyMap<string, string>,
 ): ContractsView & { currentContract: Contract | null } {
 	const current =
 		contracts.find((c) => covers(c, today)) ?? contracts.find((c) => c.startsOn > today) ?? null;
 	return {
-		current: current ? linesOf(current, book, today, seesPay, holidaysFromAllowance) : null,
+		current: current
+			? linesOf(current, book, today, seesPay, holidaysFromAllowance, categories)
+			: null,
 		currentContract: current,
 		others: contracts
 			.filter((c) => c !== current)
 			.reverse()
-			.map((c) => linesOf(c, book, today, seesPay, holidaysFromAllowance)),
+			.map((c) => linesOf(c, book, today, seesPay, holidaysFromAllowance, categories)),
 	};
 }
 
@@ -273,6 +312,17 @@ export function defaultsOf(contract: Contract, today: Day): ContractDefaults {
 		toilCap: terms.toilCapMinutes === null ? "" : formatDuration(terms.toilCapMinutes * 60),
 		optedOutOf48On: terms.optedOutOf48On ?? "",
 		worksNumber: contract.worksNumber ?? "",
+		mileage: terms.mileagePence === null ? "" : moneyText(terms.mileagePence, terms.currency),
+		expenseCheck: terms.expenseCheck,
+		limits: Object.fromEntries(
+			terms.limits.map((l) => [
+				l.categoryId,
+				{
+					claim: l.claimMaxMinor === null ? "" : moneyText(l.claimMaxMinor, terms.currency),
+					month: l.monthMaxMinor === null ? "" : moneyText(l.monthMaxMinor, terms.currency),
+				},
+			]),
+		),
 		firstDay: day,
 	};
 }

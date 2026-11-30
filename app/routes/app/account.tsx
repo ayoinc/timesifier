@@ -107,6 +107,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		today,
 		true,
 		leaveYear.holidaysFromAllowance,
+		// The names of the categories their expense limits are on (TS-098e).
+		new Map((await scope.expenseCategories.select()).map((c) => [c.id, c.name] as const)),
 	);
 	// The kinds that can reach this person here: those for deciders and budgets
 	// only for an owner, an admin, a manager of a team (TS-049) or a delivery

@@ -10,6 +10,7 @@ import {
 	type OrganisationScope,
 	users,
 } from "~/db";
+import { EXPENSE_CHECK_LABELS } from "~/expenses/rules";
 import { halfDaysLabel } from "~/leave/kinds";
 import {
 	NON_WORKING_RULE_LABELS,
@@ -387,6 +388,11 @@ const FIELD_LABELS: Record<string, string> = {
 	starterMonth: "A starter's first month",
 	holidaysFromAllowance: "Public holidays come out of annual leave",
 	priorDaysAtAllowance: "Earlier this leave year counts at the usual allowance",
+	// The expense rules of a contract, and an expense accepted for payroll (TS-098e).
+	expenseCheck: "Reimbursable expenses are checked",
+	mileage: "Mileage rate",
+	limits: "Expense limits",
+	acceptedForPayroll: "Accepted for payroll",
 	// A set-up import's counts (TS-115d).
 	projects: "Projects",
 	workPackages: "Work packages",
@@ -409,6 +415,7 @@ const RULE_VALUES: Record<string, Record<string, string>> = {
 	contractKind: KIND_LABELS,
 	overtimePay: OVERTIME_PAY_LABELS,
 	endReason: END_REASON_LABELS,
+	expenseCheck: EXPENSE_CHECK_LABELS,
 };
 
 /** The names a page shows for the ids its records hold. */
@@ -611,6 +618,9 @@ function whatOf(r: RecordRow, names: Names): string {
 	}
 	if ((prefix === "membership" || prefix === "user") && r.ownerId) {
 		return `${verb} ${names.people.get(r.ownerId) ?? "a former member"}`;
+	}
+	if (action === "expense.accepted" && r.ownerId) {
+		return `Accepted for payroll an expense of ${names.people.get(r.ownerId) ?? "a former member"}`;
 	}
 	if (prefix === "contract" && r.ownerId) {
 		return `${verb} the contract of ${names.people.get(r.ownerId) ?? "a former member"}`;
