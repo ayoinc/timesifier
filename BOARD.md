@@ -52,8 +52,8 @@ Builder: an AI session on branch `ts-121-company-details`, the owner's own work 
 - [x] No company is in the code: the four details are the settings `OPERATOR_NAME`, `OPERATOR_COMPANY_NUMBER`, `OPERATOR_REGISTERED_IN` and `OPERATOR_REGISTERED_OFFICE`, listed in `docs/security.md`, "Secrets". The pipeline refuses to deploy without each (`scripts/deploy-config.test.ts`, "with no setting at all fails, names every one, and writes nothing"), and a Worker without one serves none of the four pages (`test/deployment.test.ts`, "a Worker without the company that runs it names nobody").
 - [x] The four repository variables are set in GitHub with the values of entry 46 before this card's pull request is opened: its preview and the deploy fail the settings check without them. _The integrator's or the owner's to do; evidence is the settings step passing in the pull request's run._ _Set on 2026-11-22; the settings step passed in run 45074909880, and the preview `pr-78` names the company on `/`, `/sign-in`, `/terms` and `/privacy`._
 - [x] The owner has accepted screenshots of the foot of the home page and of both notices at 390px and 1280px, in both colour schemes. _The owner answered "Accepted: merge it" on 2026-11-22, of the 24 screenshots in `cmux-assets/browser/timesifier/TS-121/`._
-- [ ] In production, `https://timesifier.com/terms` and `https://timesifier.com/privacy` name Virtual Concept Technologies Limited, company number 17581385. _Proven after the deploy._
-- [ ] typecheck, lint and tests pass in the pipeline.
+- [x] In production, `https://timesifier.com/terms` and `https://timesifier.com/privacy` name Virtual Concept Technologies Limited, company number 17581385. _On 2026-11-30, `curl -s https://timesifier.com/terms` and `/privacy` each contain "Virtual Concept Technologies Limited" 3 times and "17581385" 3 times._
+- [x] typecheck, lint and tests pass in the pipeline: run 45083939453, main push of #78 (`e1795447`), success.
 
 Left for the owner, not part of this card: whether the emails name the company (see "Later"), and a way to the notices from the pages that have none (see "Later").
 
@@ -166,7 +166,7 @@ Builder: an AI session on branch `ts-126-export-everything`, pull request #105. 
 - [x] Decision 71, with Cloudflare's limits read again on 2026-11-24; `docs/architecture.md` and `docs/security.md` ("The export of everything").
 - [x] Browser spec: an owner asks, sees it being made, then ready after the every-minute trigger's step, downloads it from the keyboard, sees it expire and the hourly trigger delete it; an admin is never shown it; axe at 390 and 1280 px, light and dark (`e2e/export-everything.spec.ts`); screenshots in `cmux-assets/browser/timesifier/TS-126/`.
 - [x] TS-126b, pull request on branch `ts-126b-export-bell`: the notice is in the bell. Ready (`export-ready`) and not made (`export-failed`) are notifications for the owner who asked alone, leading to Workspace settings › Export everything; the every-minute sender sends the one email, on by default, and My account › Notifications has a switch for each, for owners; `tellOwner`'s direct email is gone. Decisions 68 and 71 have its note; the privacy notice names it among the notifications. Tests: `test/exports/export-everything.test.ts` ("telling the owner who asked"), `test/notifications/choices.test.ts`, `test/claims.test.ts`; `e2e/export-everything.spec.ts` sees it in the bell, with axe.
-- [ ] typecheck, lint, tests and the browser tests pass in the pipeline.
+- [x] typecheck, lint, tests and the browser tests pass in the pipeline: run 45316350235, main push of #105 (`8739f662`), success.
 
 ### TS-115b · Work packages
 
@@ -234,7 +234,7 @@ Builder: an AI session on branch `ts-123-sweep-feel`. From `research/harvest-swe
 - [x] **3. The menu tucks away (S2-10).** "Hide menu" in the band from 600px, or Ctrl+\ / ⌘\, folds the column to a 72px strip that keeps a running timer stoppable; the page's column takes the page's width; kept per browser in `__Host-menu`, read on the server; a form that works without script (`/app/<slug>/menu`); 200ms on `motion-safe:` only; the focus on a link that leaves goes to the toggle (`test/pages/sweep-feel.test.ts`, "S2-10", per role, the way back kept inside the organisation, and a stranger's 404; `test/action-validation.test.ts`).
 - [x] **4. Decision 66**, `docs/design-system.md`, `docs/navigation.md`, `docs/security.md` ("The menu cookie").
 - [x] **5. Browser spec.** Keyboard and axe at 390 and 1280px in both schemes; the strip's 72px and the wider column at 1280px, a reload that arrives hidden, a timer stopped from the strip, the shortcut and the focus, and no transition with reduced motion (`e2e/sweep-feel.spec.ts`); screenshots in `cmux-assets/browser/timesifier/TS-123/`.
-- [ ] typecheck, lint, tests and the browser tests pass in the pipeline.
+- [x] typecheck, lint, tests and the browser tests pass in the pipeline: run 45302911856, main push of #93 (`94d2a502`), success.
 
 ### TS-125 · Team's week as a capacity table
 
@@ -249,7 +249,7 @@ Builder: an AI session on branch `ts-125-capacity`. S2-08 of `research/harvest-s
 - [x] **7. The figures are #84's SQL sums**: one `SUM … GROUP BY user_id` for the rows, the order and the total, no entry read row by row, the same statements for any order or page (`test/pages/capacity.test.ts`, "adds up everyone's week in SQL, however many pages or whatever order"; `test/organisations/request-memo.test.ts`, Team 36 → 35 statements).
 - [x] **8. Decision 70**, `docs/architecture.md`, `docs/navigation.md`.
 - [x] **9. Browser spec.** Keyboard Sort and the week's arrows, axe at 390 and 1280 px in both schemes (`e2e/capacity.spec.ts`); screenshots in `cmux-assets/browser/timesifier/TS-125/`.
-- [ ] typecheck, lint, tests and the browser tests pass in the pipeline.
+- [x] typecheck, lint, tests and the browser tests pass in the pipeline: run 45312301673, main push of #104 (`cb147a28`), success.
 
 ### TS-106 · Buyer pages
 
@@ -268,7 +268,7 @@ Builder: AI session on branch `ts-106-buyer-pages`. In review: the pull request 
 - [x] No accessibility violations at 390 and 1280px in both schemes, nothing runs off the side, nothing moves with reduced motion, pricing works without script (`e2e/buyer-pages.spec.ts`).
 - [x] The owner approves the terms' new Price text (quoted in the pull request). _Approved: the owner's form answer, 23 Nov 2026._
 - [x] The owner accepts the screenshots (`cmux-assets/browser/timesifier/TS-106/`). _Accepted: the owner's form answer, 23 Nov 2026._
-- [ ] **Owner (106a):** the Search Console Domain property verified by DNS TXT, the sitemap submitted, Bing imported from Search Console (steps in the pull request).
+- [x] **Owner (106a):** the Search Console Domain property verified by DNS TXT, the sitemap submitted, Bing imported from Search Console (steps in the pull request). _Done 2026-11-30: the Domain property is verified by DNS TXT; Google read https://timesifier.com/sitemap.xml, Success, 12 pages; Bing imported timesifier.com alone from Search Console, and its sitemap was submitted._
 
 ### TS-105 · Trust centre
 
@@ -297,7 +297,7 @@ Builder: AI sessions on branch `ts-105-trust`, pull request #86 (slices 105a–1
 - [x] Each acceptance is a `dpa.accepted` record in the activity log, with the version (`test/organisations/terms-acceptance.test.ts`, "the activity log").
 - [x] The owner approves the text of `/dpa` before it goes live. _Approved: the owner's form answer, 23 Nov 2026._
 - [x] The owner accepts the screenshots of `/dpa` and of the ask in Settings at 390px and 1280px, in both schemes (`cmux-assets/browser/timesifier/TS-105/`). _Accepted: the owner's form answer, 23 Nov 2026._
-- [ ] typecheck, lint and tests pass in the pipeline.
+- [x] typecheck, lint and tests pass in the pipeline: runs 45281138549 (#86, `0ba68b02`) and 45283973658 (#90, `963fc64e`), main pushes, success.
 
 ### TS-107 · Monitoring and status
 
@@ -378,7 +378,7 @@ Builder: AI sessions on branch `ts-104-company-sign-in`. From `research/corporat
 
 - [x] The sign-in page with both buttons, Settings › Sign-in, its domains section, and the "asks you to sign in" page pass axe at 390px and 1280px in both schemes (`e2e/company-sign-in.spec.ts`); screenshots in `cmux-assets/browser/timesifier/TS-104/`.
 - [x] Follow-up, stacked on #89: the buttons read "Sign in with Google" and "Sign in with Microsoft" and carry each provider's own mark, inline, in the colours its branding guidelines fix for light and dark, as brand-mark tokens (decision 62, note of 2026-11-23); "Work or school account" stands under Microsoft's and describes it. Each mark is hidden from assistive technology; the marks appear only where the provider is configured (`test/auth/social.test.ts`, "appear only where the client is configured, each with its provider's mark"); each button's colours, light and dark, and Microsoft's description are checked in the browser (`e2e/company-sign-in.spec.ts`) and its words' contrast in `scripts/tokens.test.ts` ("brand marks"); screenshots `sign-in-logos-{390,1280}-{light,dark}.png`.
-- [ ] typecheck, lint and tests pass in the pipeline.
+- [x] typecheck, lint and tests pass in the pipeline: run 45292823662, main push of #89 (`0d8830c1`), success.
 
 **The owner's**
 
@@ -401,7 +401,7 @@ Builder: AI sessions on branch `ts-103-marketing`. The owner: "marketing on the 
 - [x] Every public page has a canonical link, its own `og:url` and a description, `/sign-in` included (`test/claims.test.ts`, "each public page names itself as its canonical address").
 - [x] JSON-LD `Organization` (name, address, logo) and `SoftwareApplication`, no price and no rating (`test/claims.test.ts`, "the structured data parses"; `test/browser-policy.test.ts`).
 - [x] Lighthouse 13.6.0 on the local production build, mobile, compressed as the edge sends it: 100 in performance, accessibility, best practices and SEO on all four pages; uncompressed, `vite preview` costs the home page 4 points of performance on `main` and here alike (table in the pull request).
-- [ ] The owner verifies the site in Google Search Console and Bing Webmaster Tools and submits the sitemap.
+- [x] The owner verifies the site in Google Search Console and Bing Webmaster Tools and submits the sitemap. _Done 2026-11-30: the Domain property is verified by DNS TXT; Google read https://timesifier.com/sitemap.xml, Success, 12 pages; Bing imported timesifier.com alone from Search Console, and its sitemap was submitted._
 
 ### TS-100 · The brand everywhere
 
@@ -416,7 +416,8 @@ Builder: AI sessions on branch `ts-100-brand`. Decided by the owner on 2026-11-1
 - [x] **7. Exports named for the organisation.** Internal exports are named for the organisation's name, slugged, and the day they were exported ("acme-co-time-2026-11-02-to-2026-11-08-exported-2026-11-13.csv"); the all-invoices ZIP carries an archive comment saying the same; the CSVs' contents are unchanged (`test/organisations/export-filename.test.ts`, `test/integrations/invoice-export.test.ts`, the export tests of Reports, Contractors, Activity, Xero and Integrations).
 - [x] **8. Docs.** `docs/design-direction.md` ("The mark", "Email"), `docs/security.md` ("Email", "Organisation logos"), `docs/architecture.md` (R2, routes, tables), README bucket commands, decision 38.
 - [x] **9. Browser spec.** Workspace settings › Brand by keyboard: a PNG uploaded and saved, a colour typed with its preview saying "Too light" then "Dark enough" before it is saved, the logo in the band on this page and the next, then removed; axe on the page and both sheets at 390px and 1280px in both schemes, with the band showing the logo (`e2e/brand.spec.ts`). An invoice PDF's first page and its email, and the sign-in code email, were seen at 1280px; the PDF's bold headings were measured in Helvetica's regular widths and stood past their column's edge, now measured in Helvetica-Bold's (`app/invoices/pdf.ts`; `test/billing/documents.test.ts` "ends a bold heading on its column's right edge").
-- [ ] typecheck, lint, tests and the browser tests pass in the pipeline; the buckets exist in production (owner).
+- [x] typecheck, lint, tests and the browser tests pass in the pipeline: run 43461800109, main push of #64 (`ce4c9f51`), success.
+- [ ] The buckets exist in production (owner).
 
 ### TS-084 · B3 · Leave in reports and capacity
 
