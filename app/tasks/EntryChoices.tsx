@@ -1,4 +1,4 @@
-import { use, useState } from "react";
+import { use, useEffect, useState } from "react";
 import { useFetcher } from "react-router";
 
 import { Button } from "~/components/Button";
@@ -26,6 +26,8 @@ export interface EntryChoicesProps {
 	autoFocusProject?: boolean;
 	/** The entry's day (TS-115c), whose team the project is asked of; left out, today. */
 	day?: Day;
+	/** Told the project chosen, as the fields start and each time it changes. */
+	onProjectChange?: (projectId: string | null) => void;
 }
 
 /**
@@ -48,6 +50,7 @@ export function EntryChoices({
 	entryId,
 	autoFocusProject,
 	day,
+	onProjectChange,
 }: EntryChoicesProps) {
 	const choices = use(TrackChoicesContext);
 	const terms = useTerms();
@@ -73,6 +76,7 @@ export function EntryChoices({
 			? defaultProjectId
 			: (assigned[0] ?? null);
 	const [projectId, setProjectId] = useState<string | null>(startsOn);
+	useEffect(() => onProjectChange?.(projectId), [onProjectChange, projectId]);
 	const own = entryId === undefined ? undefined : choices?.entries[entryId];
 	const [workPackageId, setWorkPackageId] = useState<string | null>(own?.workPackageId ?? null);
 	const keeps = projectId === defaultProjectId ? (own?.taskId ?? null) : null;

@@ -5,18 +5,19 @@ import { approveAll } from "~/approvals/approvals.server";
 import { weekStatusOf } from "~/approvals/parts";
 import { planParts, projectPartsOf, weekKey } from "~/approvals/parts.server";
 import { type OrganisationScope, organisationScope, waitingFor } from "~/db";
-import { submitUnsubmitted } from "~/locks/locks.server";
+import { heldWeeksOn, submitUnsubmitted } from "~/locks/locks.server";
 import { mayDecidePartOf } from "~/organisations/access";
 import { lockedDays } from "~/periods/locks.server";
 import { canSee } from "~/shell/destinations";
 import { peopleOf } from "~/teams/people.server";
-import type { Day } from "~/time/calendar";
+import { type Day, dayOf } from "~/time/calendar";
+import { formatDay } from "~/time/format";
 import { setCellHours } from "~/time/manual.server";
 
 import { captureEmail, type Mailbox } from "../auth/harness";
 import { freshDatabase } from "../db/database";
 import { createOrganisation, row, seedMembership, seedTeam, value } from "../organisations/harness";
-import { open, type Person, person, submit, textOf } from "../pages/harness";
+import { open, type Person, pageBody, person, submit, textOf } from "../pages/harness";
 import { seedLeave } from "../pages/leave-seed";
 import { seedEntry, seedProject } from "../pages/periods-seed";
 
@@ -479,6 +480,55 @@ describe("locks", () => {
 		expect(await lockedDays(scope, linus.user.id, ["2026-11-10" as Day], [ops, site])).toEqual(
 			new Set(["2026-11-10"]),
 		);
+	});
+
+	it("the views read each part not back with its person, with who approved it and when (TS-117b)", async () => {
+		const { id } = await periodOf(linus);
+		expect(await approvePart(dora, id, site)).toBe(200);
+		expect(await returnRest(mona, id)).toBe(200);
+		// Decided now, as the server's own clock reads it.
+		const decidedAt = await value<number>(
+			"select decided_at from period_parts where period_id = ? and project_id = ?",
+			id,
+			site,
+		);
+		const on = dayOf(decidedAt ?? 0, "Europe/London");
+		expect(await heldWeeksOn(scope, linus.user.id, [MONDAY as Day], "Europe/London")).toEqual([
+			{
+				startsOn: MONDAY,
+				endsOn: "2026-11-15",
+				// Site has its own part, approved; Brand and Ops are the line part's, returned.
+				projects: { [site]: { status: "approved", by: "Dora", on } },
+				line: null,
+			},
+		]);
+		// The Week view says so on Site's cells, which take nothing.
+		const response = await open(`/app/acme?view=week&start=${MONDAY}`, linus);
+		expect(response.status).toBe(200);
+		const week = textOf(await pageBody(response));
+		expect(week).toContain(`Approved by Dora on ${formatDay(on)}, so it cannot be changed.`);
+	});
+
+	it("Copy week leaves out the entries of a part not back with its person (TS-117b)", async () => {
+		const { id } = await periodOf(linus);
+		expect(await approvePart(dora, id, site)).toBe(200);
+		expect(await returnRest(mona, id)).toBe(200);
+		// The week before had Site and Ops on its Thursday; this week's Thursday has nothing.
+		await seedEntry(acme.id, linus.user.id, site, "2026-11-05T09:00:00Z", "2026-11-05T10:00:00Z");
+		await seedEntry(acme.id, linus.user.id, ops, "2026-11-05T10:00:00Z", "2026-11-05T11:00:00Z");
+		const response = await submit(TIMESHEET, { intent: "copy-week", startsOn: MONDAY }, linus, {
+			byScript: true,
+		});
+		expect(response.status).toBe(200);
+		expect(textOf(await response.text())).toContain(
+			"1 entry was left out on Thu 12: its part of the week is approved or waiting for approval.",
+		);
+		const { results } = await env.DB.prepare(
+			"select project_id from time_entries where user_id = ? and spent_on = '2026-11-12'",
+		)
+			.bind(linus.user.id)
+			.all<{ project_id: string }>();
+		expect(results.map((r) => r.project_id)).toEqual([ops]);
 	});
 
 	it("a week with a part approved is not withdrawn", async () => {

@@ -73,6 +73,7 @@ export function CalendarView({
 
 	const [said, setSaid] = useState<string | null>(null);
 	const [entry, setEntry] = useState<SheetEntry | null>(null);
+	const [editRefused, setEditRefused] = useState<string | null>(null);
 	const openTrackTime = useTrackTime();
 	const report = useReport();
 	const reported = useReported();
@@ -209,6 +210,7 @@ export function CalendarView({
 				submitLabel="Save"
 				action={timerAction(slug)}
 				isOpen={entry !== null}
+				isSubmitDisabled={editRefused !== null}
 				onClose={() => setEntry(null)}
 				onDone={(_said, answer) => report(answer)}
 			>
@@ -216,9 +218,10 @@ export function CalendarView({
 				{entry && (
 					<EntryFields
 						key={`edit-${entry.id}`}
-						data={{ zone, projects }}
+						data={{ zone, projects, heldWeeks: data.heldWeeks }}
 						entry={entry}
 						clock={clock}
+						onRefused={setEditRefused}
 					/>
 				)}
 			</FormSheet>

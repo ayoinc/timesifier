@@ -3,13 +3,20 @@ import { and, eq, gte, inArray, isNotNull, isNull, lte, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { changes, record, recordStatement } from "~/activity/activity.server";
-import { type PartStatus, partIsOpen, partOfProject } from "~/approvals/parts";
-import { partsOf, projectPartsOf, weekKey } from "~/approvals/parts.server";
+import {
+	type ClosedPart,
+	type HeldWeek,
+	type PartStatus,
+	partIsOpen,
+	partOfProject,
+} from "~/approvals/parts";
+import { type PartRow, partsOf, projectPartsOf, weekKey } from "~/approvals/parts.server";
 import { among, type OrganisationScope, organisationScope, organisations, users } from "~/db";
 import { dayStatus } from "~/leave/days";
 import { calendarOf, leaveContext } from "~/leave/leave.server";
 import { notify } from "~/notifications/notify.server";
 import { timerStopped } from "~/notifications/words";
+import { nameOrEmail } from "~/organisations/people";
 import { locksEntries, PeriodStatus, periodContaining, periodOfDay } from "~/periods/periods";
 import { submissionStatements } from "~/periods/submission.server";
 import { addDays, type Day, dayOf, daysFrom, startOfDay } from "~/time/calendar";
@@ -190,50 +197,123 @@ export async function lockReasonsOn(
 	return reasons;
 }
 
+type ReturnedPeriod = { id: string; userId: string; startsOn: string; endsOn: string };
+
 /**
- * Of `returned` periods, those held in parts in which `touching` reaches a
- * part that is not back with its person, with why: approved, or submitted
- * and waiting. An entry's part is its project's when the project is one of
- * the week's project parts (`projectPartsOf`), else the line part.
+ * Of `returned` periods, those held in parts, each with its parts and, when
+ * `withProjects`, the projects with a part of their own in its week
+ * (`projectPartsOf`). An entry's part is its project's when the project is
+ * one of those, else the line part (`partOfProject`).
  */
-async function closedPartsOf(
+async function heldPartsOf(
 	scope: OrganisationScope,
-	returned: readonly { id: string; userId: string; startsOn: string; endsOn: string }[],
-	touching: Touching | null,
-): Promise<Map<string, LockReason>> {
-	const found = new Map<string, LockReason>();
-	if (touching === null) return found;
+	returned: readonly ReturnedPeriod[],
+	withProjects: boolean,
+): Promise<{ period: ReturnedPeriod; parts: PartRow[]; own: ReadonlyMap<string, unknown> }[]> {
+	if (returned.length === 0) return [];
 	const parts = await partsOf(
 		scope,
 		returned.map((p) => p.id),
 	);
 	const held = returned.filter((p) => parts.has(p.id));
-	if (held.length === 0) return found;
-	const weeks = held.map((p) => ({
+	if (held.length === 0) return [];
+	const weekOf = (p: ReturnedPeriod) => ({
 		userId: p.userId,
 		startsOn: p.startsOn as Day,
 		endsOn: p.endsOn as Day,
+	});
+	const projectParts = withProjects ? await projectPartsOf(scope, held.map(weekOf)) : new Map();
+	return held.map((period) => ({
+		period,
+		parts: parts.get(period.id) ?? [],
+		own: projectParts.get(weekKey(weekOf(period))) ?? new Map(),
 	}));
-	const projectParts = touching === "line" ? new Map() : await projectPartsOf(scope, weeks);
-	for (const period of held) {
-		const ofWeek: ReadonlyMap<string, unknown> =
-			projectParts.get(
-				weekKey({
-					userId: period.userId,
-					startsOn: period.startsOn as Day,
-					endsOn: period.endsOn as Day,
-				}),
-			) ?? new Map();
+}
+
+/**
+ * Of `returned` periods, those held in parts in which `touching` reaches a
+ * part that is not back with its person, with why: approved, or submitted
+ * and waiting.
+ */
+async function closedPartsOf(
+	scope: OrganisationScope,
+	returned: readonly ReturnedPeriod[],
+	touching: Touching | null,
+): Promise<Map<string, LockReason>> {
+	const found = new Map<string, LockReason>();
+	if (touching === null) return found;
+	for (const { period, parts, own } of await heldPartsOf(scope, returned, touching !== "line")) {
 		const keys =
-			touching === "line" ? [null] : touching.projects.map((id) => partOfProject(id, ofWeek));
+			touching === "line" ? [null] : touching.projects.map((id) => partOfProject(id, own));
 		for (const key of new Set(keys)) {
-			const part = parts.get(period.id)?.find((p) => p.projectId === key);
+			const part = parts.find((p) => p.projectId === key);
 			if (!part || partIsOpen(part.status as PartStatus)) continue;
 			found.set(period.id, part.status === "approved" ? "approved" : "submitted");
 			if (part.status === "approved") break;
 		}
 	}
 	return found;
+}
+
+/**
+ * The returned weeks of `userId` held in parts that hold any of `days`, each
+ * with its parts that are not back with them (TS-117b): what `lockReasonsOn`
+ * refuses a change to with `touching`, for the views to show that time
+ * read-only and say why. `zone` is the person's, for the day a part was
+ * approved.
+ */
+export async function heldWeeksOn(
+	scope: OrganisationScope,
+	userId: string,
+	days: readonly Day[],
+	zone: string,
+): Promise<HeldWeek[]> {
+	if (days.length === 0) return [];
+	const sorted = [...days].sort();
+	const returned = await scope.periods.select((p) =>
+		and(
+			eq(p.userId, userId),
+			eq(p.status, "returned"),
+			lte(p.startsOn, sorted.at(-1) as Day),
+			gte(p.endsOn, sorted[0] as Day),
+		),
+	);
+	const held = await heldPartsOf(scope, returned, true);
+	if (held.length === 0) return [];
+	const deciders = [
+		...new Set(
+			held.flatMap(({ parts }) =>
+				parts.flatMap((p) => (p.status === "approved" && p.decidedBy ? [p.decidedBy] : [])),
+			),
+		),
+	];
+	const names = new Map(
+		deciders.length === 0
+			? []
+			: (
+					await drizzle(env.DB)
+						.select({ id: users.id, name: users.name, email: users.email })
+						.from(users)
+						.where(among(users.id, deciders))
+				).map((user) => [user.id, nameOrEmail(user)]),
+	);
+	const closed = (part: PartRow | undefined): ClosedPart | null => {
+		if (!part || partIsOpen(part.status as PartStatus)) return null;
+		if (part.status !== "approved") return { status: "submitted", by: null, on: null };
+		return {
+			status: "approved",
+			by: part.decidedBy ? (names.get(part.decidedBy) ?? null) : null,
+			on: part.decidedAt ? dayOf(part.decidedAt.getTime(), zone) : null,
+		};
+	};
+	return held.map(({ period, parts, own }) => ({
+		startsOn: period.startsOn as Day,
+		endsOn: period.endsOn as Day,
+		projects: Object.fromEntries(
+			[...own.keys()].map((id) => [id, closed(parts.find((p) => p.projectId === id))]),
+		),
+		line: closed(parts.find((p) => p.projectId === null)),
+	}));
 }
 
 /**

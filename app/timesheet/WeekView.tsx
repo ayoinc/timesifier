@@ -2,6 +2,7 @@ import { use, useEffect, useId, useRef, useState, ViewTransition } from "react";
 import { Link, useFetcher } from "react-router";
 
 import { planLine } from "~/allocations/allocations";
+import { closedPartOf, closedPartSentence } from "~/approvals/parts";
 import { Button } from "~/components/Button";
 import { cx } from "~/components/cx";
 import { PeriodStepper } from "~/components/PeriodStepper";
@@ -196,7 +197,7 @@ function Grid({
 	onSaved: (said: string) => void;
 	onProblem: (problem: string) => void;
 }) {
-	const { days, lockedDays, projects, sheet, away, rules, plans } = data;
+	const { days, lockedDays, heldWeeks, projects, sheet, away, rules, plans } = data;
 	const formatDay = useDayFormat("short");
 	const formatLong = useDayFormat();
 	const terms = useTerms();
@@ -210,6 +211,11 @@ function Grid({
 	);
 	const offGrid = plans.filter((plan) => !inGrid.has(plan.line));
 	const ruleOf = (day: string) => rules.find((rule) => rule.day === day);
+	// A part of a returned week that is approved or still waiting is read-only, and says why (TS-117b).
+	const closedWhy = (day: Day, projectId: string) => {
+		const part = closedPartOf(heldWeeks, day, projectId);
+		return part ? closedPartSentence(part, formatLong) : null;
+	};
 	// The time of one kind on a day, across every row: what a cell's change is checked against.
 	const kindTotal = (day: string, overtime: boolean) => {
 		const totals = sheet.days.find((each) => each.day === day);
@@ -320,6 +326,7 @@ function Grid({
 											overtime={row.overtime}
 											label={`${nameOf(row)}, ${row.overtime ? "overtime, " : ""}${formatLong(cell.day)}`}
 											locked={lockedDays.includes(cell.day)}
+											closed={closedWhy(cell.day, row.projectId)}
 											rule={ruleOf(cell.day)}
 											kindTotal={kindTotal(cell.day, row.overtime)}
 											slug={slug}
@@ -479,11 +486,12 @@ function OffGridPlans({
  * is pressed; hours that would take its day past its limit are refused here,
  * before they are sent, and the server refuses them too (TS-090). A cell of
  * more than one entry, or of a running one, shows its total and leads to the
- * Day view; a cell of a locked day shows its total. A cell of a day that
- * takes no time is read-only and says why; any time on it leads to the Day
- * view, where it can be trimmed or moved. A cell of an overtime row is held
- * to the overtime its day still takes, and is read-only on a day that takes
- * none (TS-095).
+ * Day view; a cell of a locked day shows its total, and so does a cell of a
+ * part of a returned week that is approved or still waiting, which says why
+ * (TS-117b). A cell of a day that takes no time is read-only and says why;
+ * any time on it leads to the Day view, where it can be trimmed or moved. A
+ * cell of an overtime row is held to the overtime its day still takes, and is
+ * read-only on a day that takes none (TS-095).
  */
 function Cell({
 	cell,
@@ -492,6 +500,7 @@ function Cell({
 	overtime,
 	label,
 	locked,
+	closed,
 	rule,
 	kindTotal,
 	slug,
@@ -506,6 +515,8 @@ function Cell({
 	overtime: boolean;
 	label: string;
 	locked: boolean;
+	/** Why the cell's part of a returned week cannot change (TS-117b), or null when it can. */
+	closed: string | null;
 	/** The day's limit; undefined for a row added before the server knows of it. */
 	rule: DayRule | undefined;
 	/** The time of the cell's kind on its day across every row, in milliseconds. */
@@ -529,7 +540,14 @@ function Cell({
 		else onProblem(`${label}: ${answer.problem}`);
 	}, [answer, label, onSaved, onProblem]);
 
-	if (locked) return <span className="block px-2 py-2">{shown}</span>;
+	if (locked || closed !== null) {
+		return (
+			<span title={closed ?? undefined} className="block px-2 py-2">
+				{shown}
+				{closed !== null && <span className="sr-only"> {closed}</span>}
+			</span>
+		);
+	}
 	const reason =
 		rule?.closedReason ?? (overtime && rule && !rule.overtimeOpen ? rule.noOvertimeReason : null);
 	if (reason !== null && cell.total === 0) {
