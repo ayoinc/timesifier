@@ -1019,11 +1019,10 @@ describe("expense rules from the contract (TS-098e)", () => {
 		expect(own).toContain("Over your limit of £50.00 a claim");
 		expect(own).toContain("Over your limit of £80.00 a month");
 
-		const flags = await expenseFlagsOf(
-			organisationScope(env.DB, acme.id),
-			grace.user.id,
-			"2026-11",
-		);
+		const flags =
+			(await expenseFlagsOf(organisationScope(env.DB, acme.id), [grace.user.id], "2026-11")).get(
+				grace.user.id,
+			) ?? [];
 		expect(flags.map((f) => [f.expenseId, f.kind, f.limitMinor])).toEqual([
 			[big.id, "claim", 5_000],
 			[more.id, "month", 8_000],

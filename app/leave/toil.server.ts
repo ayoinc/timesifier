@@ -39,7 +39,7 @@ import {
  */
 
 /** The days a contract banked overtime: each version whose overtime is time off in lieu, to the day before the next. */
-function bankingSpans(contracts: readonly Contract[]): { first: Day; last: Day }[] {
+export function bankingSpans(contracts: readonly Contract[]): { first: Day; last: Day }[] {
 	return contracts.flatMap((contract) =>
 		mayBankOvertime(contract.kind)
 			? contract.versions.flatMap((version, index) => {
@@ -126,28 +126,70 @@ export async function toilOf(
 		(min, s) => (min === null || s.first < min ? s.first : min),
 		null,
 	);
-
-	// Overtime on the days a contract banked it, by day, the seconds dropped as the Timesheet does.
-	const overtimeMs = new Map<Day, number>();
-	if (first !== null && first <= onDay) {
-		const entries = await scope.timeEntries.select((e) =>
-			and(
-				eq(e.userId, userId),
-				eq(e.overtime, true),
-				isNotNull(e.endedAt),
-				gte(e.spentOn, first),
-				lte(e.spentOn, onDay),
-			),
-		);
-		for (const entry of entries) {
-			const day = entry.spentOn as Day;
-			if (!spans.some((s) => s.first <= day && day <= s.last)) continue;
-			const ms = (entry.endedAt?.getTime() ?? 0) - entry.startedAt.getTime();
-			overtimeMs.set(day, (overtimeMs.get(day) ?? 0) + Math.max(0, ms));
-		}
-	}
+	const entries =
+		first !== null && first <= onDay
+			? await scope.timeEntries.select((e) =>
+					and(
+						eq(e.userId, userId),
+						eq(e.overtime, true),
+						isNotNull(e.endedAt),
+						gte(e.spentOn, first),
+						lte(e.spentOn, onDay),
+					),
+				)
+			: [];
+	const overtimeMs = bankedOvertime(contracts, entries);
 	// Only days that count in pay earn: an approved week, or on or before the lock date.
 	const reasons = await lockReasonsOn(scope, userId, [...overtimeMs.keys()], { now });
+	return toilFrom({ kind, contracts, calendar, overtimeMs, reasons, requests, zone, today: onDay });
+}
+
+/**
+ * Overtime on the days `contracts` banked it, by day, in milliseconds, from
+ * `entries` of overtime: the seconds are dropped by day in `toilFrom`, as the
+ * Timesheet does.
+ */
+export function bankedOvertime(
+	contracts: readonly Contract[],
+	entries: readonly { spentOn: string; startedAt: Date; endedAt: Date | null }[],
+): Map<Day, number> {
+	const spans = bankingSpans(contracts);
+	const overtimeMs = new Map<Day, number>();
+	for (const entry of entries) {
+		const day = entry.spentOn as Day;
+		if (!spans.some((s) => s.first <= day && day <= s.last)) continue;
+		const ms = (entry.endedAt?.getTime() ?? 0) - entry.startedAt.getTime();
+		overtimeMs.set(day, (overtimeMs.get(day) ?? 0) + Math.max(0, ms));
+	}
+	return overtimeMs;
+}
+
+/** What `toilFrom` works a person's time off in lieu out from, all of it read already. */
+export interface ToilInputs {
+	kind: LeaveKind;
+	contracts: readonly Contract[];
+	calendar: Pick<LeaveCalendar, "timetable" | "holidays">;
+	/** Banked overtime by day (`bankedOvertime`). */
+	overtimeMs: ReadonlyMap<Day, number>;
+	/** Why each of those days is locked, where it is. */
+	reasons: ReadonlyMap<Day, string>;
+	/** Their pending and approved requests of the kind. */
+	requests: readonly (LeaveSpan & {
+		status: string;
+		decidedAt: Date | null;
+		createdAt: Date;
+	})[];
+	zone: string;
+	today: Day;
+}
+
+/**
+ * A person's time off in lieu on `today` from what was read: `toilOf` reads
+ * one person; payroll (TS-098f) reads everyone of a month at once and gives
+ * each person's inputs here.
+ */
+export function toilFrom(input: ToilInputs): PersonToil {
+	const { kind, contracts, calendar, overtimeMs, reasons, requests, zone, today } = input;
 	const earnings: ToilEarning[] = [];
 	const unearned: ToilEarning[] = [];
 	for (const [day, ms] of overtimeMs) {
@@ -156,7 +198,7 @@ export async function toilOf(
 		const contract = spanOn(contracts, day);
 		if (!contract) continue;
 		const terms = versionOn(contract, day);
-		const restDay = calendar.holidays.has(day) || timetable(day).minutes === 0;
+		const restDay = calendar.holidays.has(day) || calendar.timetable(day).minutes === 0;
 		const multiplierBp = overtimeMultiplierOn(terms, restDay);
 		const minutes = wholeMinutes(ms);
 		if (multiplierBp === null || minutes === 0) continue;
@@ -165,7 +207,7 @@ export async function toilOf(
 			overtimeMinutes: minutes,
 			multiplierBp,
 			expiresAfterDays: terms.toilExpiresAfterDays ?? TOIL_EXPIRES_AFTER_DAYS,
-			capMinutes: terms.toilCapMinutes ?? weekTotal(timetable(day).week),
+			capMinutes: terms.toilCapMinutes ?? weekTotal(calendar.timetable(day).week),
 		});
 	}
 
@@ -181,14 +223,14 @@ export async function toilOf(
 	}
 	return {
 		kind,
-		ledger: toilLedger(earnings, takings, onDay),
+		ledger: toilLedger(earnings, takings, today),
 		waiting,
-		banks: spans.length > 0,
+		banks: bankingSpans(contracts).length > 0,
 		earnings,
 		takings,
 		unearned,
 		calendar,
-		today: onDay,
+		today,
 	};
 }
 

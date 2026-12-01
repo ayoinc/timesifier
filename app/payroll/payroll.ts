@@ -471,6 +471,7 @@ export type Refusal =
 	| { kind: "leave"; userId: string; words: string }
 	| { kind: "expenses"; userId: string; words: string }
 	| { kind: "day_over_24"; userId: string; words: string }
+	| { kind: "day_over_limit"; userId: string; words: string }
 	| { kind: "brightpay"; userId: string; words: string };
 
 export function notEnded(month: Month): Refusal {
@@ -486,6 +487,15 @@ export function weekNotApproved(userId: string, name: string, weekStartsOn: Day)
 		kind: "week",
 		userId,
 		words: `${name}'s week of ${shortDay(weekStartsOn)} isn't approved.`,
+	};
+}
+
+/** A day holding more than its limit (D8, `dayLimit`): it blocks Submit already, and the export checks again. */
+export function dayOverLimit(userId: string, name: string, day: Day): Refusal {
+	return {
+		kind: "day_over_limit",
+		userId,
+		words: `${name}'s ${shortDay(day)} holds more than its limit.`,
 	};
 }
 

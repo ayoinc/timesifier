@@ -197,6 +197,55 @@ export async function lockReasonsOn(
 	return reasons;
 }
 
+/**
+ * `lockReasonsOn` for many people at once, for the days `first` to `last`, in
+ * two statements whatever their number: the lock date, reaching each person's
+ * days once they have ended in `zone` (D7), and their submitted and approved
+ * periods. A week returned in parts is open here, as the grid reads it.
+ * Payroll (TS-098f) reads a month of everyone's days through it.
+ */
+export async function lockReasonsOfPeople(
+	scope: OrganisationScope,
+	people: readonly { userId: string; zone: string }[],
+	first: Day,
+	last: Day,
+	now: number,
+): Promise<Map<string, Map<Day, LockReason>>> {
+	const found = new Map<string, Map<Day, LockReason>>();
+	if (people.length === 0) return found;
+	const [lockedThrough, periods] = await Promise.all([
+		lockDateOf(scope.organisationId),
+		scope.periods.select((p) =>
+			and(
+				among(
+					p.userId,
+					people.map((each) => each.userId),
+				),
+				inArray(p.status, LOCKING),
+				lte(p.startsOn, last),
+				gte(p.endsOn, first),
+			),
+		),
+	]);
+	for (const { userId, zone } of people) {
+		const reach = lockReachOf(lockedThrough, zone, now);
+		const own = periods.filter((p) => p.userId === userId);
+		const reasons = new Map<Day, LockReason>();
+		for (const day of daysFrom(first, last)) {
+			const period = own.find(({ startsOn, endsOn }) => startsOn <= day && day <= endsOn);
+			const reason = lockOf({
+				day,
+				lockedThrough: reach,
+				periodStatus: period ? PeriodStatus.parse(period.status) : null,
+				invoiced: false,
+			});
+			if (reason !== null) reasons.set(day, reason);
+		}
+		found.set(userId, reasons);
+	}
+	return found;
+}
+
 type ReturnedPeriod = { id: string; userId: string; startsOn: string; endsOn: string };
 
 /**

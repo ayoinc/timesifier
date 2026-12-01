@@ -75,51 +75,58 @@ async function flagsBetween(
 }
 
 /**
- * The flags of `userId`'s expenses in the calendar month `month`, "2026-11":
- * each claim over its category's claim limit, and each from the one that
- * takes the category's month over its month limit, under the contract in
- * force on its day. For payroll (TS-098f).
+ * The flags of the expenses of each of `userIds` in the calendar month
+ * `month`, "2026-11", by person: each claim over its category's claim limit,
+ * and each from the one that takes the category's month over its month
+ * limit, under the contract in force on its day. For payroll (TS-098f), which
+ * reads everyone of a month at once.
  */
 export async function expenseFlagsOf(
 	scope: OrganisationScope,
-	userId: string,
+	userIds: readonly string[],
 	month: string,
-): Promise<ExpenseFlag[]> {
+): Promise<Map<string, ExpenseFlag[]>> {
 	const { first, last } = monthDays(month);
-	return (await flagsBetween(scope, [userId], first, last)).get(userId) ?? [];
+	return flagsBetween(scope, userIds, first, last);
 }
 
 /**
- * `userId`'s business miles in the calendar month `month` and in the tax year
- * to its last day, and what is paid above HMRC's approved amount: from their
- * reimbursable mileage claims in pounds, since HMRC's rates are in pounds and
- * only what is paid back is a mileage allowance payment. For payroll (TS-098f).
+ * The business miles of each of `userIds` in the calendar month `month` and
+ * in the tax year to its last day, and what is paid above HMRC's approved
+ * amount: from their reimbursable mileage claims in pounds, since HMRC's
+ * rates are in pounds and only what is paid back is a mileage allowance
+ * payment. Everyone in two statements. For payroll (TS-098f).
  */
 export async function mileageOf(
 	scope: OrganisationScope,
-	userId: string,
+	userIds: readonly string[],
 	month: string,
-): Promise<MileageFigures> {
+): Promise<Map<string, MileageFigures>> {
 	const { first, last } = monthDays(month);
+	const found = new Map<string, MileageFigures>();
+	if (userIds.length === 0) return found;
 	// From the start of the tax year the month's first day is in: April's first five days are in the year before.
-	const rows = (await expensesBetween(scope, [userId], taxYearOf(first).first, last)).filter(
+	const rows = (await expensesBetween(scope, userIds, taxYearOf(first).first, last)).filter(
 		(e) => e.reimbursable && e.currency === "GBP",
 	);
 	const categories = await categoriesById(scope, [...new Set(rows.map((e) => e.categoryId))]);
-	const claims = rows.flatMap((e) => {
-		const category = categories.get(e.categoryId);
-		return category && isMileage(category) && e.quantityMilli !== null
-			? [
-					{
-						id: e.id,
-						spentOn: e.spentOn,
-						quantityMilli: e.quantityMilli,
-						amountMinor: e.amountMinor,
-					},
-				]
-			: [];
-	});
-	return mileageInMonth(claims, first, last);
+	for (const userId of userIds) {
+		const claims = rows.flatMap((e) => {
+			const category = categories.get(e.categoryId);
+			return e.userId === userId && category && isMileage(category) && e.quantityMilli !== null
+				? [
+						{
+							id: e.id,
+							spentOn: e.spentOn,
+							quantityMilli: e.quantityMilli,
+							amountMinor: e.amountMinor,
+						},
+					]
+				: [];
+		});
+		found.set(userId, mileageInMonth(claims, first, last));
+	}
+	return found;
 }
 
 /** Reimbursable expenses waiting to be accepted for payroll: their ids and what they come to. */

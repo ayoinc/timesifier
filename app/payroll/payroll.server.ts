@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { and, desc, eq, gte, isNotNull, isNull, lte, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { recordStatement } from "~/activity/activity.server";
@@ -8,23 +8,28 @@ import { type Contract, overtimeMultiplierOn } from "~/contracts/contracts";
 import { contractsOf } from "~/contracts/read.server";
 import { spanOn } from "~/contracts/spans";
 import { among, type OrganisationScope, users, uuidv7 } from "~/db";
+import { mileageInMonth } from "~/expenses/mileage";
 import { acceptedForPayrollAsked, expenseTermsOn, flagSentence } from "~/expenses/rules";
 import { expenseFlagsOf, mileageOf, waitingForPayrollOf } from "~/expenses/rules.server";
 import { dayStatus, halfDaysByDay, type LeaveCalendar } from "~/leave/days";
-import { contractBalance } from "~/leave/entitlement";
-import { LeavePay } from "~/leave/kinds";
-import { annualLeaveOf, calendarOf, leaveContext } from "~/leave/leave.server";
+import { type ContractLeave, contractBalance } from "~/leave/entitlement";
+import { leaveYearSettingsOf } from "~/leave/entitlement.server";
+import { HOLIDAY_KIND, LeavePay, LeaveStatus, TOIL_KIND } from "~/leave/kinds";
+import { calendarOf, leaveContext, publicHolidaysOf } from "~/leave/leave.server";
 import { wholeMinutes } from "~/leave/rules";
+import { daysOverOf } from "~/leave/rules.server";
 import { toilLedger } from "~/leave/toil";
-import { toilOf } from "~/leave/toil.server";
+import { bankedOvertime, bankingSpans, toilFrom } from "~/leave/toil.server";
 import { leaveYearOf } from "~/leave/years";
-import { lockReasonsOn } from "~/locks/locks.server";
+import type { LockReason } from "~/locks/locks";
+import { lockReasonsOfPeople } from "~/locks/locks.server";
 import { formatMoney } from "~/money/money";
 import { nameOrEmail } from "~/organisations/people";
 import { periodContaining } from "~/periods/periods";
 import { versionOn } from "~/schedules/schedules";
 import { addDays, type Day, dayOf, daysFrom, monthDays } from "~/time/calendar";
 import { formatDayAndTime, formatDuration, LOCALE } from "~/time/format";
+import { zoneOf } from "~/time/zones";
 
 import { type RunPerson, refusalsFor } from "./formats";
 import {
@@ -33,6 +38,7 @@ import {
 	type DetailLine,
 	DetailLines,
 	dayOver24,
+	dayOverLimit,
 	expensesWaiting,
 	type Flag,
 	type LeaveLine,
@@ -85,14 +91,17 @@ const DAY_MINUTES = 24 * 60;
 
 const isEmployee = (contract: Contract) => contract.kind !== "contractor";
 
-/** The names and email addresses of `ids`, from their accounts. */
+/** The names, email addresses and own time zones of `ids`, from their accounts. */
 async function accountsOf(ids: readonly string[]) {
-	if (ids.length === 0) return new Map<string, { name: string; email: string }>();
+	if (ids.length === 0)
+		return new Map<string, { name: string; email: string; timeZone: string | null }>();
 	const rows = await drizzle(env.DB)
-		.select({ id: users.id, name: users.name, email: users.email })
+		.select({ id: users.id, name: users.name, email: users.email, timeZone: users.timeZone })
 		.from(users)
 		.where(among(users.id, ids));
-	return new Map(rows.map((r) => [r.id, { name: nameOrEmail(r), email: r.email }]));
+	return new Map(
+		rows.map((r) => [r.id, { name: nameOrEmail(r), email: r.email, timeZone: r.timeZone }]),
+	);
 }
 
 /** The codes of the projects `ids`, with their clients' and the work packages'. */
@@ -121,14 +130,7 @@ async function codesOf(scope: OrganisationScope, projectIds: string[], packageId
  * less what approved leave and public holidays took by then; null where no
  * contract gives the year.
  */
-async function annualLeftOn(
-	scope: OrganisationScope,
-	userId: string,
-	asOf: Day,
-): Promise<number | null> {
-	const annual = await annualLeaveOf(scope, userId);
-	if (!annual) return null;
-	const { leave, settings } = annual;
+function annualLeftOn(leave: ContractLeave, asOf: Day): number | null {
 	const clipped = {
 		...leave,
 		calendar: {
@@ -139,7 +141,7 @@ async function annualLeftOn(
 			.filter((r) => r.status === "approved" && r.startsOn <= asOf)
 			.map((r) => (r.endsOn <= asOf ? r : { ...r, endsOn: asOf, endsHalf: false })),
 	};
-	return contractBalance(clipped, leaveYearOf(settings.leaveYearStarts, asOf))?.left ?? null;
+	return contractBalance(clipped, leaveYearOf(leave.settings.leaveYearStarts, asOf))?.left ?? null;
 }
 
 /** Leave of the month by kind, on working days its contracts cover. */
@@ -245,24 +247,122 @@ export async function payrollMonth(
 	const nameOf = (id: string) => accounts.get(id)?.name ?? "A former member";
 	const pays = new Map(kindRows.map((k) => [k.key, LeavePay.parse(k.pay)]));
 	const categoryNames = new Map(categories.map((c) => [c.id, c.name]));
+	const zones = payrollIds.map((userId) => ({
+		userId,
+		zone: zoneOf({ timeZone: accounts.get(userId)?.timeZone ?? null }, organisation),
+	}));
+
+	// Time off in lieu and annual leave reach back before the month: everyone's inputs in a fixed handful of statements.
+	const kindOf = (key: string) => context.kinds.find((k) => k.key === key);
+	const toilKind = kindOf(TOIL_KIND);
+	const annualKind = kindOf("annual");
+	const holidaysOn = kindOf(HOLIDAY_KIND)?.enabled ?? true;
+	const bankers = toilKind
+		? zones.filter(({ userId }) => bankingSpans(allContracts.get(userId) ?? []).length > 0)
+		: [];
+	const bankingFirst = bankers
+		.flatMap(({ userId }) => bankingSpans(allContracts.get(userId) ?? []).map((s) => s.first))
+		.sort()[0];
+	const [
+		holidayRows,
+		overtimeRows,
+		toilRequests,
+		annualRequests,
+		adjustments,
+		settings,
+		flagsByPerson,
+		mileageByPerson,
+		overLimit,
+		reasonsByPerson,
+		bankedReasons,
+	] = await Promise.all([
+		holidaysOn ? publicHolidaysOf(scope) : Promise.resolve([]),
+		bankingFirst === undefined || bankingFirst > last
+			? []
+			: scope.timeEntries.select((e) =>
+					and(
+						among(
+							e.userId,
+							bankers.map((b) => b.userId),
+						),
+						eq(e.overtime, true),
+						isNotNull(e.endedAt),
+						gte(e.spentOn, bankingFirst),
+						lte(e.spentOn, last),
+					),
+				),
+		toilKind && bankers.length > 0
+			? scope.leaveRequests.select((r) =>
+					and(
+						among(
+							r.userId,
+							bankers.map((b) => b.userId),
+						),
+						eq(r.kindId, toilKind.id),
+						inArray(r.status, ["pending", "approved"]),
+					),
+				)
+			: [],
+		annualKind && payrollIds.length > 0
+			? scope.leaveRequests.select((r) =>
+					and(
+						among(r.userId, payrollIds),
+						eq(r.kindId, annualKind.id),
+						inArray(r.status, ["pending", "approved"]),
+					),
+				)
+			: [],
+		annualKind && payrollIds.length > 0
+			? scope.leaveAdjustments.select((a) =>
+					and(among(a.userId, payrollIds), eq(a.kindId, annualKind.id)),
+				)
+			: [],
+		leaveYearSettingsOf(organisation.id),
+		expenseFlagsOf(scope, payrollIds, month),
+		mileageOf(scope, payrollIds, month),
+		daysOverOf(
+			scope,
+			payrollIds.map((userId) => ({ id: userId, userId, startsOn: first, endsOn: last })),
+			now,
+		),
+		lockReasonsOfPeople(scope, zones, first, last, now),
+		bankingFirst === undefined || bankingFirst > last
+			? new Map<string, Map<Day, LockReason>>()
+			: lockReasonsOfPeople(scope, bankers, bankingFirst, last, now),
+	]);
+	const allHolidays = new Map(holidayRows.map((h) => [h.day, h.name]));
 
 	const refusals: Refusal[] = [];
 	if (dayOf(now, organisation.timeZone) <= last) refusals.push(notEnded(month));
 
 	const people: PayrollMonth["people"] = [];
-	for (const userId of payrollIds) {
+	for (const { userId, zone } of zones) {
 		const name = nameOf(userId);
 		const contracts = employeeContracts(userId);
 		const coveredBy = (day: Day) => spanOn(contracts, day);
 		const covered = days.filter((day) => coveredBy(day) !== undefined);
 		const calendar = calendarOf(context, userId);
 		const own = entries.filter((e) => e.userId === userId);
-		const [reasons, toil, flags, mileage] = await Promise.all([
-			lockReasonsOn(scope, userId, days, { now }),
-			toilOf(scope, userId, { today: last, now }),
-			expenseFlagsOf(scope, userId, month),
-			mileageOf(scope, userId, month),
-		]);
+		const everyContract = allContracts.get(userId) ?? [];
+		const reasons = reasonsByPerson.get(userId) ?? new Map<Day, LockReason>();
+		const flags = flagsByPerson.get(userId) ?? [];
+		const mileage = mileageByPerson.get(userId) ?? mileageInMonth([], first, last);
+		const toil =
+			toilKind && bankers.some((b) => b.userId === userId)
+				? toilFrom({
+						kind: toilKind,
+						contracts: everyContract,
+						calendar: { timetable: calendar.timetable, holidays: allHolidays },
+						overtimeMs: bankedOvertime(
+							everyContract,
+							overtimeRows.filter((e) => e.userId === userId),
+						),
+						reasons: bankedReasons.get(userId) ?? new Map(),
+						requests: toilRequests.filter((r) => r.userId === userId),
+						zone,
+						today: last,
+					})
+				: null;
 		const counts = (day: Day) => {
 			const reason = reasons.get(day);
 			return reason === "approved" || reason === "locked-through";
@@ -290,6 +390,9 @@ export async function payrollMonth(
 			byDay.set(entry.spentOn, (byDay.get(entry.spentOn) ?? 0) + msOf(entry));
 		for (const [day, ms] of [...byDay].sort(([a], [b]) => (a < b ? -1 : 1))) {
 			if (ms > DAY_MINUTES * 60_000) refusals.push(dayOver24(userId, name, day));
+		}
+		for (const over of overLimit.get(userId) ?? []) {
+			if (coveredBy(over.day)) refusals.push(dayOverLimit(userId, name, over.day));
 		}
 
 		// Time, by day, kind and project: the whole minutes of each line, as a summary adds them.
@@ -440,7 +543,21 @@ export async function payrollMonth(
 				c.endsOn <= last &&
 				!coveredBy(addDays(c.endsOn, 1)),
 		);
-		const annualLeft = await annualLeftOn(scope, userId, leaving?.endsOn ?? last);
+		const annualLeft = annualKind
+			? annualLeftOn(
+					{
+						contracts: everyContract,
+						settings,
+						allowanceHalfDays: annualKind.allowanceHalfDays,
+						calendar: { timetable: calendar.timetable, holidays: allHolidays },
+						requests: annualRequests
+							.filter((r) => r.userId === userId)
+							.map((r) => ({ ...r, status: LeaveStatus.parse(r.status) })),
+						adjustments: adjustments.filter((a) => a.userId === userId),
+					},
+					leaving?.endsOn ?? last,
+				)
+			: null;
 
 		const toilFigures = toil?.banks
 			? (() => {
