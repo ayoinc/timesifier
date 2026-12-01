@@ -117,8 +117,8 @@ describe("the platform console's reads", () => {
 		const plan = await platformData.organisationPlan(database, acme.id);
 		const accounts = await platformData.platformAccounts(database, "");
 		await platformData.platformAccounts(database, "ada");
-		const account = await platformData.platformAccount(database, ada.user.id, NOW);
-		const waiting = await platformData.pendingInvitation(database, invitation, NOW);
+		const account = await platformData.platformAccount(database, ada.user.id);
+		const waiting = await platformData.pendingInvitation(database, invitation);
 		const subjects = await platformData.platformSubjectNames(database, {
 			organisationIds: [acme.id],
 			userIds: [ada.user.id],

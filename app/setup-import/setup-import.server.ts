@@ -72,7 +72,8 @@ export async function setupKnownOf(scope: OrganisationScope, now: Date): Promise
 				.where(
 					sql`${users.id} in (select user_id from memberships where organisation_id = ${scope.organisationId})`,
 				),
-			scope.invitations.select((i) => and(eq(i.status, "pending"), gt(i.expiresAt, now)), {
+			// Waiting while Better Auth would still take it: read on its clock, the real one.
+			scope.invitations.select((i) => and(eq(i.status, "pending"), gt(i.expiresAt, new Date())), {
 				orderBy: (i) => [i.createdAt],
 			}),
 			scope.projectMembers.select(),

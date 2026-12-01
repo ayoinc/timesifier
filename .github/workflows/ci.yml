@@ -5,11 +5,18 @@ on:
   push:
     branches: [main]
   # The time matrix alone (TS-124, decision 81), by hand from the Actions tab or
-  # `gh workflow run ci.yml --ref <branch>`. Every other job runs on a pull
-  # request or a push only, so this trigger adds nothing to them. The nightly
-  # `schedule` (cron "17 3 * * *") comes back once a dispatched matrix is green
-  # (TS-124b): until then a failing night would only email the owner.
+  # `gh workflow run ci.yml --ref <branch>`, at the instants after today or at
+  # those given (`-f instants="<instant> ..."`), to rerun a failed cell exactly.
+  # Every other job runs on a pull request or a push only, so this trigger adds
+  # nothing to them. The nightly `schedule` (cron "17 3 * * *") comes back once a
+  # dispatched matrix is green (TS-124b): until then a failing night would only
+  # email the owner.
   workflow_dispatch:
+    inputs:
+      instants:
+        description: Instants to run, as ISO 8601 and spaced; none for the next of each kind after today
+        required: false
+        default: ""
 
 # Read-only by default. A job that needs more asks for it by name.
 permissions:
@@ -251,10 +258,11 @@ jobs:
 
   # The time matrix (TS-124, decision 81): the tests at the instants and in the
   # zones that have broken them, nightly and by hand, never on a pull request or
-  # a push. scripts/time-matrix.sh holds the instants and zones and runs each
-  # cell: the unit tests at each instant (TEST_NOW), and the browser tests tagged
-  # @clock at each instant in each zone (E2E_NOW, E2E_TZ). The same script runs
-  # any cell on a developer's machine.
+  # a push. scripts/time-matrix.sh chooses the instants, the next of each kind
+  # after the day it runs (TS-124b), and holds the zones, and runs each cell: the
+  # unit tests at each instant (TEST_NOW), and the browser tests tagged @clock at
+  # each instant in each zone (E2E_NOW, E2E_TZ). The same script runs any cell on
+  # a developer's machine.
   time-matrix-plan:
     name: time matrix plan
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -266,8 +274,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The instants are worked out by a TypeScript script, which Node runs as it is.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      # The instants it chose are in this step's log; given ones are each checked.
       - id: plan
-        run: echo "matrix=$(scripts/time-matrix.sh --matrix)" >> "$GITHUB_OUTPUT"
+        env:
+          INSTANTS: ${{ inputs.instants }}
+        run: |
+          read -r -a given <<<"$INSTANTS"
+          matrix=$(scripts/time-matrix.sh --matrix "${given[@]}")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   time-matrix-units:
     name: time matrix units ${{ matrix.instant }}
@@ -277,6 +295,8 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      # Room for a pull request's own jobs while the matrix runs, as the browser cells leave.
+      max-parallel: 4
       matrix:
         instant: ${{ fromJSON(needs.time-matrix-plan.outputs.matrix).instant }}
     steps:

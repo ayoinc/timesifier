@@ -3,39 +3,34 @@
 # zones that have broken them, so none fails because of when it runs.
 #
 # usage: scripts/time-matrix.sh [--units | --browser] [--zones "<zone> ..."] [<instant> ...]
-#        scripts/time-matrix.sh --matrix
+#        scripts/time-matrix.sh --matrix [<instant> ...]
 #
 # For each instant, the unit tests at that instant (`TEST_NOW=<instant> pnpm
 # test`, test/clock.ts); then, for each instant in each zone, the browser tests
 # tagged @clock with the server and the page at that instant and the browser in
 # that zone (`E2E_NOW=<instant> E2E_TZ=<zone> pnpm test:e2e --grep @clock`,
-# e2e/clock.ts). With no instants, every one below; with no --zones, every zone
-# below. --units or --browser runs that layer alone. --matrix prints the
-# instants and zones as JSON, which the nightly `time-matrix` job of
-# .github/workflows/ci.yml runs one cell a job.
+# e2e/clock.ts). With no --zones, every zone below. --units or --browser runs
+# that layer alone. --matrix prints the instants and zones as JSON, which the
+# `time-matrix` jobs of .github/workflows/ci.yml run one cell a job.
+#
+# With no instants, the next of each kind after today, which
+# scripts/time-matrix-instants.ts works out from the real date (TS-124b): the
+# next Sunday early and late and the Monday after, the next month's end and the
+# next on a Saturday, the year's end and start, and half an hour either side of
+# London's next clocks going back and going forward. They are printed first. An
+# instant that has passed breaks what runs on the real clock, Better Auth's
+# expiries among them, so the instants are never fixed; an instant given here
+# reruns a failed cell exactly while it is still to come.
 #
 # Each run's output is kept under time-matrix/; the last lines are one per cell,
 # passed or failed, and the script fails if any cell did.
 set -uo pipefail
 
-# Instants in UTC. 2026-11-11 is a Wednesday, as the tests state.
-INSTANTS=(
-	2026-11-22T00:30:00Z # Sunday, early: typed time has no room before now (W08)
-	2026-11-22T23:30:00Z # Sunday, late
-	2026-11-23T00:30:00Z # Monday, early
-	2026-10-31T23:30:00Z # Saturday, the month's end
-	2026-11-30T23:30:00Z # Monday, the month's end
-	2026-12-31T23:30:00Z # Thursday, the year's end
-	2027-01-01T00:30:00Z # Friday, the year's start
-	2026-10-25T00:30:00Z # Sunday: London's clocks go back at 01:00 UTC
-	2026-10-25T01:30:00Z
-	2026-03-29T00:30:00Z # Sunday: London's clocks go forward at 01:00 UTC
-	2026-03-29T01:30:00Z
-)
 # The pipeline's zone, and zones at, ahead of and behind it.
 ZONES=(UTC Europe/London Pacific/Auckland America/Los_Angeles)
 
 layers="units browser"
+matrix=0
 instants=()
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -45,11 +40,7 @@ while [ $# -gt 0 ]; do
 		read -r -a ZONES <<<"${2:?--zones needs a list}"
 		shift
 		;;
-	--matrix)
-		node -e 'console.log(JSON.stringify({ instant: process.argv[1].split(" "), zone: process.argv[2].split(" ") }))' \
-			"${INSTANTS[*]}" "${ZONES[*]}"
-		exit 0
-		;;
+	--matrix) matrix=1 ;;
 	-*)
 		echo "unknown option: $1" >&2
 		exit 2
@@ -58,12 +49,24 @@ while [ $# -gt 0 ]; do
 	esac
 	shift
 done
-[ ${#instants[@]} -eq 0 ] && instants=("${INSTANTS[@]}")
+
+if [ ${#instants[@]} -eq 0 ]; then
+	chosen=$(node scripts/time-matrix-instants.ts) || exit 1
+	# On stderr, so --matrix's JSON stays alone on stdout.
+	printf 'The instants after today:\n%s\n\n' "$chosen" >&2
+	read -r -d '' -a instants < <(cut -d' ' -f1 <<<"$chosen")
+fi
 
 for instant in "${instants[@]}"; do
 	node -e 'if (Number.isNaN(Date.parse(process.argv[1]))) process.exit(1)' "$instant" ||
 		{ echo "not an instant: $instant" >&2; exit 2; }
 done
+
+if [ "$matrix" -eq 1 ]; then
+	node -e 'console.log(JSON.stringify({ instant: process.argv[1].split(" "), zone: process.argv[2].split(" ") }))' \
+		"${instants[*]}" "${ZONES[*]}"
+	exit 0
+fi
 
 mkdir -p time-matrix
 results=()

@@ -53,7 +53,7 @@ async function* personalFiles(userId: string, now: Date): AsyncGenerator<ZipEntr
 		.limit(1);
 	if (!person) return;
 	const [account, choices] = await Promise.all([
-		platformData.platformAccount(env.DB, userId, now),
+		platformData.platformAccount(env.DB, userId),
 		notificationChoicesOf(env.DB, userId),
 	]);
 	yield file(

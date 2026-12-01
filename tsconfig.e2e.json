@@ -19,7 +19,8 @@
 		"app/platform/paths.ts",
 		"app/browser-errors/report.ts",
 		"app/notifications/kinds.ts",
-		"app/notifications/paths.ts"
+		"app/notifications/paths.ts",
+		"app/time/calendar.ts"
 	],
 	"compilerOptions": {
 		"composite": true,

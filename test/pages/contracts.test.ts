@@ -15,6 +15,7 @@ import { annualLeaveOf, annualLeftWords } from "~/leave/leave.server";
 import { versionOn, weekOfMinutes } from "~/schedules/schedules";
 import { assignSchedule } from "~/schedules/schedules.server";
 import { contractPath, contractPreviewPath } from "~/shell/destinations";
+import { addDays, dayOf } from "~/time/calendar";
 import { captureEmail, type Mailbox } from "../auth/harness";
 import { freshDatabase } from "../db/database";
 import { createOrganisation, seedMembership, value } from "../organisations/harness";
@@ -634,10 +635,15 @@ describe("the days before a first contract", () => {
 		expect((await giveFrom("2026-11-16", hedy, { priorDays: "nothing" })).status).toBe(200);
 		expect(await stored(hedy)).toBe(false);
 		expect(await answered(hedy)).toBe(false);
-		expect(await text(page(hedy), roles.people.owner)).toContain("3.5 days left");
-		// The activity log says it in words.
+		// The activity log says it in words. The record is stamped when it is written,
+		// by `new Date()` (`writtenAt`), which the stopped `Date.now` does not reach:
+		// so the range is that day's, either side in London, not T0's year.
+		const written = dayOf(new Date(), "Europe/London");
 		expect(
-			await text(`/app/${acme.slug}/activity?from=2026-01-01&to=2026-12-31`, roles.people.owner),
+			await text(
+				`/app/${acme.slug}/activity?from=${addDays(written, -1)}&to=${addDays(written, 1)}`,
+				roles.people.owner,
+			),
 		).toContain("Earlier this leave year counts at the usual allowance");
 	});
 

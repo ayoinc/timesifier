@@ -79,11 +79,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
 
 export async function loader({ params, context }: Route.LoaderArgs) {
 	const owner = context.get(platformOwnerContext);
-	const account = await platformData.platformAccount(
-		env.DB,
-		params.accountId,
-		new Date(clock.now()),
-	);
+	const account = await platformData.platformAccount(env.DB, params.accountId);
 	if (!account) throw notFound();
 	return {
 		account: {
@@ -124,7 +120,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 	const input = await parseRequest(request, form);
 	const owner = context.get(platformOwnerContext);
 	const now = new Date(clock.now());
-	const account = await platformData.platformAccount(env.DB, params.accountId, now);
+	const account = await platformData.platformAccount(env.DB, params.accountId);
 	if (!account) throw notFound();
 	const reason = reasonOf(input.reason);
 	if (!reason) return declined(REASON_MISSING);
@@ -179,7 +175,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 		}
 
 		case "resend-invitation": {
-			const invitation = await platformData.pendingInvitation(env.DB, input.invitationId, now);
+			const invitation = await platformData.pendingInvitation(env.DB, input.invitationId);
 			const role = InvitedRole.safeParse(invitation?.role);
 			if (
 				!invitation ||

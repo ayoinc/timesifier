@@ -130,19 +130,23 @@ test("an expense is recorded with its receipt, submitted with the week, and repo
 	expect(served.headers()["content-type"]).toBe("image/png");
 	expect(Buffer.from(await served.body())).toEqual(PNG);
 
-	// A unit-priced category asks for a quantity at its price.
+	// A unit-priced category asks for a quantity at its price: HMRC's on today,
+	// 55p a mile from 6 April 2026 and 45p before (HMRC_CAR_MILEAGE_PENCE), so a
+	// run at an instant before that day finds the earlier rate.
+	const pence = (await today(page)) >= "2026-04-06" ? 55 : 45;
+	const perMile = `£${(pence / 100).toFixed(2)} per mile`;
 	await page.getByRole("button", { name: "Record expense" }).click();
 	await sheet.getByRole("button", { name: /Category/ }).click();
 	await page
 		.getByRole("listbox", { name: "Category" })
 		.getByRole("option", { name: "Mileage" })
 		.click();
-	await expect(sheet.getByText("£0.55 per mile on that day.")).toBeVisible();
+	await expect(sheet.getByText(`${perMile} on that day.`)).toBeVisible();
 	await sheet.getByLabel(/^Quantity \(mile\)/).fill("10");
 	await sheet.getByRole("button", { name: "Record" }).click();
 	await expect(sheet).toBeHidden();
-	await expect(week).toContainText("10 × £0.55 per mile");
-	await expect(page.getByRole("main")).toContainText("£18.00");
+	await expect(week).toContainText(`10 × ${perMile}`);
+	await expect(page.getByRole("main")).toContainText(`£${(12.5 + pence / 10).toFixed(2)}`);
 
 	// Submitting the week locks its expenses with its time.
 	await page.getByRole("button", { name: "Submit week" }).click();

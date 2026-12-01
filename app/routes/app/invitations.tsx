@@ -166,7 +166,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 					`That is ${addresses.length} addresses. Send at most ${MANY_MAX} at once, or import a CSV of people.`,
 				);
 			}
-			const known = await knownOf(scope, clock.now());
+			const known = await knownOf(scope);
 			const wantsTeam = input.teamId !== NO_TEAM;
 			const team = wantsTeam
 				? [...known.teams.values()].find((each) => each.id === input.teamId)

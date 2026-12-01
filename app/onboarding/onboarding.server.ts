@@ -51,8 +51,12 @@ import {
 /** How long a person's email stays taken by one run before another may send it. */
 const SENDING_STALE_MS = 10 * 60 * 1000;
 
-/** What the organisation has, as rows are decided against it. */
-export async function knownOf(scope: OrganisationScope, now: number): Promise<Known> {
+/**
+ * What the organisation has, as rows are decided against it. An invitation
+ * waits while Better Auth would still take it: its expiry is read on the real
+ * clock, as Better Auth reads it (app/time/clock.ts).
+ */
+export async function knownOf(scope: OrganisationScope): Promise<Known> {
 	const [members, invited, teams, schedules] = await Promise.all([
 		drizzle(env.DB)
 			.select({ userId: users.id, email: users.email })
@@ -60,7 +64,7 @@ export async function knownOf(scope: OrganisationScope, now: number): Promise<Kn
 			.where(
 				sql`${users.id} in (select user_id from memberships where organisation_id = ${scope.organisationId})`,
 			),
-		scope.invitations.select((i) => and(eq(i.status, "pending"), gt(i.expiresAt, new Date(now)))),
+		scope.invitations.select((i) => and(eq(i.status, "pending"), gt(i.expiresAt, new Date()))),
 		scope.teams.select(),
 		scope.workSchedules.select(),
 	]);
@@ -137,7 +141,12 @@ export async function sendInvitations(
 	}
 	const seats = room.seats;
 	const key = `quota:${invitationsKey(senderId)}`;
-	const expiresAt = new Date(now.getTime() + INVITATION_LIFETIME_SECONDS * 1000);
+	// The invitations' expiry and the sender's uses of the cap are stamped on the
+	// real clock, not `now`: Better Auth reads the one against its own clock when
+	// the invitation is taken, as it stamps the invitations it makes itself, and
+	// `usesOf` and `takeOne` count the other with it (app/time/clock.ts).
+	const stamped = Date.now();
+	const expiresAt = new Date(stamped + INVITATION_LIFETIME_SECONDS * 1000);
 	const rows = plans.map((plan) => ({ id: uuidv7(), plan }));
 	const firstId = rows[0]?.id ?? "";
 	const wrote = scope.invitations.exists((i) => eq(i.id, firstId));
@@ -151,7 +160,7 @@ export async function sendInvitations(
 			(i) => eq(i.status, "pending"),
 		)}
 		+ ${rows.length} <= ${seats}
-		and (select count(*) from verifications where identifier = ${key} and expires_at > ${now.getTime()})
+		and (select count(*) from verifications where identifier = ${key} and expires_at > ${stamped})
 		+ ${rows.length} <= ${room.cap}`;
 	const stillWaiting = fromImport
 		? sql` and ${scope.peopleImports.exists((j) => and(eq(j.id, fromImport.id), eq(j.status, "previewed")))}`
@@ -192,7 +201,7 @@ export async function sendInvitations(
 			query: drizzle(env.DB)
 				.insert(verifications)
 				.select(
-					sql`select value, ${key}, '', ${now.getTime() + INVITATIONS_PER_SENDER.seconds * 1000}, ${now.getTime()}, ${now.getTime()}
+					sql`select value, ${key}, '', ${stamped + INVITATIONS_PER_SENDER.seconds * 1000}, ${stamped}, ${stamped}
 					from ${jsonTable(rows.map(() => uuidv7()))} where ${wrote}`,
 				),
 		} as unknown as ScopedStatement<never>,
@@ -474,10 +483,9 @@ export async function previewPeopleImport(
 ): Promise<PeoplePreview | { problem: string }> {
 	const read = readPeopleFile(source);
 	if (!read.ok) return { problem: read.problem };
-	const now = clock.now();
 	const [known, room] = await Promise.all([
-		knownOf(scope, now),
-		roomFor(scope.organisationId, senderId, new Date(now)),
+		knownOf(scope),
+		roomFor(scope.organisationId, senderId, new Date(clock.now())),
 	]);
 	const outcomes = decidePeople(read.rows, known);
 	const toSend = outcomes.filter((o) => o.ok).length;

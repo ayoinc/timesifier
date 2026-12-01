@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { now, takeTestNow } from "~/time/clock";
 import { captureEmail } from "../auth/harness";
 import { freshDatabase } from "../db/database";
-import { createOrganisation } from "../organisations/harness";
-import { open, person } from "../pages/harness";
+import { accept, createOrganisation, value } from "../organisations/harness";
+import { open, person, submit } from "../pages/harness";
 
 // The Worker's clock (TS-124, decision 81): TEST_NOW, where the Worker has it,
 // is the instant every server-side read of now takes; without it, `Date`'s. The
@@ -70,5 +70,33 @@ describe("a request", () => {
 			'attachment; filename="acme-all-invoices-exported-2027-01-01.zip"',
 		);
 		await response.body?.cancel();
+	});
+
+	it("stamps an invitation's expiry and the sender's use of the cap on the real clock, which Better Auth and the cap read: one sent with TEST_NOW a month past is still taken", async () => {
+		const mailbox = captureEmail();
+		const owner = await person(mailbox, "ada@example.com");
+		await createOrganisation(owner.cookie, "Acme");
+		const invited = await person(mailbox, "grace@example.com");
+		// A run of the matrix at an instant that has passed (TS-124b).
+		Reflect.set(env, "TEST_NOW", new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString());
+
+		const sent = await submit(
+			"/app/acme/team/invitations",
+			{ intent: "many", addresses: "grace@example.com", role: "member", teamId: "none" },
+			owner,
+			{ byScript: true },
+		);
+		expect(sent.status).toBe(200);
+		const id = await value<string>("select id from invitations where email = 'grace@example.com'");
+		const expiry = await value<number>("select expires_at from invitations where id = ?", id);
+		expect(expiry).toBeGreaterThan(Date.now() + 6 * 24 * 60 * 60 * 1000);
+		const uses = await value<number>(
+			"select count(*) from verifications where identifier like 'quota:invitations:%' and expires_at > ?",
+			Date.now(),
+		);
+		expect(uses).toBe(1);
+
+		const taken = await accept(invited.cookie, id as string);
+		expect(taken.status).toBe(200);
 	});
 });

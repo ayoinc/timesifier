@@ -6,12 +6,13 @@ import type { Locator, Page } from "@playwright/test";
 
 import { contractorsPath } from "../app/contractors/paths";
 import { organisationPath } from "../app/shell/destinations";
+import { addDays } from "../app/time/calendar";
 import { newPerson, ownAddress, setName, signIn } from "./auth";
 import { SIGNED_OUT } from "./auth-state";
 import { problems } from "./axe";
 import { expect, openShell, test } from "./fixtures";
 import { createOrganisation, openMembers } from "./organisation";
-import { createProject, pastWeekday, zoneIsTheBrowsers } from "./timesheet";
+import { createProject, mondayOf, pastWeekday, zoneIsTheBrowsers } from "./timesheet";
 
 // Contractors (TS-079) in the browser: a person who owns an organisation marks
 // themselves a contractor on Team › Members with the keyboard alone, tracks
@@ -24,12 +25,16 @@ import { createProject, pastWeekday, zoneIsTheBrowsers } from "./timesheet";
 // A new person signs in and makes an organisation of their own here, through
 // the pages, so nothing here changes what another test looks at.
 
-/** Monday 5 to Sunday 11 October 2026, a week in the past. */
-const FIRST = "2026-10-05";
-const LAST = "2026-10-11";
 const NAME = "Ada Lovelace";
 
 let slug: string;
+/**
+ * Monday to Sunday of the week before the latest past weekday in the browser's
+ * zone: a whole week in the past at any instant the run is at, so the report's
+ * range does not move with the clock.
+ */
+let FIRST: string;
+let LAST: string;
 
 /** The new person's session, which every test in this file uses. */
 const OWN_SESSION = join(tmpdir(), `timesifier-contractors-${randomUUID()}.json`);
@@ -48,6 +53,8 @@ test.beforeAll(async ({ browser, baseURL }) => {
 	await createProject(page, slug, "Site");
 	// Time is tracked on a past weekday of the browser's zone, which is the person's.
 	await zoneIsTheBrowsers(page, slug);
+	FIRST = mondayOf(addDays(await pastWeekday(page), -7));
+	LAST = addDays(FIRST, 6);
 	await context.storageState({ path: OWN_SESSION });
 	await context.close();
 });

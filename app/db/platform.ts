@@ -333,12 +333,16 @@ export interface PlatformAccount extends PlatformAccountRow {
 	}[];
 }
 
-/** One account: who, their organisations and roles, recent sign-ins, live sessions and waiting invitations. */
+/**
+ * One account: who, their organisations and roles, recent sign-ins, live
+ * sessions and waiting invitations. Live and waiting are read on the real
+ * clock, which Better Auth stamps both with (app/time/clock.ts).
+ */
 export async function platformAccount(
 	database: D1Database,
 	id: string,
-	now: Date,
 ): Promise<PlatformAccount | null> {
+	const now = new Date();
 	const db = drizzle(database);
 	const [user] = await db
 		.select({
@@ -405,8 +409,12 @@ export async function platformAccount(
 	};
 }
 
-/** A pending invitation and what its message needs: never the organisation's data. */
-export async function pendingInvitation(database: D1Database, id: string, now: Date) {
+/**
+ * A pending invitation and what its message needs: never the organisation's
+ * data. Its expiry is read on the real clock, as Better Auth reads it.
+ */
+export async function pendingInvitation(database: D1Database, id: string) {
+	const now = new Date();
 	const [row] = await drizzle(database)
 		.select({
 			id: invitations.id,
