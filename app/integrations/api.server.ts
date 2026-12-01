@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { and, asc, desc, eq, gt, gte, isNull, lt, lte, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import * as z from "zod";
 import {
@@ -1328,8 +1328,13 @@ async function listWorkDays({ caller, url }: Call) {
 	if (daysFrom(from, to).length > MAX_WORK_DAYS) {
 		return problem(422, "invalid", `A range of work days is at most ${MAX_WORK_DAYS} days.`);
 	}
-	const people = peopleOf(caller.access, user_id ?? caller.user.id);
-	if (people === "none" || people === null) return json({ data: [] });
+	const asked = peopleOf(caller.access, user_id ?? caller.user.id);
+	if (asked === "none" || asked === null) return json({ data: [] });
+	// A person who has left keeps their leave (TS-150); only owners and admins read it.
+	const people = isAdministrator(caller.access.role)
+		? asked
+		: (await caller.scope.memberships.select((m) => among(m.userId, asked))).map((m) => m.userId);
+	if (people.length === 0) return json({ data: [] });
 	const context = await leaveContext(caller.scope, people, from, to);
 	const days = daysFrom(from, to);
 	return json({
@@ -1366,7 +1371,10 @@ async function listLeave({ caller, url }: Call) {
 	const perPage = paging.data.per_page;
 	const cursor = readDayCursor(paging.data.cursor);
 	// Everyone sees that a colleague is on leave, as the live status says; the
-	// kind, and requests not yet approved, only where the pages show them.
+	// kind, and requests not yet approved, only where the pages show them. A
+	// person who has left keeps their leave as the organisation's record
+	// (TS-150): only owners and admins read it, as on Reports › Leave.
+	const leaversToo = isAdministrator(caller.access.role);
 	// By the day each starts, then id; the cursor the last of the page before.
 	const requests = await caller.scope.leaveRequests.select(
 		(l) =>
@@ -1375,6 +1383,9 @@ async function listLeave({ caller, url }: Call) {
 				to ? lte(l.startsOn, to) : undefined,
 				from ? gte(l.endsOn, from) : undefined,
 				or(eq(l.status, "approved"), eq(l.userId, caller.user.id)),
+				leaversToo
+					? undefined
+					: sql`${l.userId} in (select user_id from memberships where organisation_id = ${caller.scope.organisationId})`,
 				cursor
 					? or(gt(l.startsOn, cursor.day), and(eq(l.startsOn, cursor.day), gt(l.id, cursor.id)))
 					: undefined,

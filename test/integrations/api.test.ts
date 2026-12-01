@@ -303,6 +303,34 @@ describe("the same role rules as the pages", () => {
 		expect(await kindSeenBy(await tokenFor(fin))).toBeNull();
 	});
 
+	it("members' leave reads as before for those who are not owners or admins, a manager of nobody among them", async () => {
+		const { fin, mia, max, cy } = await people();
+		await seedLeave(acme.id, max.user.id, "annual", "2026-11-16", "2026-11-16");
+		await seedLeave(acme.id, mia.user.id, "annual", "2026-11-17", "2026-11-17");
+		const whoseLeave = async (who: Person) =>
+			(
+				await json<{ data: { user: { id: string } }[] }>(
+					await api("/leave?from=2026-11-01&to=2026-11-30", await tokenFor(who)),
+				)
+			).data.map((row) => row.user.id);
+		const days = async (who: Person, of: Person) =>
+			(
+				await json<{ data: { kind: string }[] }>(
+					await api(
+						`/work_days?from=2026-11-16&to=2026-11-16&user_id=${of.user.id}`,
+						await tokenFor(who),
+					),
+				)
+			).data.map((day) => day.kind);
+		// Max manages nobody; Cy is a contractor; Fin is Finance; Mia manages Max.
+		for (const who of [fin, mia, max, cy]) {
+			expect(await whoseLeave(who), who.user.email).toEqual([max.user.id, mia.user.id]);
+		}
+		expect(await days(max, max)).toEqual(["leave"]);
+		expect(await days(mia, max)).toEqual(["leave"]);
+		expect(await days(fin, max)).toEqual(["leave"]);
+	});
+
 	it("a leaver's leave (TS-150): owners and admins read it; Finance, a manager, a member and a contractor do not", async () => {
 		const { ben, fin, mia, max, cy } = await people();
 		const leaver = await memberOfAcme("member", "lee@example.com", "Lee Leaver");
