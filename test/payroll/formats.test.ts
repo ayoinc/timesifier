@@ -119,7 +119,9 @@ const TOBY: PersonMonth = {
 		overtimePaid: [],
 		overtimeToil: 180,
 	},
-	toil: { earned: 270, taken: 225, expired: 0, balance: 45 },
+	// He took more time off in lieu than he banked, and more annual leave than his part year gave:
+	// each balance is negative, and the leaver's is taken back from his last pay.
+	toil: { earned: 270, taken: 420, expired: 0, balance: -150 },
 	leave: [
 		{
 			kind: "toil",
@@ -131,8 +133,8 @@ const TOBY: PersonMonth = {
 		},
 	],
 	holidays: [],
-	annualLeftMinutes: 6075,
-	leavingLeftMinutes: 6075,
+	annualLeftMinutes: -150,
+	leavingLeftMinutes: -150,
 	expenses: [],
 	mileage: MILEAGE_NONE,
 	flags: [{ kind: "toil_below_zero", words: "-Time off in lieu below nothing" }],
@@ -197,8 +199,14 @@ describe("the payroll files", () => {
 	it("starts every cell a spreadsheet would read as a formula with an apostrophe", () => {
 		for (const file of [genericSummary(RUN), genericDetail(RUN), brightPayHourly(RUN)]) {
 			const cells = file.split(/\r\n|,/);
-			for (const cell of cells) expect(cell).not.toMatch(/^"?[=+\-@\t\r]/);
+			// A plain negative number is a number, not a formula; anything else starting so is escaped.
+			for (const cell of cells.filter((c) => !/^-\d+(\.\d+)?$/.test(c))) {
+				expect(cell).not.toMatch(/^"?[=+\-@\t\r]/);
+			}
 		}
+		// Negative balances stay numbers: time off in lieu, annual leave left, and the leaver's.
+		expect(genericSummary(RUN)).toContain(",0.000000,-2.500000,,,0.5,");
+		expect(genericSummary(RUN)).toContain(",-2.500000,-2.500000,,0.000,");
 		expect(brightPayHourly(RUN)).toContain("\r\n'=HYPERLINK(1),Lee,'+44,");
 		expect(genericDetail(RUN)).toContain(",'=SITE,");
 		expect(genericSummary(RUN)).toContain(",'@SUM(A1),");
