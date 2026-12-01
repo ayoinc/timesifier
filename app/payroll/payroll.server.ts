@@ -21,6 +21,7 @@ import { daysOverOf } from "~/leave/rules.server";
 import { toilLedger } from "~/leave/toil";
 import { bankedOvertime, bankingSpans, toilFrom } from "~/leave/toil.server";
 import { leaveYearOf } from "~/leave/years";
+import { groupBy } from "~/lib/group";
 import type { LockReason } from "~/locks/locks";
 import { lockReasonsOfPeople } from "~/locks/locks.server";
 import { formatMoney } from "~/money/money";
@@ -266,12 +267,17 @@ export async function payrollMonth(
 	const toilKind = kindOf(TOIL_KIND);
 	const annualKind = kindOf("annual");
 	const holidaysOn = kindOf(HOLIDAY_KIND)?.enabled ?? true;
+	// Each banker's days are read from their own first banking day, not everyone's earliest.
 	const bankers = toilKind
-		? zones.filter(({ userId }) => bankingSpans(allContracts.get(userId) ?? []).length > 0)
+		? zones.flatMap((each) => {
+				const from = bankingSpans(allContracts.get(each.userId) ?? [])
+					.map((s) => s.first)
+					.sort()[0];
+				return from === undefined ? [] : [{ ...each, from }];
+			})
 		: [];
-	const bankingFirst = bankers
-		.flatMap(({ userId }) => bankingSpans(allContracts.get(userId) ?? []).map((s) => s.first))
-		.sort()[0];
+	const banks = new Set(bankers.map((b) => b.userId));
+	const bankingFirst = bankers.map((b) => b.from).sort()[0];
 	const [
 		holidayRows,
 		overtimeRows,
@@ -340,6 +346,16 @@ export async function payrollMonth(
 			: lockReasonsOfPeople(scope, bankers, bankingFirst, last, now),
 	]);
 	const allHolidays = new Map(holidayRows.map((h) => [h.day, h.name]));
+	// Each result grouped once by person, so the loop below looks a person up instead of scanning everyone's rows.
+	const byUser = <T extends { userId: string }>(rows: readonly T[]) =>
+		groupBy(rows, (r) => r.userId);
+	const entriesOf = byUser(entries);
+	const overtimeOf = byUser(overtimeRows);
+	const toilRequestsOf = byUser(toilRequests);
+	const pendingOf = byUser(pending);
+	const expensesOf = byUser(expenseRows);
+	const annualOf = byUser(annualRequests);
+	const adjustmentsOf = byUser(adjustments);
 
 	const refusals: Refusal[] = [];
 	if (dayOf(now, organisation.timeZone) <= last) refusals.push(notEnded(month));
@@ -351,23 +367,20 @@ export async function payrollMonth(
 		const coveredBy = (day: Day) => spanOn(contracts, day);
 		const covered = days.filter((day) => coveredBy(day) !== undefined);
 		const calendar = calendarOf(context, userId);
-		const own = entries.filter((e) => e.userId === userId);
+		const own = entriesOf.get(userId) ?? [];
 		const everyContract = allContracts.get(userId) ?? [];
 		const reasons = reasonsByPerson.get(userId) ?? new Map<Day, LockReason>();
 		const flags = flagsByPerson.get(userId) ?? [];
 		const mileage = mileageByPerson.get(userId) ?? mileageInMonth([], first, last);
 		const toil =
-			toilKind && bankers.some((b) => b.userId === userId)
+			toilKind && banks.has(userId)
 				? toilFrom({
 						kind: toilKind,
 						contracts: everyContract,
 						calendar: { timetable: calendar.timetable, holidays: allHolidays },
-						overtimeMs: bankedOvertime(
-							everyContract,
-							overtimeRows.filter((e) => e.userId === userId),
-						),
+						overtimeMs: bankedOvertime(everyContract, overtimeOf.get(userId) ?? []),
 						reasons: bankedReasons.get(userId) ?? new Map(),
-						requests: toilRequests.filter((r) => r.userId === userId),
+						requests: toilRequestsOf.get(userId) ?? [],
 						zone,
 						today: last,
 					})
@@ -384,7 +397,7 @@ export async function payrollMonth(
 				.map((day) => periodContaining(day, organisation.weekStartsOn).startsOn),
 		);
 		for (const week of [...weeks].sort()) refusals.push(weekNotApproved(userId, name, week));
-		for (const request of pending.filter((r) => r.userId === userId)) {
+		for (const request of pendingOf.get(userId) ?? []) {
 			refusals.push(leaveWaiting(userId, name, request.startsOn, request.endsOn));
 		}
 		const waits = waiting.get(userId);
@@ -505,9 +518,8 @@ export async function payrollMonth(
 
 		// Expenses to pay back: of a counted day, and accepted where the contract asks.
 		const allTerms = allContracts.get(userId) ?? [];
-		const reimbursed = expenseRows.filter(
+		const reimbursed = (expensesOf.get(userId) ?? []).filter(
 			(e) =>
-				e.userId === userId &&
 				counts(e.spentOn) &&
 				(!acceptedForPayrollAsked(e, expenseTermsOn(allTerms, e.spentOn)) || e.acceptedAt !== null),
 		);
@@ -559,10 +571,11 @@ export async function payrollMonth(
 						settings,
 						allowanceHalfDays: annualKind.allowanceHalfDays,
 						calendar: { timetable: calendar.timetable, holidays: allHolidays },
-						requests: annualRequests
-							.filter((r) => r.userId === userId)
-							.map((r) => ({ ...r, status: LeaveStatus.parse(r.status) })),
-						adjustments: adjustments.filter((a) => a.userId === userId),
+						requests: (annualOf.get(userId) ?? []).map((r) => ({
+							...r,
+							status: LeaveStatus.parse(r.status),
+						})),
+						adjustments: adjustmentsOf.get(userId) ?? [],
 					},
 					leaving?.endsOn ?? last,
 				)
@@ -656,7 +669,7 @@ export async function payrollMonth(
 
 	const noContract = noContractIds
 		.map((userId) => {
-			const own = entries.filter((e) => e.userId === userId);
+			const own = entriesOf.get(userId) ?? [];
 			const minutes = (overtime: boolean) =>
 				wholeMinutes(own.filter((e) => e.overtime === overtime).reduce((t, e) => t + msOf(e), 0));
 			return {
@@ -689,8 +702,10 @@ export interface RunSummary {
 	createdByName: string;
 	replacesRunId: string | null;
 	leftOut: string[];
+	/** The organisation's name when it was exported, for its file. */
 	organisationName: string;
-	exportedOn: string;
+	/** The day it was exported in the organisation's zone then, for its file's name. */
+	exportedOn: Day;
 }
 
 /** A `payroll_runs` row, as `summaryOf` reads it. */
@@ -703,10 +718,8 @@ interface RunRow {
 	createdByName: string;
 	replacesRunId: string | null;
 	leftOut: string[];
-	/** The organisation's name when it was exported, for its file. */
 	organisationName: string;
-	/** The day it was exported in the organisation's zone then, for its file's name. */
-	exportedOn: Day;
+	exportedOn: string;
 }
 
 function summaryOf(row: RunRow): RunSummary {

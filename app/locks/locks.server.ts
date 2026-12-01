@@ -13,6 +13,7 @@ import { type PartRow, partsOf, projectPartsOf, weekKey } from "~/approvals/part
 import { among, type OrganisationScope, organisationScope, organisations, users } from "~/db";
 import { dayStatus } from "~/leave/days";
 import { calendarOf, leaveContext } from "~/leave/leave.server";
+import { groupBy } from "~/lib/group";
 import { notify } from "~/notifications/notify.server";
 import { timerStopped } from "~/notifications/words";
 import { nameOrEmail } from "~/organisations/people";
@@ -198,15 +199,17 @@ export async function lockReasonsOn(
 }
 
 /**
- * `lockReasonsOn` for many people at once, for the days `first` to `last`, in
- * two statements whatever their number: the lock date, reaching each person's
- * days once they have ended in `zone` (D7), and their submitted and approved
- * periods. A week returned in parts is open here, as the grid reads it.
- * Payroll (TS-098f) reads a month of everyone's days through it.
+ * `lockReasonsOn` for many people at once, for the days `first` (or a
+ * person's own `from`, where it is later) to `last`, in two statements
+ * whatever their number: the lock date, reaching each person's days once they
+ * have ended in `zone` (D7), and their submitted and approved periods. A week
+ * returned in parts is open here, as the grid reads it. Payroll (TS-098f)
+ * reads a month of everyone's days through it, and each banker's days since
+ * their own banking began.
  */
 export async function lockReasonsOfPeople(
 	scope: OrganisationScope,
-	people: readonly { userId: string; zone: string }[],
+	people: readonly { userId: string; zone: string; from?: Day }[],
 	first: Day,
 	last: Day,
 	now: number,
@@ -227,16 +230,24 @@ export async function lockReasonsOfPeople(
 			),
 		),
 	]);
-	for (const { userId, zone } of people) {
+	const byPerson = groupBy(periods, (p) => p.userId);
+	for (const { userId, zone, from = first } of people) {
 		const reach = lockReachOf(lockedThrough, zone, now);
-		const own = periods.filter((p) => p.userId === userId);
+		// Each of the person's periods marks its own days once, so a day is a lookup.
+		const statusOn = new Map<Day, PeriodStatus>();
+		for (const period of byPerson.get(userId) ?? []) {
+			const status = PeriodStatus.parse(period.status);
+			const start = period.startsOn > from ? period.startsOn : from;
+			for (const day of daysFrom(start, period.endsOn < last ? period.endsOn : last)) {
+				if (!statusOn.has(day)) statusOn.set(day, status);
+			}
+		}
 		const reasons = new Map<Day, LockReason>();
-		for (const day of daysFrom(first, last)) {
-			const period = own.find(({ startsOn, endsOn }) => startsOn <= day && day <= endsOn);
+		for (const day of daysFrom(from, last)) {
 			const reason = lockOf({
 				day,
 				lockedThrough: reach,
-				periodStatus: period ? PeriodStatus.parse(period.status) : null,
+				periodStatus: statusOn.get(day) ?? null,
 				invoiced: false,
 			});
 			if (reason !== null) reasons.set(day, reason);

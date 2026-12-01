@@ -3,6 +3,7 @@ import { and, eq, gte, isNull, lte, ne, or } from "drizzle-orm";
 import { recordStatementWhen } from "~/activity/activity.server";
 import { contractsOf } from "~/contracts/read.server";
 import { among, type OrganisationScope } from "~/db";
+import { groupBy } from "~/lib/group";
 import { formatMoney, type Money, totalsByCurrency } from "~/money/money";
 import { type Access, mayAcceptForPayroll, maySeePayOf, maySeeRates } from "~/organisations/access";
 import { type Day, monthDays } from "~/time/calendar";
@@ -62,10 +63,11 @@ async function flagsBetween(
 	const within = new Set(
 		rows.filter((e) => e.spentOn >= first && e.spentOn <= last).map((e) => e.id),
 	);
+	const byPerson = groupBy(rows, (e) => e.userId);
 	for (const userId of userIds) {
 		const theirs = contracts.get(userId) ?? [];
 		const own = expenseFlags(
-			rows.filter((e) => e.userId === userId),
+			byPerson.get(userId) ?? [],
 			(day) => expenseTermsOn(theirs, day),
 			currency,
 		).filter((flag) => within.has(flag.expenseId));
@@ -110,10 +112,11 @@ export async function mileageOf(
 		(e) => e.reimbursable && e.currency === "GBP",
 	);
 	const categories = await categoriesById(scope, [...new Set(rows.map((e) => e.categoryId))]);
+	const byPerson = groupBy(rows, (e) => e.userId);
 	for (const userId of userIds) {
-		const claims = rows.flatMap((e) => {
+		const claims = (byPerson.get(userId) ?? []).flatMap((e) => {
 			const category = categories.get(e.categoryId);
-			return e.userId === userId && category && isMileage(category) && e.quantityMilli !== null
+			return category && isMileage(category) && e.quantityMilli !== null
 				? [
 						{
 							id: e.id,
@@ -161,10 +164,11 @@ export async function waitingForPayrollOf(
 		),
 		contractsOf(scope, userIds),
 	]);
+	const byPerson = groupBy(rows, (e) => e.userId);
 	for (const userId of userIds) {
 		const theirs = contracts.get(userId) ?? [];
-		const own = rows.filter(
-			(e) => e.userId === userId && acceptedForPayrollAsked(e, expenseTermsOn(theirs, e.spentOn)),
+		const own = (byPerson.get(userId) ?? []).filter((e) =>
+			acceptedForPayrollAsked(e, expenseTermsOn(theirs, e.spentOn)),
 		);
 		if (own.length === 0) continue;
 		waiting.set(userId, {
