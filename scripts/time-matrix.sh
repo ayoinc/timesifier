@@ -91,10 +91,12 @@ cell() {
 # passes (playwright.config.ts, E2E_PASS): in one pass the tests that seed the
 # database bring in every other Chromium test, which --grep does not narrow.
 # The second runs even when the first failed, and serves the build it left.
+# Each pass keeps its traces in a folder of its own: Playwright empties its
+# output folder as it starts, so the second would delete the first's.
 browser() {
-	E2E_PASS=first pnpm test:e2e --grep @clock
+	E2E_PASS=first pnpm test:e2e --grep @clock --output test-results/first
 	local first=$?
-	E2E_PASS=seeded pnpm test:e2e --grep @clock
+	E2E_PASS=seeded pnpm test:e2e --grep @clock --output test-results/seeded
 	local seeded=$?
 	[ "$first" -eq 0 ] && [ "$seeded" -eq 0 ]
 }

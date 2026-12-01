@@ -297,6 +297,9 @@ test("with the keyboard alone: arrows move between days, Enter opens a day, a sl
 	await focusIn(trackSheet(page));
 	await page.keyboard.press("Escape");
 	await expect(trackSheet(page)).toBeHidden();
+	// React Aria gives the focus back to the slot in a frame after the sheet has
+	// gone; a key pressed before it lands on the page, not the grid.
+	await expect(focused(page)).toHaveAccessibleName(/^New entry, .*, from 11:00$/);
 
 	// Home leads back to the first day's head, which says what is left of a working day (TS-095).
 	await page.keyboard.press("Home");
