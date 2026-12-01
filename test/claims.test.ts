@@ -78,6 +78,7 @@ import { LOCK_LABELS } from "~/locks/locks";
 import { NOTIFICATION_RETENTION_DAYS } from "~/notifications/kinds";
 import {
 	type Access,
+	activityScopeOf,
 	mayChangeContractOf,
 	mayChangeExpensesOf,
 	mayChangeTimeOf,
@@ -556,6 +557,8 @@ it("Who sees what names every role, and says of each what access.ts lets it do",
 	).toBe(false);
 	expect(mayManageIntegrations("finance")).toBe(false);
 	expect(maySeeLeaveKindOf(as("finance", [colleague]), colleague)).toBe(true);
+	// Finance reads every record in the activity log, which names the kind of each request for leave, for payroll.
+	expect(activityScopeOf(as("finance"))).toEqual({ everyone: true });
 
 	// A manager, of any role, sees and decides for the people of their teams, never for themselves, and no money.
 	const manager = as("member", [colleague]);
@@ -607,8 +610,9 @@ it("Who sees what names every role, and says of each what access.ts lets it do",
 		const text = words(await page(path));
 		expect(text, path).toContain("Nobody changes another person's time entries or expenses");
 		expect(text, path).toContain(
-			"That a colleague is on leave, but not which kind, unless Finance manages their team",
+			"Which kind of leave each colleague is on, for payroll, in the activity log; elsewhere that a colleague is on leave, but not which kind, unless Finance manages their team",
 		);
+		expect(text, path).toContain("This version 1 December 2026");
 		expect(text, path).toContain(
 			"never their own. A manager sees no rate, pay, invoice or estimate.",
 		);
@@ -1307,8 +1311,8 @@ it("the company's mail is received by Cloudflare and kept by Google in Gmail, wi
 	}
 });
 
-it("the data processing agreement binds by contract only the sub-processor it has a contract with, and is the version of 30 November 2026", async () => {
-	expect(DPA_VERSION).toEqual({ date: "2026-11-30", inWords: "30 November 2026" });
+it("the data processing agreement binds by contract only the sub-processor it has a contract with, and is the version of 1 December 2026", async () => {
+	expect(DPA_VERSION).toEqual({ date: "2026-12-01", inWords: "1 December 2026" });
 	const processor = await part(DPA_PATH, "processor");
 	expect(processor).not.toContain("binds each sub-processor");
 	expect(processor).toContain(
@@ -1324,6 +1328,13 @@ it("the data processing agreement binds by contract only the sub-processor it ha
 	// Sick leave is stored, and is data concerning health (TS-150): the agreement says so.
 	expect(text).toContain(
 		"One kind is data concerning health, a special category of personal data (Article 9): that a person is or was on sick leave, and when, as their requests for leave say.",
+	);
+	// Finance reads the kind too, in the activity log, for payroll (decision 86).
+	expect(text).toContain(
+		"Only the person, the managers of their teams, owners and admins, and Finance, for payroll, read which kind of leave a person is on.",
+	);
+	expect(text).not.toContain(
+		"Only the person, the managers of their teams, owners and admins read",
 	);
 	expect(text).toContain(
 		"contracts, leave, requests for work and the activity log are kept for as long as an employer's pay, holiday, minimum wage and working time records must be, then deleted, unless an owner or admin holds the person's records.",

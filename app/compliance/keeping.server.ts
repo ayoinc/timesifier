@@ -95,6 +95,18 @@ export async function holdsOf(scope: OrganisationScope): Promise<HoldLine[]> {
 }
 
 /**
+ * The tables whose rows of a person the organisation keeps after they leave,
+ * each with an index led by `(organisation_id, user_id)`.
+ */
+const KEPT_OF_A_PERSON = [
+	"time_entries",
+	"expenses",
+	"contracts",
+	"leave_requests",
+	"work_requests",
+] as const;
+
+/**
  * The people whose records may be held: every member, and everybody who left
  * with records the organisation keeps (time, expenses, contracts, leave or
  * requests for work), by name.
@@ -102,25 +114,43 @@ export async function holdsOf(scope: OrganisationScope): Promise<HoldLine[]> {
 export async function holdablePeople(
 	scope: OrganisationScope,
 ): Promise<{ id: string; name: string; isMember: boolean }[]> {
-	// Six tables, each read by its organisation's index, in two statements (D1
-	// allows few terms in a compound select); the scope's accessors would read
-	// every row to find a handful of people.
-	const read = (tables: readonly string[]) =>
-		env.DB.prepare(
-			tables
-				.map((table) => `select user_id from ${table} where organisation_id = ?1`)
-				.join(" union "),
-		).bind(scope.organisationId);
-	const found = await env.DB.batch<{ user_id: string }>([
-		read(["memberships", "time_entries", "expenses"]),
-		read(["contracts", "leave_requests", "work_requests"]),
-	]);
-	const ids = [...new Set(found.flatMap((r) => r.results.map((row) => row.user_id)))];
+	// Each table's people by a loose index scan: from its lowest user_id, each
+	// step seeks the next one up on the table's `(organisation_id, user_id, …)`
+	// index, so a table costs about as many rows read as it has people, however
+	// many entries they have. The scope's accessors would read every row.
+	const found = await env.DB.batch<{ user_id: string }>(
+		KEPT_OF_A_PERSON.map((table) =>
+			env.DB.prepare(
+				`with recursive people(user_id) as (
+					select (select user_id from ${table} where organisation_id = ?1 order by user_id limit 1)
+					union all
+					select (select user_id from ${table} where organisation_id = ?1 and user_id > people.user_id order by user_id limit 1)
+					from people where people.user_id is not null
+				)
+				select user_id from people where user_id is not null`,
+			).bind(scope.organisationId),
+		),
+	);
 	const members = new Set((await scope.memberships.select()).map((m) => m.userId));
+	const ids = [
+		...new Set([...members, ...found.flatMap((r) => r.results.map((row) => row.user_id))]),
+	];
 	const names = await namesOf(ids);
 	return ids
 		.map((id) => ({ id, name: names.get(id) ?? "A former member", isMember: members.has(id) }))
 		.sort((a, b) => a.name.localeCompare(b.name, "en") || (a.id < b.id ? -1 : 1));
+}
+
+/** Whether `userId` is a member of the organisation or left records it keeps: one index seek a table. */
+async function keepsRecordsOf(scope: OrganisationScope, userId: string): Promise<boolean> {
+	const found = await env.DB.prepare(
+		`select ${["memberships", ...KEPT_OF_A_PERSON]
+			.map((table) => `exists (select 1 from ${table} where organisation_id = ?1 and user_id = ?2)`)
+			.join(" or ")} as kept`,
+	)
+		.bind(scope.organisationId, userId)
+		.first<{ kept: number }>();
+	return found?.kept === 1;
 }
 
 /** What placing a hold came to. */
@@ -139,26 +169,39 @@ export async function placeHold(
 	reason: string,
 	now: Date,
 ): Promise<Placed> {
-	if (!(await holdablePeople(scope)).some((p) => p.id === userId)) {
-		return { ok: false, reason: "unknown" };
-	}
+	if (!(await keepsRecordsOf(scope, userId))) return { ok: false, reason: "unknown" };
 	const [open] = await scope.recordHolds.select(
 		(h) => and(eq(h.userId, userId), isNull(h.liftedAt)),
 		{ limit: 1 },
 	);
 	if (open) return { ok: false, reason: "held" };
 	const id = uuidv7();
-	await scope.batch([
-		scope.recordHolds.statements.insert({ id, userId, reason, placedBy: actorId, placedAt: now }),
-		recordStatement(
-			scope,
-			actorId,
-			"record_hold.placed",
-			{ type: "record_hold", id, ownerId: null },
-			changes(null, { userId, reason }, ["userId", "reason"]),
-		),
-	]);
+	try {
+		await scope.batch([
+			scope.recordHolds.statements.insert({ id, userId, reason, placedBy: actorId, placedAt: now }),
+			recordStatement(
+				scope,
+				actorId,
+				"record_hold.placed",
+				{ type: "record_hold", id, ownerId: null },
+				changes(null, { userId, reason }, ["userId", "reason"]),
+			),
+		]);
+	} catch (error) {
+		// Another hold on them was placed since the check: `record_holds_one_open_per_person` refused this one, and the batch wrote nothing.
+		if (isOpenHoldClash(error)) return { ok: false, reason: "held" };
+		throw error;
+	}
 	return { ok: true };
+}
+
+/** Whether `error`, or one of its causes, is the index allowing one open hold a person refusing another. */
+function isOpenHoldClash(error: unknown): boolean {
+	const clash = /UNIQUE constraint failed: record_holds\.organisation_id, record_holds\.user_id/;
+	for (let at: unknown = error; at instanceof Error; at = at.cause) {
+		if (clash.test(at.message)) return true;
+	}
+	return false;
 }
 
 /** Lifts the open hold `holdId` at `now`; false when there is none to lift. */

@@ -58,8 +58,8 @@ export function loader() {
 /** The first version of the page. */
 const FIRST = { date: "2026-11-23", inWords: "23 November 2026" };
 
-/** This version of the page: records kept by retention class, and holds (TS-150). */
-const VERSION = { date: "2026-11-30", inWords: "30 November 2026" };
+/** This version of the page: Finance reads the kind of leave in the activity log, for payroll (TS-150). */
+const VERSION = { date: "2026-12-01", inWords: "1 December 2026" };
 
 export default function Security({ loaderData: { operator, ico } }: Route.ComponentProps) {
 	return (
