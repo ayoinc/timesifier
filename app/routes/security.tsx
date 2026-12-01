@@ -159,6 +159,11 @@ export default function Security({ loaderData: { operator, ico } }: Route.Compon
 						year of its last day; sick and parental leave {ABSENCE_KEEP_YEARS} years after. By a job
 						that runs every day.
 					</Row>
+					<Row term="Payroll exports">
+						Each is deleted, whole, on 5 April {PAY_CLASS_KEEP_YEARS} years after the end of the tax
+						year its month ends in, by a job that runs every day; never while it holds anybody whose
+						records are held.
+					</Row>
 					<Row term="Holds">
 						While an owner or admin holds a person's records, nothing of theirs is deleted for its
 						age.

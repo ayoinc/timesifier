@@ -24,6 +24,7 @@ import {
 	mayManageRates,
 	mayManageTasks,
 	mayReopenPeriods,
+	mayRunPayroll,
 	maySeeExpensesOf,
 	maySeeLeaveKindOf,
 	maySeeRates,
@@ -31,6 +32,7 @@ import {
 	timeScopeOf,
 } from "~/organisations/access";
 import type { Role } from "~/organisations/roles";
+import { payrollRunPath } from "~/payroll/paths";
 import { saveReport } from "~/reports/saved.server";
 import { startSetupImport } from "~/setup-import/setup-import.server";
 import { contractPath, contractPreviewPath } from "~/shell/destinations";
@@ -693,6 +695,27 @@ const ROLE_TABLE: Record<string, Row> = {
 			post: by<Post>("done", "done", "done", 404, 404),
 		},
 	},
+	// Payroll (TS-098f, decision 90): owners, admins and Finance open it and
+	// export a month. January 2025 has ended whenever this runs, and nobody here
+	// has a contract, so nothing stops it. A run's file is 404 to everyone here,
+	// as there is none; test/pages/payroll.test.ts downloads a made one by role.
+	"routes/app/reports.payroll": {
+		address: () => `${REPORTS_AT}/payroll?month=2025-01`,
+		page: by(200, 200, 200, 404, 404),
+		form: {
+			fields: () => ({ intent: "export", month: "2025-01", format: "generic" }),
+			made: async (w) =>
+				(await count(
+					"select count(*) from payroll_runs where organisation_id = ? and month = '2025-01'",
+					w.acme.id,
+				)) === 1,
+			post: by<Post>("done", "done", "done", 404, 404),
+		},
+	},
+	"routes/app/reports.payroll-run": {
+		address: (w) => payrollRunPath("acme", w.acme.id),
+		page: every(404),
+	},
 	// Saved reports: each person's own, whatever their role.
 	"routes/app/reports.saved": {
 		page: every(200),
@@ -1037,6 +1060,7 @@ describe("the rules inside the destinations", () => {
 		["sees rates", (a) => maySeeRates(a.role), of(T, T, T, T, F, F)],
 		["sets rates", (a) => mayManageRates(a.role), of(T, T, T, T, F, F)],
 		["invoices", (a) => mayInvoice(a.role), of(T, T, T, T, F, F)],
+		["runs payroll", (a) => mayRunPayroll(a.role), of(T, T, T, T, F, F)],
 		["manages clients", (a) => mayManageClients(a.role), of(T, T, F, F, F, F)],
 		["manages tasks", (a) => mayManageTasks(a.role), of(T, T, F, F, F, F)],
 		["manages integrations", (a) => mayManageIntegrations(a.role), of(T, T, F, F, F, F)],

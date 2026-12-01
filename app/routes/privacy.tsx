@@ -711,6 +711,11 @@ export default function Privacy({
 								leave is. Each by a job that runs every day.
 							</li>
 							<li>
+								An export of a month's payroll is kept, whole, until 5 April {PAY_CLASS_KEEP_YEARS}{" "}
+								years after the end of the tax year its month ends in, as an employer's pay records
+								must be, and then deleted by a job that runs every day.
+							</li>
+							<li>
 								An owner or admin can hold a person's records, saying why, for example while a
 								tribunal claim is open. While the hold is open, nothing of that person's is deleted
 								for its age.

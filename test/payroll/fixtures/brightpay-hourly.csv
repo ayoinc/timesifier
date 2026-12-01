@@ -1,0 +1,3 @@
+Employee first name,Employee surname,Employee works number,Payment 1 - Number of normal hours,Payment 1 - Number of time and a half hours,Payment 1 - Number of time and a third hours,Payment 1 - Number of time and a quarter hours,Payment 1 - Number of double time hours,Payment 1 - Number of triple time hours,Payment 1 - Number of quadruple time hours,Addition 1 - Description,Addition 1 - Amount,Addition 1 - Is tax deductible,Addition 1 - Is NIC deductible
+Bea,Hartley,W-001,18.750000,2.000000,,,3.000000,,,Expenses to reimburse,55.49,No,No
+'=HYPERLINK(1),Lee,'+44,,,,,,,,,,,
