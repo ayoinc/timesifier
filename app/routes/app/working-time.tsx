@@ -46,6 +46,7 @@ import { TeamTabs } from "~/teams/TeamTabs";
 import { viewedPeriod } from "~/teams/viewed-period.server";
 import { periodLabel, WEEK_PARAM } from "~/teams/words";
 import { Day } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDayWithYear, formatDuration } from "~/time/format";
 
 import type { Route } from "./+types/working-time";
@@ -77,7 +78,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	// Finance as such manages nobody here: Team is not shown to it, and nor is this.
 	if (!scoped.everyone && scoped.people.length === 0) throw notFound();
 	const scope = organisationScope(env.DB, organisation.id);
-	const now = Date.now();
+	const now = clock.now();
 	const viewed = await viewedPeriod(membership, new URL(request.url), 0, now);
 	const { startsOn, endsOn } = viewed.period;
 	const [people, held, others] = await Promise.all([
@@ -185,7 +186,14 @@ export async function action({ request, context }: Route.ActionArgs) {
 		decision = { kind: "acknowledge", note: input.note };
 	}
 	const alone = finding.userId === user.id;
-	const decided = await decideFinding(scope, user.id, finding, decision, alone, new Date());
+	const decided = await decideFinding(
+		scope,
+		user.id,
+		finding,
+		decision,
+		alone,
+		new Date(clock.now()),
+	);
 	if (!decided) return declined("That finding has been decided already. Nothing was changed.", 409);
 	return done(
 		decision.kind === "acknowledge"

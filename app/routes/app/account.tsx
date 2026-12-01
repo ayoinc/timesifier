@@ -86,7 +86,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const { role, user, organisation } = membership;
 	const scope = organisationScope(env.DB, organisation.id);
 	// A year back from today, for their working time findings: a day either way is no matter.
-	const yearAgo = addDays(dayOf(Date.now(), organisation.timeZone), -365);
+	const yearAgo = addDays(dayOf(clock.now(), organisation.timeZone), -365);
 	const [
 		organisations,
 		ownZone,

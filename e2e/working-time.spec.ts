@@ -8,6 +8,7 @@ import { workingTimePath } from "../app/shell/destinations";
 import { newPerson, ownAddress, setName, signIn, TIME_WITH_TURNS } from "./auth";
 import { SIGNED_OUT } from "./auth-state";
 import { EMPTY_INPUT, OVER_SEVERAL_ELEMENTS, problems, UNDER_AN_OVERLAY } from "./axe";
+import { testNow } from "./clock";
 import { expect, openShell, test } from "./fixtures";
 import { createOrganisation } from "./organisation";
 
@@ -51,7 +52,7 @@ function sql(command: string): string {
 /** Gives the organisation `slug` Linus, a member, with two open 48-hour findings. */
 function seed(slug: string) {
 	const linus = randomUUID();
-	const now = Date.now();
+	const now = testNow();
 	const organisation = `(select id from organisations where slug = '${slug}')`;
 	const finding = (openedOn: string, average: number) =>
 		`insert into compliance_findings (id, organisation_id, user_id, "check", opened_on, window_starts_on, window_ends_on, figures, status, raised_at, updated_at) values ('${randomUUID()}', ${organisation}, '${linus}', 'average_48', '${openedOn}', '${openedOn}', '${openedOn}', '{"averageMinutes":${average},"weeks":17}', 'open', ${now}, ${now});`;
