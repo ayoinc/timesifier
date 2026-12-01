@@ -10,7 +10,7 @@ import {
 import { KindKey, LeavePay } from "~/leave/kinds";
 import { BASIS_POINTS } from "~/money/money";
 import { addDays, Day, monthDays } from "~/time/calendar";
-import { formatMonth, LOCALE } from "~/time/format";
+import { formatDayAndTime, formatMonth, LOCALE } from "~/time/format";
 
 /**
  * The monthly payroll export (TS-098f, decision 90; research/contracts-model.md
@@ -83,6 +83,28 @@ export function shortRange(first: Day, last: Day): string {
 	if (first.slice(0, 7) !== last.slice(0, 7)) return `${shortDay(first)} to ${shortDay(last)}`;
 	const dayOnly = (day: Day) => shortDay(day).split(" ").slice(0, 2).join(" ");
 	return `${dayOnly(first)} to ${dayOnly(last)}`;
+}
+
+/**
+ * The warning of a reopened week or a changed contract whose days a run
+ * already holds (section 4, "Reopening is allowed and warned"): each month's
+ * latest such run, by when it was made in `zone`, and that the next export
+ * lists the change. Null where no run holds them.
+ */
+export function exportedSentence(
+	runs: readonly { month: Month; at: number }[],
+	zone: string,
+): string | null {
+	const [first, ...more] = [...runs].sort((a, b) => (a.month < b.month ? -1 : 1));
+	if (!first) return null;
+	const when = (run: { at: number }) => formatDayAndTime(run.at, zone);
+	const exported = [
+		`${monthWords(first.month)}'s payroll was exported on ${when(first)}`,
+		...more.map((run) => `${monthWords(run.month)}'s on ${when(run)}`),
+	].join(", and ");
+	return more.length === 0
+		? `${exported}. Export it again to send the change: the next export lists what changed.`
+		: `${exported}. Export them again to send the change: the next exports list what changed.`;
 }
 
 /** What a person's row may be flagged with (section 4, "Flags"). */

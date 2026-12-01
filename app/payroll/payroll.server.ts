@@ -40,10 +40,12 @@ import {
 	dayOver24,
 	dayOverLimit,
 	expensesWaiting,
+	exportedSentence,
 	type Flag,
 	type LeaveLine,
 	leaveWaiting,
 	type Month,
+	monthOf,
 	notEnded,
 	PayrollFormat,
 	PersonMonth,
@@ -704,6 +706,43 @@ export async function runsOf(scope: OrganisationScope, month: Month): Promise<Ru
 		orderBy: (r) => [desc(r.createdAt), desc(r.id)],
 	});
 	return rows.map(summaryOf);
+}
+
+/**
+ * What a reopened week or a changed contract warns where a run already holds
+ * the person's days from `first` to `last` (null: on, with no end): the latest
+ * run of each month it touches that holds them (section 4, "Reopening is
+ * allowed and warned"). Null where no run does.
+ */
+export async function exportedWarning(
+	scope: OrganisationScope,
+	zone: string,
+	userId: string,
+	first: Day,
+	last: Day | null,
+): Promise<string | null> {
+	const held = await scope.payrollRunPeople.select((p) => eq(p.userId, userId));
+	if (held.length === 0) return null;
+	const rows = await scope.payrollRuns.select(
+		(r) =>
+			and(
+				among(
+					r.id,
+					held.map((p) => p.runId),
+				),
+				gte(r.month, monthOf(first)),
+				last === null ? undefined : lte(r.month, monthOf(last)),
+			),
+		{ orderBy: (r) => [desc(r.createdAt), desc(r.id)] },
+	);
+	const latest = new Map<Month, number>();
+	for (const row of rows) {
+		if (!latest.has(row.month)) latest.set(row.month, row.createdAt.getTime());
+	}
+	return exportedSentence(
+		[...latest].map(([month, at]) => ({ month, at })),
+		zone,
+	);
 }
 
 /** The people of the run `runId`, as its files read them, in the order it wrote them. */

@@ -9,11 +9,13 @@ import {
 	dayOver24,
 	dayOverLimit,
 	expensesWaiting,
+	exportedSentence,
 	FORMAT_LABELS,
 	leaveWaiting,
 	notEnded,
 	weekNotApproved,
 } from "~/payroll/payroll";
+import { contractPath } from "~/shell/destinations";
 import { captureEmail, type Mailbox } from "../auth/harness";
 import { freshDatabase } from "../db/database";
 import { createOrganisation, seedMembership, value } from "../organisations/harness";
@@ -322,5 +324,93 @@ describe("runs and changes", () => {
 		// The first run downloads as it did: made again from the figures it kept.
 		const again = await open(payrollRunPath("acme", firstId), katherine);
 		expect(new Uint8Array(await again.arrayBuffer())).toEqual(firstBytes);
+	});
+});
+
+describe("reopening is allowed and warned", () => {
+	/** What Ada is told after November's export, made at AFTER. */
+	async function warning() {
+		const zone =
+			(await value<string>("select time_zone from organisations where id = ?", acme.id)) ?? "";
+		return exportedSentence([{ month: "2026-11", at: AFTER }], zone) ?? "";
+	}
+
+	it("on Approvals: reopening a week a run holds says which run, and that the next export lists the change", async () => {
+		expect((await exportNovember(katherine)).status).toBe(200);
+		const periodId =
+			(await value<string>(
+				"select id from periods where user_id = ? and starts_on = '2026-11-09'",
+				linus.user.id,
+			)) ?? "";
+		const reopened = await submit(
+			"/app/acme/approvals",
+			{ intent: "reopen", periodId, comment: "Wrong project on Tuesday" },
+			ada,
+			{ byScript: true },
+		);
+		expect(reopened.status).toBe(200);
+		const said = await reopened.text();
+		expect(said).toContain("Timesheet reopened. It is back with them to change.");
+		expect(said).toContain(await warning());
+		expect(await warning()).toMatch(
+			/^November 2026's payroll was exported on .+\. Export it again to send the change: the next export lists what changed\.$/,
+		);
+		expect(await value<string>("select status from periods where id = ?", periodId)).not.toBe(
+			"approved",
+		);
+		// The export is refused until the week is approved again.
+		expect((await exportNovember(katherine)).status).toBe(409);
+	});
+
+	it("on Approvals: a week no run holds is reopened without a warning", async () => {
+		const periodId =
+			(await value<string>(
+				"select id from periods where user_id = ? and starts_on = '2026-11-09'",
+				linus.user.id,
+			)) ?? "";
+		const reopened = await submit(
+			"/app/acme/approvals",
+			{ intent: "reopen", periodId, comment: "Wrong project on Tuesday" },
+			ada,
+			{ byScript: true },
+		);
+		expect(reopened.status).toBe(200);
+		expect(await reopened.text()).not.toContain("payroll was exported");
+	});
+
+	it("on a contract: changing it from a day a run holds warns; from a later day it doesn't", async () => {
+		expect((await exportNovember(katherine)).status).toBe(200);
+		const contractId =
+			(await value<string>("select id from contracts where user_id = ?", hedy.user.id)) ?? "";
+		const change = (from: string) =>
+			submit(
+				contractPath("acme", hedy.user.id),
+				{
+					intent: "change",
+					contractId,
+					from,
+					kind: "permanent",
+					payBasis: "hourly",
+					pay: "16.00",
+					currency: "GBP",
+					overtimePay: "unpaid",
+					worksNumber: "W-200",
+				},
+				ada,
+				{ byScript: true },
+			);
+		const within = await change("2026-11-16");
+		expect(within.status).toBe(200);
+		const said = await within.text();
+		expect(said).toContain("The contract is changed, from");
+		expect(said).toContain(await warning());
+		// The next preview names what moved for Hedy.
+		expect(await textAt(NOVEMBER, katherine)).toMatch(
+			/Changed since the export of .+? at \d\d:\d\d: Pay/,
+		);
+
+		const later = await change("2026-12-07");
+		expect(later.status).toBe(200);
+		expect(await later.text()).not.toContain("payroll was exported");
 	});
 });

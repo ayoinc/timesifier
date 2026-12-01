@@ -80,6 +80,7 @@ import { type Membership, membershipContext } from "~/organisations/membership.s
 import { declined, done } from "~/organisations/outcome.server";
 import { nameOrEmail, shownName } from "~/organisations/people";
 import { NOT_ALLOWED } from "~/organisations/problems";
+import { exportedWarning } from "~/payroll/payroll.server";
 import { PERIOD_COMMENT_MAX_LENGTH, periodContaining } from "~/periods/periods";
 import { destination, destinationPath } from "~/shell/destinations";
 import { TEXT_LINK } from "~/shell/links";
@@ -817,21 +818,37 @@ export async function action({ request, context }: Route.ActionArgs) {
 		case "reopen": {
 			const comment = Comment.safeParse(input.comment);
 			if (!comment.success) return declined(COMMENT_PROBLEM);
-			return input.intent === "return"
-				? outcome(
-						await decide(scope, access, input.periodId, {
-							action: "returned",
-							comment: comment.data,
-						}),
-						"Timesheet returned. They can change it and submit it again.",
+			if (input.intent === "return") {
+				return outcome(
+					await decide(scope, access, input.periodId, {
+						action: "returned",
+						comment: comment.data,
+					}),
+					"Timesheet returned. They can change it and submit it again.",
+				);
+			}
+			const decided = await decide(scope, access, input.periodId, {
+				action: "reopened",
+				comment: comment.data,
+			});
+			// Reopening a week a payroll run holds is allowed, and warned (TS-098f).
+			const [period] =
+				decided.result === "done"
+					? await scope.periods.select((p) => eq(p.id, input.periodId), { limit: 1 })
+					: [];
+			const warning = period
+				? await exportedWarning(
+						scope,
+						membership.organisation.timeZone,
+						period.userId,
+						period.startsOn,
+						period.endsOn,
 					)
-				: outcome(
-						await decide(scope, access, input.periodId, {
-							action: "reopened",
-							comment: comment.data,
-						}),
-						"Timesheet reopened. It is back with them to change.",
-					);
+				: null;
+			return outcome(
+				decided,
+				["Timesheet reopened. It is back with them to change.", warning].filter(Boolean).join(" "),
+			);
 		}
 	}
 }

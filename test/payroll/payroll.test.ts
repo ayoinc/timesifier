@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { giveContract } from "~/contracts/contracts.server";
 import { ContractFields } from "~/contracts/forms";
 import { organisationScope } from "~/db";
+import { exportedSentence } from "~/payroll/payroll";
 import { payrollMonth } from "~/payroll/payroll.server";
 import { freshDatabase } from "../db/database";
 import { seedMember, seedOrganisation } from "../organisations/harness";
@@ -241,5 +242,30 @@ describe("a month by hand", () => {
 		expect(month.noContract).toEqual([
 			{ userId: eve, name: "Eve Nocontract", regularMinutes: 240, overtimeMinutes: 0 },
 		]);
+	});
+});
+
+describe("the warning of a change to days a run holds", () => {
+	it("names each month's run by when it was made, and says the next export lists the change", () => {
+		expect(exportedSentence([], "Europe/London")).toBeNull();
+		expect(
+			exportedSentence(
+				[{ month: "2026-11", at: Date.parse("2026-12-01T10:02:00Z") }],
+				"Europe/London",
+			),
+		).toBe(
+			"November 2026's payroll was exported on Tuesday 1 December at 10:02. Export it again to send the change: the next export lists what changed.",
+		);
+		expect(
+			exportedSentence(
+				[
+					{ month: "2026-11", at: Date.parse("2026-12-01T10:02:00Z") },
+					{ month: "2026-10", at: Date.parse("2026-11-02T09:00:00Z") },
+				],
+				"Europe/London",
+			),
+		).toBe(
+			"October 2026's payroll was exported on Monday 2 November at 09:00, and November 2026's on Tuesday 1 December at 10:02. Export them again to send the change: the next exports list what changed.",
+		);
 	});
 });
