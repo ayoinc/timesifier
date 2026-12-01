@@ -79,6 +79,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const changes = await changesSince(scope, runs[0], preview.people);
 	const when = (at: number) => formatDayAndTime(at, organisation.timeZone);
 	const reportsPath = reportViewPath(organisation.slug, "payroll");
+	const brightPay = brightPayRefusals(preview.people.map((p) => p.person)).map((r) => r.words);
 	return {
 		slug: organisation.slug,
 		views: viewsFor(membership.role),
@@ -87,7 +88,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		previous: `${reportsPath}?month=${monthBefore(month)}`,
 		next: `${reportsPath}?month=${monthAfter(month)}`,
 		refusals: preview.refusals.map((r) => r.words),
-		brightPay: brightPayRefusals(preview.people.map((p) => p.person)).map((r) => r.words),
+		brightPay,
 		people: preview.people.map(({ person }) => {
 			const changed = changes.get(person.userId);
 			return {
@@ -104,7 +105,11 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 				figures: PAY_ELEMENTS.flatMap((element) =>
 					element.values(person).map((value) => ({
 						label: value.ofLabel ? `${element.label}, ${value.ofLabel}` : element.label,
-						value: elementCell(element.unit, value),
+						value:
+							// Hours read as everywhere else in the app; the files keep six places (`hoursCell`).
+							element.unit === "hours"
+								? `${value.value < 0 ? "−" : ""}${formatDuration(Math.abs(value.value) * 60)}`
+								: elementCell(element.unit, value),
 					})),
 				),
 				sick: person.leave.find((l) => l.kind === "sick")?.days ?? [],
@@ -130,7 +135,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			detail: `Exported ${when(run.createdAt)} by ${run.createdByName}${run.replacesRunId ? ". Replaces the export before it" : ""}${run.leftOut.length > 0 ? `. Not in it since: ${run.leftOut.join(", ")}` : ""}.`,
 			href: payrollRunPath(organisation.slug, run.id),
 		})),
-		formats: PAYROLL_FORMATS.map((id) => ({ id, label: FORMAT_LABELS[id] })),
+		// BrightPay is offered only where nothing stops it for BrightPay alone.
+		formats: PAYROLL_FORMATS.filter((id) => id !== "brightpay" || brightPay.length === 0).map(
+			(id) => ({ id, label: FORMAT_LABELS[id] }),
+		),
 	};
 }
 
@@ -209,11 +217,15 @@ export default function Payroll({ loaderData }: Route.ComponentProps) {
 						</ul>
 					</>
 				)}
-				<div className="mt-4">
-					<Button onPress={() => setExporting(true)} isDisabled={people.length === 0}>
-						Export {monthLabel}
-					</Button>
-				</div>
+				{refusals.length > 0 ? (
+					<p className="mt-4 text-body-large">
+						{monthLabel} can be exported once nothing above stops it.
+					</p>
+				) : people.length > 0 ? (
+					<div className="mt-4">
+						<Button onPress={() => setExporting(true)}>Export {monthLabel}</Button>
+					</div>
+				) : null}
 			</Section>
 
 			{people.length === 0 ? (
@@ -231,11 +243,11 @@ export default function Payroll({ loaderData }: Route.ComponentProps) {
 									title={<span className="wrap-anywhere">{p.name}</span>}
 									detail={p.detail}
 								>
-									<dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 text-body-medium">
+									<dl className="flex flex-col text-body-medium">
 										{p.figures.map((f) => (
-											<div key={f.label} className="contents">
-												<dt className="text-on-surface-variant">{f.label}</dt>
-												<dd className="text-end tabular-nums">{f.value}</dd>
+											<div key={f.label} className="flex gap-x-4">
+												<dt className="min-w-0 grow text-on-surface-variant">{f.label}</dt>
+												<dd className="shrink-0 text-end tabular-nums">{f.value}</dd>
 											</div>
 										))}
 									</dl>

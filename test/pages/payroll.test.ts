@@ -164,7 +164,17 @@ describe("by role", () => {
 describe("refusals", () => {
 	/** The month refused for `words`: shown on the page, the export answered 409 with them, and no run made. */
 	async function refused(words: string, format: "generic" | "brightpay" = "generic") {
-		expect(await textAt(NOVEMBER, katherine)).toContain(words);
+		const text = await textAt(NOVEMBER, katherine);
+		expect(text).toContain(words);
+		// The page offers no export it would refuse: no button, or no BrightPay in the sheet.
+		if (format === "generic") {
+			expect(text).toContain("November 2026 can be exported once nothing above stops it.");
+		} else {
+			expect(await (await openData(NOVEMBER, katherine)).text()).not.toContain(
+				FORMAT_LABELS.brightpay,
+			);
+		}
+		// A request made all the same, as a race would, is still refused.
 		const response = await exportNovember(katherine, format);
 		expect(response.status).toBe(409);
 		expect(await response.text()).toContain(words);

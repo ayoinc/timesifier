@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
-import { reportViewPath } from "../app/reports/views";
+import { destinationPath } from "../app/shell/destinations";
 import { newPerson, ownAddress, setName, signIn } from "./auth";
 import { SIGNED_OUT } from "./auth-state";
 import { EMPTY_INPUT, OVER_SEVERAL_ELEMENTS, problems, UNDER_AN_OVERLAY } from "./axe";
@@ -13,11 +13,13 @@ import { createOrganisation } from "./organisation";
 
 // TS-098f in the browser (research/contracts-model.md section 9). Finance opens
 // Reports › Payroll for November 2026, sees what stops its export — a week of
-// Bea's not approved and Tom's leave waiting — and is refused; once the week
-// and the leave are approved, Finance exports it and downloads the run, all
-// with the keyboard alone. The page, refused and exported, and the export's
-// sheet are scanned at 390px and 1280px in both schemes, with no WCAG 2.2 A
-// or AA violation.
+// Bea's not approved and Tom's leave waiting — and is offered no export; once
+// the week and the leave are approved, Finance exports it and downloads the
+// run, all with the keyboard alone. The page, refused and exported, and the
+// export's sheet are scanned at 390px and 1280px in both schemes, with no
+// WCAG 2.2 A or AA violation. The server's 409 for a refused export is a
+// Worker test's (test/pages/payroll.test.ts, "refusals"), so no console error
+// is expected here.
 //
 // A new owner makes an organisation of their own. Its Finance person, its two
 // employees with their contracts, their time and their weeks are written
@@ -50,7 +52,7 @@ function execute(sql: string) {
 }
 
 const org = () => `(select id from organisations where slug = '${slug}')`;
-const payrollPath = () => `${reportViewPath(slug, "payroll")}?month=${MONTH}`;
+const payrollPath = () => `${destinationPath(slug, "reports")}/payroll?month=${MONTH}`;
 
 /** A weekday of November worked 09:00 to 16:30 UTC, the organisation's zone in winter. */
 function workday(userId: string, project: string, day: string) {
@@ -158,7 +160,10 @@ async function exportWithKeyboard(page: Page) {
 	return sheet;
 }
 
-/** The page refused and the sheet open, scanned and photographed at each size and scheme. */
+/**
+ * The page scanned and photographed at each size and scheme: refused, with no
+ * export offered; exported, with the sheet of a second export open too.
+ */
 function scanned(state: "refused" | "exported") {
 	for (const viewport of [
 		{ width: 390, height: 844 },
@@ -169,11 +174,15 @@ function scanned(state: "refused" | "exported") {
 				test.use({ viewport, chosenScheme: colorScheme });
 				const suffix = `${state}-${viewport.width}-${colorScheme}`;
 
-				test(`Reports › Payroll ${state}, and its export's sheet`, async ({ page }) => {
+				test(`Reports › Payroll ${state}`, async ({ page }) => {
 					await openShell(page, payrollPath());
 					await expect(stops(page)).toBeVisible();
 					await expectNoProblems(page, `Payroll ${state}`, [EMPTY_INPUT]);
 					await shot(page, `payroll-${suffix}`);
+					if (state === "refused") {
+						await expect(exportButton(page)).toHaveCount(0);
+						return;
+					}
 
 					await exportButton(page).focus();
 					await page.keyboard.press("Enter");
@@ -193,14 +202,6 @@ function scanned(state: "refused" | "exported") {
 
 scanned("refused");
 
-// The refused export is answered 409, as meant; read once the organisation exists.
-test.use({
-	// biome-ignore lint/correctness/noEmptyPattern: Playwright reads a fixture's needs from its first argument.
-	refusals: async ({}, use) => {
-		const path = reportViewPath(slug, "payroll");
-		await use({ [path]: [409], [`${path}.data`]: [409] });
-	},
-});
 test("Finance previews November, sees what stops it, and exports it once approved", async ({
 	page,
 }) => {
@@ -212,21 +213,22 @@ test("Finance previews November, sees what stops it, and exports it once approve
 	await expect(stops(page).getByRole("listitem")).toHaveCount(2);
 	await expect(stops(page)).toContainText(BEA_WAITS);
 	await expect(stops(page)).toContainText(TOM_WAITS);
-	// Both are in the preview all the same, with their works numbers.
+	// Both are in the preview all the same, with their works numbers and hours as the app writes them.
 	const people = page.getByRole("list", { name: "People in the payroll" });
 	await expect(people).toContainText("Bea Hartley");
 	await expect(people).toContainText("Works number W-001");
 	await expect(people).toContainText("Tom Lee");
+	await expect(people).toContainText("157:30");
+	await expect(people).not.toContainText("157.500000");
 	await expect(page.getByRole("region", { name: "Exports" })).toContainText(
 		`${NOVEMBER} hasn't been exported.`,
 	);
 
-	// Exporting now is refused, with each reason.
-	const sheet = await exportWithKeyboard(page);
-	await expect(sheet).toContainText(BEA_WAITS);
-	await expect(sheet).toContainText(TOM_WAITS);
-	await page.keyboard.press("Escape");
-	await expect(sheet).toBeHidden();
+	// No export is offered while anything stops it.
+	await expect(exportButton(page)).toHaveCount(0);
+	await expect(stops(page)).toContainText(
+		`${NOVEMBER} can be exported once nothing above stops it.`,
+	);
 
 	// A manager approves Bea's week and Tom's leave.
 	execute(
