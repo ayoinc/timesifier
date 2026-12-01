@@ -1,13 +1,13 @@
 import { env } from "cloudflare:workers";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-
 import { changes, recordStatement } from "~/activity/activity.server";
 import type { Contract } from "~/contracts/contracts";
 import { contractsOf } from "~/contracts/read.server";
 import { among, type OrganisationScope, organisations, users, uuidv7 } from "~/db";
 import { nameOrEmail } from "~/organisations/people";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDayWithYear } from "~/time/format";
 
 import type { LeaveCalendar, LeaveSpan } from "./days";
@@ -64,7 +64,7 @@ export async function changeLeaveYearSettings(
 	const orm = drizzle(env.DB);
 	const update = orm
 		.update(organisations)
-		.set({ ...next, updatedAt: new Date() })
+		.set({ ...next, updatedAt: new Date(clock.now()) })
 		.where(eq(organisations.id, scope.organisationId));
 	const summary = changes(before, next, SETTING_FIELDS);
 	if (!summary.after || Object.keys(summary.after).length === 0) return;

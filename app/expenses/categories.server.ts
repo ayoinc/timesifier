@@ -7,6 +7,7 @@ import { among, notAmong, type OrganisationScope, type ScopedStatement, users, u
 import { isNameClash, nameKey, RECORD_NAME_PROBLEM, recordName } from "~/lib/names";
 import { nameOrEmail } from "~/organisations/people";
 import type { Day } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import { type DatedPrice, parseAmount, UNIT_NAME_MAX_LENGTH } from "./expenses";
 import { usualCategories } from "./starter";
@@ -354,8 +355,9 @@ export async function setCategoryArchived(
 			archived ? "expense_category.archived" : "expense_category.restored",
 			{ type: "expense_category", id },
 		),
-		scope.expenseCategories.statements.update({ archivedAt: archived ? new Date() : null }, (c) =>
-			and(eq(c.id, id), archived ? isNull(c.archivedAt) : isNotNull(c.archivedAt)),
+		scope.expenseCategories.statements.update(
+			{ archivedAt: archived ? new Date(clock.now()) : null },
+			(c) => and(eq(c.id, id), archived ? isNull(c.archivedAt) : isNotNull(c.archivedAt)),
 		),
 	]);
 	return { ok: true };

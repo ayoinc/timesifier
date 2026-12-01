@@ -6,7 +6,7 @@ import { SIGNED_OUT } from "./auth-state";
 import { contrast, EMPTY_INPUT, OVER_SEVERAL_ELEMENTS, problems, UNDER_AN_OVERLAY } from "./axe";
 import { expect, openShell, test } from "./fixtures";
 import { createOrganisation } from "./organisation";
-import { createProject } from "./timesheet";
+import { createProject, zoneIsTheBrowsers } from "./timesheet";
 
 // Expenses in a browser (TS-070): an owner finds the usual expense categories
 // in Workspace settings (TS-119), records an expense with its receipt from the keyboard
@@ -26,8 +26,13 @@ test.beforeEach(async ({ context, baseURL }) => {
 	await ownAddress(context, baseURL);
 });
 
-/** Today in UTC, the organisation's zone until someone chooses another. */
-const today = () => new Date().toISOString().slice(0, 10);
+/**
+ * Today in the browser's zone, which the person's is once the shell has sent it
+ * (`zoneIsTheBrowsers`): the day the Expenses page's week is counted from. A
+ * date taken from UTC is tomorrow there west of UTC late in the day, and in the
+ * next week on a Sunday evening (S1, TS-124).
+ */
+const today = (page: Page) => page.evaluate(() => new Date().toLocaleDateString("en-CA"));
 
 /** The smallest file that starts as a PNG does. */
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
@@ -43,6 +48,7 @@ async function ownerWithCategories(page: Page) {
 	const categories = page.getByRole("list", { name: "Expense categories" });
 	await expect(categories).toContainText("Travel");
 	await expect(categories).toContainText("£0.55 per mile from Monday 6 April 2026");
+	await zoneIsTheBrowsers(page, slug);
 	return slug;
 }
 
@@ -75,9 +81,9 @@ async function follow(page: Page, link: Locator) {
 	await page.keyboard.press("Enter");
 }
 
-test("an expense is recorded with its receipt, submitted with the week, and reported", async ({
-	page,
-}) => {
+test("an expense is recorded with its receipt, submitted with the week, and reported", {
+	tag: "@clock",
+}, async ({ page }) => {
 	const slug = await ownerWithCategories(page);
 	await openShell(page, destinationPath(slug, "expenses"));
 	await expect(page.getByRole("heading", { level: 1, name: "Expenses" })).toBeVisible();
@@ -87,7 +93,7 @@ test("an expense is recorded with its receipt, submitted with the week, and repo
 	await page.keyboard.press("Enter");
 	const sheet = recordSheet(page);
 	await expect(sheet).toBeVisible();
-	await sheet.getByRole("textbox", { name: "Date" }).fill(today());
+	await sheet.getByRole("textbox", { name: "Date" }).fill(await today(page));
 	const category = sheet.getByRole("button", { name: /Category/ });
 	await category.focus();
 	await page.keyboard.press("Enter");
@@ -166,7 +172,9 @@ test("an expense is recorded with its receipt, submitted with the week, and repo
 	);
 });
 
-test.describe("tags on expenses and the Expenses view of Reports (TS-092)", () => {
+test.describe("tags on expenses and the Expenses view of Reports (TS-092)", {
+	tag: "@clock",
+}, () => {
 	// A backwards range is answered 400 on purpose, which Chromium logs; the
 	// address is known once the organisation is made.
 	const refused: Record<string, number[]> = {};
@@ -184,7 +192,7 @@ test.describe("tags on expenses and the Expenses view of Reports (TS-092)", () =
 		await follow(page, page.getByRole("button", { name: "Record expense" }));
 		const sheet = recordSheet(page);
 		await expect(sheet).toBeVisible();
-		await sheet.getByRole("textbox", { name: "Date" }).fill(today());
+		await sheet.getByRole("textbox", { name: "Date" }).fill(await today(page));
 		await choose(page, sheet.getByRole("button", { name: /Category/ }), "Category", "Travel");
 		const tag = sheet.getByRole("checkbox", { name: "Retainer" });
 		await tag.focus();
@@ -199,7 +207,7 @@ test.describe("tags on expenses and the Expenses view of Reports (TS-092)", () =
 
 		// One without the tag.
 		await follow(page, page.getByRole("button", { name: "Record expense" }));
-		await sheet.getByRole("textbox", { name: "Date" }).fill(today());
+		await sheet.getByRole("textbox", { name: "Date" }).fill(await today(page));
 		await choose(page, sheet.getByRole("button", { name: /Category/ }), "Category", "Travel");
 		await sheet.getByLabel(/^Amount \(GBP\)/).fill("4.50");
 		await page.keyboard.press("Enter");

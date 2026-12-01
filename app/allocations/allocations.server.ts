@@ -1,5 +1,4 @@
 import { and, eq, gte, isNull, lte, or } from "drizzle-orm";
-
 import type { ActivitySource } from "~/activity/actions";
 import { changes, recordStatement } from "~/activity/activity.server";
 import { among, type OrganisationScope, type TenantRow } from "~/db";
@@ -11,6 +10,7 @@ import { periodContaining } from "~/periods/periods";
 import { namesOf } from "~/projects/project.server";
 import { ledProjectIds, mayManageTeam } from "~/projects/teams.server";
 import { addDays, type Day, daysFrom } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import {
 	AllocationUnit,
@@ -233,8 +233,9 @@ export async function changeShare(
 		if (others.some((other) => overlap(other, after))) return { ok: false, problem: "overlaps" };
 		try {
 			await scope.batch([
-				scope.allocations.statements.update({ endsOn: change.endsOn, updatedAt: new Date() }, (a) =>
-					eq(a.id, id),
+				scope.allocations.statements.update(
+					{ endsOn: change.endsOn, updatedAt: new Date(clock.now()) },
+					(a) => eq(a.id, id),
 				),
 				recordStatement(
 					scope,
@@ -259,7 +260,7 @@ export async function changeShare(
 	const amount = { amount: change.amount, unit: change.unit };
 	if (change.from <= share.startsOn) {
 		await scope.batch([
-			scope.allocations.statements.update({ ...amount, updatedAt: new Date() }, (a) =>
+			scope.allocations.statements.update({ ...amount, updatedAt: new Date(clock.now()) }, (a) =>
 				eq(a.id, id),
 			),
 			recordStatement(
@@ -284,7 +285,9 @@ export async function changeShare(
 	};
 	const endsOn = addDays(change.from, -1);
 	const [, [added]] = await scope.batch([
-		scope.allocations.statements.update({ endsOn, updatedAt: new Date() }, (a) => eq(a.id, id)),
+		scope.allocations.statements.update({ endsOn, updatedAt: new Date(clock.now()) }, (a) =>
+			eq(a.id, id),
+		),
 		scope.allocations.statements.insert(next),
 		recordStatement(
 			scope,

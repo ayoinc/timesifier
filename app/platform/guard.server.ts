@@ -5,9 +5,9 @@ import {
 	redirect,
 	redirectDocument,
 } from "react-router";
-
 import { getSession, type SignedIn } from "~/auth/auth.server";
 import { signInPath } from "~/routes/auth/paths";
+import * as clock from "~/time/clock";
 
 import { isPlatformOwner } from "./owners.server";
 import { PLATFORM_PATH, VERIFY_PATH } from "./paths";
@@ -42,7 +42,7 @@ export const requirePlatformOwner: MiddlewareFunction<Response> = async ({
 
 export const requireStepUp: MiddlewareFunction<Response> = async ({ url, context }) => {
 	const signedIn = context.get(platformOwnerContext);
-	if (await isSteppedUp(signedIn, new Date())) return;
+	if (await isSteppedUp(signedIn, new Date(clock.now()))) return;
 	const next = url.pathname === PLATFORM_PATH ? "" : `?next=${encodeURIComponent(url.pathname)}`;
 	throw redirect(`${VERIFY_PATH}${next}`);
 };

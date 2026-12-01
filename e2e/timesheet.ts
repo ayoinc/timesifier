@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { accountPath, destinationPath, schedulesPath } from "../app/shell/destinations";
+import { testNow } from "./clock";
 import { expect, openShell } from "./fixtures";
 
 /**
@@ -96,7 +97,7 @@ export function mondayOf(day: string): string {
  * hour the run is at. Typed hours never run past now (audit W08), so today
  * just after midnight has room for none. UTC itself when it is afternoon there.
  */
-export function afternoonZone(now = new Date()): string {
+export function afternoonZone(now = new Date(testNow())): string {
 	const utcDate = now.toISOString().slice(0, 10);
 	for (const zone of ["UTC", ...Intl.supportedValuesOf("timeZone")]) {
 		const parts = new Intl.DateTimeFormat("en-CA", {

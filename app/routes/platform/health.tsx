@@ -1,11 +1,11 @@
 import { env } from "cloudflare:workers";
-
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { platformData } from "~/db";
 import { consoleDay } from "~/platform/console-words";
 import { DAILY_MAIL_CAP } from "~/platform/limits";
 import { capLeft } from "~/platform/mail.server";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
+import * as clock from "~/time/clock";
 import type { Route } from "./+types/health";
 
 // The console's first page (TS-099): how the platform is doing, in counts
@@ -19,7 +19,7 @@ export function meta() {
 }
 
 export async function loader() {
-	const now = new Date();
+	const now = new Date(clock.now());
 	const [health, left] = await Promise.all([
 		platformData.platformHealth(env.DB, now),
 		capLeft(now),

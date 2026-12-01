@@ -4,6 +4,12 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The time matrix alone (TS-124, decision 81), by hand from the Actions tab or
+  # `gh workflow run ci.yml --ref <branch>`. Every other job runs on a pull
+  # request or a push only, so this trigger adds nothing to them. The nightly
+  # `schedule` (cron "17 3 * * *") comes back once a dispatched matrix is green
+  # (TS-124b): until then a failing night would only email the owner.
+  workflow_dispatch:
 
 # Read-only by default. A job that needs more asks for it by name.
 permissions:
@@ -11,9 +17,10 @@ permissions:
 
 # A pull request's runs share one group, named after its number, so a newer push
 # replaces the run in progress. Pushes to main use their own group and are never
-# cancelled: a production deploy always finishes.
+# cancelled: a production deploy always finishes. A time matrix has a group of
+# its own, so it never waits on a deploy nor replaces one waiting.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-{0}', github.ref) }}
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && format('ci-{0}', github.ref) || format('time-matrix-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -22,6 +29,7 @@ jobs:
   # the runner on 2026-11-24.
   static-checks:
     name: static checks
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -49,6 +57,7 @@ jobs:
   # in exactly one shard. Each shard took 4 to 5½ minutes on 2026-11-24.
   unit-shards:
     name: unit shard ${{ matrix.shard }}/4
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     # About three times the slowest shard measured, so a slow day and a growing
     # suite pass and a hang does not.
@@ -78,7 +87,7 @@ jobs:
   # skipped counts as passed.
   checks:
     name: checks
-    if: ${{ always() }}
+    if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
     needs: [static-checks, unit-shards]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -100,6 +109,7 @@ jobs:
   # tests in the runs measured.
   browser-shards:
     name: browser shard ${{ matrix.shard }}/4
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     # Playwright's own image holds the browsers and every system library they
     # need, so the job never waits on Ubuntu's package mirrors. Its version is
@@ -153,7 +163,7 @@ jobs:
   # was cancelled, because a required check that is skipped counts as passed.
   browser-tests:
     name: browser tests
-    if: ${{ always() }}
+    if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
     needs: [browser-shards]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -224,6 +234,7 @@ jobs:
 
   secrets:
     name: secret scan
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -237,6 +248,114 @@ jobs:
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # The time matrix (TS-124, decision 81): the tests at the instants and in the
+  # zones that have broken them, nightly and by hand, never on a pull request or
+  # a push. scripts/time-matrix.sh holds the instants and zones and runs each
+  # cell: the unit tests at each instant (TEST_NOW), and the browser tests tagged
+  # @clock at each instant in each zone (E2E_NOW, E2E_TZ). The same script runs
+  # any cell on a developer's machine.
+  time-matrix-plan:
+    name: time matrix plan
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        run: echo "matrix=$(scripts/time-matrix.sh --matrix)" >> "$GITHUB_OUTPUT"
+
+  time-matrix-units:
+    name: time matrix units ${{ matrix.instant }}
+    needs: [time-matrix-plan]
+    runs-on: ubuntu-24.04
+    # The whole unit suite in one job took 23 minutes on 2026-11-24.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        instant: ${{ fromJSON(needs.time-matrix-plan.outputs.matrix).instant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/time-matrix.sh --units "$INSTANT"
+        env:
+          INSTANT: ${{ matrix.instant }}
+      # A failed cell's whole output, kept for a week.
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: time-matrix-units-${{ strategy.job-index }}
+          path: time-matrix/
+          retention-days: 7
+
+  time-matrix-browser:
+    name: time matrix browser ${{ matrix.instant }} ${{ matrix.zone }}
+    needs: [time-matrix-plan]
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.0-noble@sha256:6e3fb709361521eb27161606e6da6d2674e5e89fa16516cb37d6fdd91372273d
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      # Room for a pull request's own jobs while the matrix runs.
+      max-parallel: 12
+      matrix:
+        instant: ${{ fromJSON(needs.time-matrix-plan.outputs.matrix).instant }}
+        zone: ${{ fromJSON(needs.time-matrix-plan.outputs.matrix).zone }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/time-matrix.sh --browser --zones "$ZONE" "$INSTANT"
+        env:
+          INSTANT: ${{ matrix.instant }}
+          ZONE: ${{ matrix.zone }}
+      # A failed cell's whole output, and each failed test's trace, kept for a week.
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: time-matrix-browser-${{ strategy.job-index }}
+          path: |
+            time-matrix/
+            test-results/
+          retention-days: 7
+
+  # The matrix's one result: it fails unless every cell passed.
+  time-matrix:
+    name: time matrix
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    needs: [time-matrix-plan, time-matrix-units, time-matrix-browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every cell passed
+        env:
+          PLAN: ${{ needs.time-matrix-plan.result }}
+          UNITS: ${{ needs.time-matrix-units.result }}
+          BROWSER: ${{ needs.time-matrix-browser.result }}
+        run: |
+          [ "$PLAN" = success ] || { echo "The plan ended: $PLAN."; exit 1; }
+          [ "$UNITS" = success ] || { echo "The unit cells ended: $UNITS."; exit 1; }
+          [ "$BROWSER" = success ] || { echo "The browser cells ended: $BROWSER."; exit 1; }
+          echo "Every cell of the time matrix passed."
 
   # The Cloudflare token is given only to the steps that call Wrangler, never to
   # install or build, and never to a pull request from a fork.
@@ -279,6 +398,8 @@ jobs:
           OPERATOR_ICO_REFERENCE: ${{ vars.OPERATOR_ICO_REFERENCE }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
           MICROSOFT_CLIENT_ID: ${{ vars.MICROSOFT_CLIENT_ID }}
+          # Refused if it is set at all: it is the tests' clock (decision 81).
+          TEST_NOW: ${{ vars.TEST_NOW }}
           CLOUDFLARE_API_TOKEN_IS_SET: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
           CLOUDFLARE_ACCOUNT_ID_IS_SET: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
       - run: pnpm build
@@ -348,6 +469,8 @@ jobs:
           OPERATOR_ICO_REFERENCE: ${{ vars.OPERATOR_ICO_REFERENCE }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
           MICROSOFT_CLIENT_ID: ${{ vars.MICROSOFT_CLIENT_ID }}
+          # Refused if it is set at all: it is the tests' clock (decision 81).
+          TEST_NOW: ${{ vars.TEST_NOW }}
           CLOUDFLARE_API_TOKEN_IS_SET: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
           CLOUDFLARE_ACCOUNT_ID_IS_SET: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
       - run: pnpm build

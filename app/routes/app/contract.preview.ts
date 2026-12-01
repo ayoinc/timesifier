@@ -11,6 +11,7 @@ import { done } from "~/organisations/outcome.server";
 import { CONTRACT_PERSON_PARAM } from "~/shell/destinations";
 import { peopleOf } from "~/teams/people.server";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { zoneOfMember } from "~/time/zones.server";
 
 import type { Route } from "./+types/contract.preview";
@@ -38,7 +39,7 @@ export async function loader({ url, params, context }: Route.LoaderArgs) {
 	if (!member && !contracts.get(personId)?.length) throw notFound();
 	// A read like any page: whoever may not give or change the contract finds nothing here.
 	if (!mayChangeContractOf(access, personId, others)) throw notFound();
-	const today = dayOf(Date.now(), await zoneOfMember(membership));
+	const today = dayOf(clock.now(), await zoneOfMember(membership));
 	const fields = Object.fromEntries(url.searchParams);
 	return done(await balancePreview(scope, personId, fields, today));
 }

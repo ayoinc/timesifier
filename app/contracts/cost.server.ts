@@ -7,6 +7,7 @@ import { among, type OrganisationScope, organisations } from "~/db";
 import { type Timetable, versionOn } from "~/schedules/schedules";
 import { scheduleBookOf } from "~/schedules/schedules.server";
 import type { Day } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import type { Contract } from "./contracts";
 import { costChanges, costRateOf, type PersonCostRate, type VersionCost } from "./cost";
@@ -44,7 +45,7 @@ export async function changeOnCost(
 	await orm.batch([
 		orm
 			.update(organisations)
-			.set({ employerOnCostBp: basisPoints, updatedAt: new Date() })
+			.set({ employerOnCostBp: basisPoints, updatedAt: new Date(clock.now()) })
 			.where(eq(organisations.id, scope.organisationId)),
 		recordStatement(
 			scope,

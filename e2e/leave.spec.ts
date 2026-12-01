@@ -14,6 +14,7 @@ import {
 } from "./auth";
 import { SIGNED_OUT } from "./auth-state";
 import { contrast, EMPTY_INPUT, OVER_SEVERAL_ELEMENTS, problems, UNDER_AN_OVERLAY } from "./axe";
+import { testNow } from "./clock";
 import { destinationLinks, expect, openShell, test } from "./fixtures";
 import { createOrganisation, INVITATION_LINK } from "./organisation";
 import { createProject, mondayOf, workEveryDay, zoneIsTheBrowsers } from "./timesheet";
@@ -37,9 +38,26 @@ test.beforeEach(async ({ context, baseURL }) => {
 
 /** The local date `offset` days from today in UTC. A run of three around it holds everybody's today. */
 function dayFromToday(offset: number): string {
-	const at = new Date();
+	const at = new Date(testNow());
 	at.setUTCDate(at.getUTCDate() + offset);
 	return at.toISOString().slice(0, 10);
+}
+
+/**
+ * The first Tuesday and Wednesday at least `offset` days from today in UTC
+ * outside 20 December to 3 January: two working days that hold no bank holiday
+ * of any UK nation (those fall on a Monday or a Friday, or in that fortnight)
+ * and never straddle the turn of a leave year (TS-124).
+ */
+function twoWorkingDaysFrom(offset: number): [string, string] {
+	const at = new Date(`${dayFromToday(offset)}T00:00:00Z`);
+	const inTheHolidays = () =>
+		(at.getUTCMonth() === 11 && at.getUTCDate() >= 20) ||
+		(at.getUTCMonth() === 0 && at.getUTCDate() <= 3);
+	while (at.getUTCDay() !== 2 || inTheHolidays()) at.setUTCDate(at.getUTCDate() + 1);
+	const first = at.toISOString().slice(0, 10);
+	at.setUTCDate(at.getUTCDate() + 1);
+	return [first, at.toISOString().slice(0, 10)];
 }
 
 const navigation = (page: Page) => page.getByRole("navigation", { name: "Main" });
@@ -92,29 +110,33 @@ async function adaAndBob(page: Page, browser: Browser, baseURL: string | undefin
 	return { slug, bob, other };
 }
 
-test("a member asks for leave and records sick leave; the owner approves; both see who is on leave", async ({
-	page,
-	browser,
-	baseURL,
-}) => {
+test("a member asks for leave and records sick leave; the owner approves; both see who is on leave", {
+	tag: "@clock",
+}, async ({ page, browser, baseURL }) => {
 	const { slug, bob, other } = await adaAndBob(page, browser, baseURL);
 
-	// Bob asks for two days of annual leave, ten days from now.
+	// Bob asks for two days of annual leave, a month or so from now.
 	await openShell(other, destinationPath(slug, "time-off"));
 	await expect(other.getByRole("heading", { level: 1, name: "Time off" })).toBeVisible();
 	await expect(other.getByRole("list", { name: /Your balance/ })).toContainText("25 days left");
+	const [first, last] = twoWorkingDaysFrom(30);
 	await requestLeave(
 		other,
 		"Annual leave",
-		dayFromToday(30),
-		dayFromToday(31),
+		first,
+		last,
 		"Requested. It waits for a manager's approval.",
 	);
 	const mine = other.getByRole("list", { name: "Your requests" });
 	await expect(mine).toContainText("Annual leave · Waiting for approval");
 	await expect(mine).toContainText("2 days");
-	// Waiting days are taken from the balance at once.
-	await expect(other.getByRole("list", { name: /Your balance/ })).toContainText("23 days left");
+	// Waiting days are taken at once from the balance of the leave year they fall
+	// in, and Time off shows this year's: from December a month on is next year,
+	// and this year's 25 days stand as they were (TS-124).
+	const year = await other.evaluate(() => String(new Date().getFullYear()));
+	await expect(other.getByRole("list", { name: /Your balance/ })).toContainText(
+		first.startsWith(year) ? "23 days left" : "25 days left",
+	);
 	// A member has no Requests tab: nobody's leave is theirs to decide.
 	await expect(other.getByRole("link", { name: /^Requests/ })).toHaveCount(0);
 
@@ -209,9 +231,9 @@ test("a member asks for leave and records sick leave; the owner approves; both s
 	await other.context().close();
 });
 
-test("an owner whom nobody else can decide for is told so, and their leave is approved as it is sent", async ({
-	page,
-}) => {
+test("an owner whom nobody else can decide for is told so, and their leave is approved as it is sent", {
+	tag: "@clock",
+}, async ({ page }) => {
 	await signIn(page, newPerson().email);
 	const { slug } = await createOrganisation(page);
 	await openShell(page, destinationPath(slug, "time-off"));

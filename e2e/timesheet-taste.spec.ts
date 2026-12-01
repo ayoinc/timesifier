@@ -102,7 +102,7 @@ async function trackHours(page: Page, opener: Locator, hours: string, day: strin
 	await expect(snackbar(page)).toContainText("Entry saved.");
 }
 
-test.describe("at 1280px", () => {
+test.describe("at 1280px", { tag: "@clock" }, () => {
 	test.use({ viewport: MEDIUM });
 
 	test("Track time opens over Projects with a date; the entry lands on that day; the address never changes", async ({
@@ -297,7 +297,7 @@ test.describe("at 1280px", () => {
 	});
 });
 
-test.describe("at 390px", () => {
+test.describe("at 390px", { tag: "@clock" }, () => {
 	test.use({ viewport: COMPACT });
 
 	test("the Week view scrolls inside its grid, not the page (W02), and the day chips sit on one line each (W16)", async ({

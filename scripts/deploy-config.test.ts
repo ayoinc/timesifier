@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+	copyFileSync,
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -145,6 +152,43 @@ describe("scripts/deploy-config.ts, the check before every deploy", () => {
 		expect(status).toBe(1);
 		expect(problems[2]).toContain("D1_PREVIEW_DATABASE_ID: it is production's database.");
 	});
+
+	// The test clock (app/time/clock.ts, decision 81) is the tests' alone.
+	it("refuses to deploy while TEST_NOW is set, and writes nothing", () => {
+		const directory = checkout();
+		const before = readFileSync(join(directory, "wrangler.jsonc"), "utf8");
+
+		const settings = { ...SETTINGS, TEST_NOW: "2026-11-22T00:30:00Z" };
+		const { status, problems } = deployConfig(settings, "--write", directory);
+
+		expect(status).toBe(1);
+		expect(problems.slice(2)).toEqual([
+			"  TEST_NOW: the variable is set. It fixes the application's clock for tests, and no deployment has it.",
+		]);
+		expect(readFileSync(join(directory, "wrangler.jsonc"), "utf8")).toBe(before);
+		expect(existsSync(join(directory, "wrangler.preview-migrations.jsonc"))).toBe(false);
+	});
+
+	it.each(["vars", "previews"])(
+		"refuses a committed configuration whose %s set TEST_NOW, and writes nothing",
+		(where) => {
+			const directory = checkout();
+			const config = readJsonc(join(directory, "wrangler.jsonc"));
+			const vars = where === "vars" ? config.vars : config.previews.vars;
+			vars.TEST_NOW = "2026-11-22T00:30:00Z";
+			const before = JSON.stringify(config, null, "\t");
+			writeFileSync(join(directory, "wrangler.jsonc"), before);
+
+			const { status, problems } = deployConfig(SETTINGS, "--write", directory);
+
+			expect(status).toBe(1);
+			expect(problems).toEqual([
+				"FAIL: wrangler.jsonc sets TEST_NOW, which no deployment may have.",
+			]);
+			expect(readFileSync(join(directory, "wrangler.jsonc"), "utf8")).toBe(before);
+			expect(existsSync(join(directory, "wrangler.preview-migrations.jsonc"))).toBe(false);
+		},
+	);
 
 	it("never prints a value it was given", () => {
 		const { out, problems } = deployConfig({ ...SETTINGS, EMAIL_FROM: "not an address" });

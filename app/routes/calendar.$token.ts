@@ -1,4 +1,5 @@
 import { feedCalendar } from "~/integrations/feeds.server";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/calendar.$token";
 
@@ -8,7 +9,7 @@ import type { Route } from "./+types/calendar.$token";
 
 export async function loader({ params }: Route.LoaderArgs) {
 	const token = params.token.endsWith(".ics") ? params.token.slice(0, -4) : params.token;
-	const calendar = await feedCalendar(token, Date.now());
+	const calendar = await feedCalendar(token, clock.now());
 	if (calendar === null) {
 		return new Response("Not found", {
 			status: 404,

@@ -1,5 +1,4 @@
 import { and, asc, eq } from "drizzle-orm";
-
 import { changes, recordStatement } from "~/activity/activity.server";
 import { contractOwnsHours, spansOf } from "~/contracts/contracts";
 import { contractsOf } from "~/contracts/read.server";
@@ -7,6 +6,7 @@ import { among, type OrganisationScope, uuidv7 } from "~/db";
 import { nameKey } from "~/lib/names";
 import { Role } from "~/organisations/roles";
 import type { Day } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import {
 	type Assignment,
 	assignmentOn,
@@ -344,7 +344,7 @@ export async function changeSchedule(
 	try {
 		await scope.batch([
 			scope.workSchedules.statements.update(
-				{ name: input.name, nameKey: nameKey(input.name), updatedAt: new Date() },
+				{ name: input.name, nameKey: nameKey(input.name), updatedAt: new Date(clock.now()) },
 				(s) => eq(s.id, scheduleId),
 			),
 			...(same ? [scope.workScheduleVersions.statements.delete((v) => eq(v.id, same.id))] : []),
@@ -415,7 +415,7 @@ export async function archiveSchedule(
 	if (archived && assignedTargets(book, scheduleId, today).length > 0) return "in-use";
 	await scope.batch([
 		scope.workSchedules.statements.update(
-			{ archivedAt: archived ? new Date() : null, updatedAt: new Date() },
+			{ archivedAt: archived ? new Date(clock.now()) : null, updatedAt: new Date(clock.now()) },
 			(s) => eq(s.id, scheduleId),
 		),
 		recordStatement(

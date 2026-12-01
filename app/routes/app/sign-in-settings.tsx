@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { useEffect, useState } from "react";
 import { Link, useFetcher } from "react-router";
 import * as z from "zod";
-
 import { configuredProviders, methodWords, PROVIDER_NAMES, type Provider } from "~/auth/providers";
 import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
@@ -40,6 +39,7 @@ import { destinationPath } from "~/shell/destinations";
 import { TEXT_LINK } from "~/shell/links";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDayWithYear } from "~/time/format";
 import { zoneOfMember } from "~/time/zones.server";
 import type { Route } from "./+types/sign-in-settings";
@@ -149,7 +149,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 		case "add-domain":
 			return answered(await addDomain(scope, actor, input.domain));
 		case "check-domain":
-			return answered(await checkDomain(scope, actor, input.domainId, new Date()));
+			return answered(await checkDomain(scope, actor, input.domainId, new Date(clock.now())));
 		case "remove-domain":
 			return answered(await removeDomain(scope, actor, input.domainId));
 		case "self-join":

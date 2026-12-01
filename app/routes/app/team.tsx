@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { useEffect, useRef, useState } from "react";
 import { Link, useFetcher } from "react-router";
 import * as z from "zod";
-
 import { Button } from "~/components/Button";
 import { Checkbox } from "~/components/Checkbox";
 import { FilterBar, FilterField, useApplyFilters } from "~/components/FilterBar";
@@ -75,6 +74,7 @@ import {
 	WEEK_PARAM,
 } from "~/teams/words";
 import { addDays, type Day, dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDay, formatDuration, formatTimeRange } from "~/time/format";
 
 import type { Route } from "./+types/team";
@@ -138,7 +138,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		};
 	}
 
-	const now = Date.now();
+	const now = clock.now();
 	const viewed = await viewedPeriod(membership, url, 0, now);
 	const [people, pinned] = await Promise.all([
 		teamPeopleOf(scope, organisation, access),

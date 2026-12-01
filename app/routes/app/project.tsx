@@ -4,7 +4,6 @@ import { type ReactNode, useState } from "react";
 import { useLocale } from "react-aria";
 import { Link, useNavigate } from "react-router";
 import * as z from "zod";
-
 import { AllocationUnit, amountText, parseAmount, SHARE_PROBLEMS } from "~/allocations/allocations";
 import {
 	changeShare,
@@ -113,6 +112,7 @@ import {
 	setProjectTaskBillable,
 } from "~/tasks/tasks.server";
 import { Day, dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { hasClients, inTerms, termsOf } from "~/workspace/work-model";
 
 import type { Route } from "./+types/project";
@@ -146,7 +146,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
 	const scope = organisationScope(env.DB, membership.organisation.id);
 	const access = await accessOf(membership);
-	const now = Date.now();
+	const now = clock.now();
 	const today = dayOf(now, membership.organisation.timeZone);
 	const projectId = params[PROJECT_PARAM];
 	// Its delivery managers and its client's account managers oversee it (TS-115c).
@@ -401,7 +401,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 	const projectId = params[PROJECT_PARAM];
 	const found = await projectCurrencies(scope, projectId);
 	if (!found) throw notFound();
-	const today = dayOf(Date.now(), organisation.timeZone);
+	const today = dayOf(clock.now(), organisation.timeZone);
 	const { currency } = found;
 
 	switch (input.intent) {
@@ -850,7 +850,7 @@ async function workPackageAction(
 			projectId,
 			input.workPackageId,
 			archived,
-			Date.now(),
+			clock.now(),
 		);
 		if (set === null) throw notFound();
 		return done(archived ? "Archived. Its entries keep it." : "Restored.");

@@ -5,6 +5,7 @@ import { exportFilename } from "~/organisations/export-filename";
 import { membershipContext } from "~/organisations/membership.server";
 import { BYTE_ORDER_MARK, csvLine } from "~/reports/csv";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/contractors.export";
 
@@ -22,7 +23,7 @@ export const middleware: Route.MiddlewareFunction[] = [
 
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
-	const report = await contractorReport(membership, new URL(request.url), Date.now());
+	const report = await contractorReport(membership, new URL(request.url), clock.now());
 	if ("problem" in report) throw data("Bad Request", { status: 400 });
 	const { days, lines } = report;
 	const body =
@@ -33,7 +34,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const filename = exportFilename(
 		organisation.name,
 		`contractors-${days.first}-to-${days.last}`,
-		dayOf(Date.now(), organisation.timeZone),
+		dayOf(clock.now(), organisation.timeZone),
 		"csv",
 	);
 	return new Response(body, {

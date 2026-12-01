@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-
 import { changes, recordStatement } from "~/activity/activity.server";
 import { organisationScope, organisations } from "~/db";
 import { parsePattern } from "~/lib/codes";
 import type { ProjectTracking } from "~/projects/teams";
+import * as clock from "~/time/clock";
 
 import { hasClients, type WorkModel } from "./work-model";
 
@@ -91,7 +91,7 @@ export async function changeGeneral(
 							: null,
 					}
 				: {}),
-			updatedAt: new Date(),
+			updatedAt: new Date(clock.now()),
 		})
 		.where(eq(organisations.id, organisationId));
 	const summary = changes(before ?? null, { ...before, ...settings }, RECORDED);

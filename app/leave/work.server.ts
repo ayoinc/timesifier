@@ -1,5 +1,4 @@
 import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
-
 import { changes, recordStatement, recordStatementWhen } from "~/activity/activity.server";
 import { workRefusersOf } from "~/approvals/refusals.server";
 import { among, type OrganisationScope, type ScopedAccessor, uuidv7 } from "~/db";
@@ -14,6 +13,7 @@ import {
 } from "~/organisations/access";
 import type { Person } from "~/teams/people.server";
 import { addDays, type Day, daysFrom } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { LeaveStatus, LONGEST_REQUEST_DAYS } from "./kinds";
 import {
 	APPROVED_ALONE,
@@ -101,7 +101,7 @@ export async function requestWork(
 	userId: string,
 	request: NewWork,
 	rules: Pick<TimesheetRules, "overtime" | "weekend">,
-	now = new Date(),
+	now = new Date(clock.now()),
 ): Promise<{ ok: true; status: LeaveStatus; alone: boolean } | { ok: false; problem: NotAsked }> {
 	const label = WORK_KIND_LABELS[request.kind];
 	if (!mayAskFor(rules, request.kind)) {
@@ -293,7 +293,7 @@ export async function decideWork(
 	access: Access,
 	requestId: string,
 	decision: LeaveDecision,
-	now = new Date(),
+	now = new Date(clock.now()),
 ): Promise<Stepped> {
 	const row = await workRow(scope, requestId);
 	if (!row) return "missing";
@@ -327,7 +327,7 @@ export async function cancelWork(
 	requestId: string,
 	reason: string,
 	todayOf: (userId: string) => Promise<Day>,
-	now = new Date(),
+	now = new Date(clock.now()),
 ): Promise<Stepped> {
 	const row = await workRow(scope, requestId);
 	if (!row) return "missing";

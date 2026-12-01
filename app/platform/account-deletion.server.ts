@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { and, eq, isNotNull, ne } from "drizzle-orm";
-
 import { among, organisationScope, platformData } from "~/db";
 import { deleteReceipt } from "~/expenses/receipts.server";
+import * as clock from "~/time/clock";
 
 // Deleting an account on request (TS-099, docs/decisions.md entry 36). The
 // line drawn is between the person's own data and the records of the
@@ -59,7 +59,7 @@ async function deletePersonReceipts(organisationId: string, userId: string): Pro
 	for (const id of going) await deleteReceipt(organisationId, id);
 	if (going.length > 0) {
 		await scope.expenses.update(
-			{ receiptKey: null, receiptName: null, receiptType: null, updatedAt: new Date() },
+			{ receiptKey: null, receiptName: null, receiptType: null, updatedAt: new Date(clock.now()) },
 			(e) => among(e.id, going),
 		);
 	}

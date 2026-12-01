@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { useState } from "react";
 import { Link } from "react-router";
 import * as z from "zod";
-
 import { Button } from "~/components/Button";
 import { Checkbox } from "~/components/Checkbox";
 import { DownloadLink } from "~/components/DownloadLink";
@@ -45,6 +44,7 @@ import { declined, done } from "~/organisations/outcome.server";
 import { destination } from "~/shell/destinations";
 import { ACTION_LINK } from "~/shell/links";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
+import * as clock from "~/time/clock";
 import { formatDayAndTime } from "~/time/format";
 import { zoneOfMember } from "~/time/zones.server";
 import { hasClients, inTerms, type Terms } from "~/workspace/work-model";
@@ -163,7 +163,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 			);
 		}
 		case "webhook-test": {
-			if (!(await sendTest(scope, input.webhookId, Date.now()))) throw notFound();
+			if (!(await sendTest(scope, input.webhookId, clock.now()))) throw notFound();
 			return done("Test sent. Its answer is in the webhook's deliveries.");
 		}
 		case "webhook-on":

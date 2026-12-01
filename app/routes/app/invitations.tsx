@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { useState } from "react";
 import { Link } from "react-router";
 import * as z from "zod";
-
 import { changes, record } from "~/activity/activity.server";
 import { INVITATION_LIFETIME_SECONDS } from "~/auth/invitation-email";
 import { Button } from "~/components/Button";
@@ -26,6 +25,7 @@ import { ACTION_LINK } from "~/shell/links";
 import { EmptySheet, PageHeading, PageLead } from "~/shell/PageHeading";
 import { TeamTabs } from "~/teams/TeamTabs";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDayWithYear } from "~/time/format";
 
 import type { Route } from "./+types/invitations";
@@ -69,7 +69,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 					open.map((each) => each.id),
 				),
 				scope.teams.select(),
-				roomFor(organisation.id, user.id, new Date()),
+				roomFor(organisation.id, user.id, new Date(clock.now())),
 			])
 		: [new Map(), [], null];
 
@@ -166,7 +166,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 					`That is ${addresses.length} addresses. Send at most ${MANY_MAX} at once, or import a CSV of people.`,
 				);
 			}
-			const known = await knownOf(scope, Date.now());
+			const known = await knownOf(scope, clock.now());
 			const wantsTeam = input.teamId !== NO_TEAM;
 			const team = wantsTeam
 				? [...known.teams.values()].find((each) => each.id === input.teamId)

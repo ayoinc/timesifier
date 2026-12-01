@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { useState } from "react";
 import { Form, Link, redirect } from "react-router";
 import * as z from "zod";
-
 import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { organisationScope } from "~/db";
@@ -41,6 +40,7 @@ import { destinationPath } from "~/shell/destinations";
 import { ACTION_LINK } from "~/shell/links";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
 import { useSubmitting } from "~/shell/submitting";
+import * as clock from "~/time/clock";
 import { formatDayAndTime, formatDayWithYear } from "~/time/format";
 import { zoneOfMember } from "~/time/zones.server";
 import { inTerms, termsOf } from "~/workspace/work-model";
@@ -140,7 +140,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const id = new URL(request.url).searchParams.get("import");
 	const job = id ? await findSetupImport(scope, id) : null;
 	if (id && !job) throw notFound();
-	const now = new Date();
+	const now = new Date(clock.now());
 	const [zone, preview, standing, imports] = await Promise.all([
 		zoneOfMember(membership),
 		job?.status === "previewed" && job.source !== null
@@ -230,7 +230,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 			return redirect(setupImportPath(organisation.slug, started.id));
 		}
 		case "import": {
-			const imported = await runSetupImport(scope, user.id, input.importId, new Date());
+			const imported = await runSetupImport(scope, user.id, input.importId, new Date(clock.now()));
 			if (!imported.ok) return declined(imported.problem, 409);
 			return redirect(setupImportPath(organisation.slug, input.importId));
 		}
@@ -240,7 +240,12 @@ export async function action({ request, context }: Route.ActionArgs) {
 			return redirect(setupImportPath(organisation.slug));
 		}
 		case "revert": {
-			const reverted = await revertSetupImport(scope, user.id, input.importId, new Date());
+			const reverted = await revertSetupImport(
+				scope,
+				user.id,
+				input.importId,
+				new Date(clock.now()),
+			);
 			if (!reverted.ok) return declined(reverted.problem, 409);
 			const terms = termsOf(organisation.workModel, organisation.internalTerm);
 			return done(

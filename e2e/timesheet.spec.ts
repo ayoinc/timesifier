@@ -12,6 +12,7 @@ import {
 	problems,
 	UNDER_AN_OVERLAY,
 } from "./axe";
+import { testNow } from "./clock";
 import { expect, openShell, test } from "./fixtures";
 import { createOrganisation } from "./organisation";
 import { afternoonZone, createProject, workEveryDay } from "./timesheet";
@@ -84,9 +85,9 @@ async function tabTo(page: Page, target: Locator, most = 60) {
 	throw new Error("Tab never reached the control.");
 }
 
-test("a new person signs in, creates an organisation and a project, starts the timer and finds it in the week, in under two minutes", async ({
-	page,
-}) => {
+test("a new person signs in, creates an organisation and a project, starts the timer and finds it in the week, in under two minutes", {
+	tag: "@clock",
+}, async ({ page }) => {
 	test.setTimeout(120_000);
 	await trackingOrganisation(page);
 
@@ -98,11 +99,14 @@ test("a new person signs in, creates an organisation and a project, starts the t
 	).toBeVisible();
 });
 
+// Not tagged @clock: a running timer needs the server's clock to move on, and
+// TEST_NOW holds it still (app/time/clock.ts). Its day comes from the instant
+// it starts, which the other tests here prove at every instant of the matrix.
 test.describe("the timer", () => {
 	test("is started and stopped with the keyboard alone, and the navigation and the Day view read the same elapsed time", async ({
 		page,
 	}) => {
-		await page.clock.install();
+		await page.clock.install({ time: testNow() });
 		await trackingOrganisation(page);
 
 		await tabTo(page, page.getByRole("button", { name: "Track time", exact: true }));
@@ -245,7 +249,7 @@ test.describe("the timer", () => {
 		const session = await page.context().storageState();
 
 		// Two more browsers signed in as the same person, whose clocks read the same.
-		const at = new Date(Date.now() + 10 * 60_000);
+		const at = new Date(testNow() + 10 * 60_000);
 		const open = async (slowReads = false) => {
 			const context = await browser.newContext({ baseURL, storageState: session });
 			const address = await ownAddress(context, baseURL);
@@ -261,7 +265,7 @@ test.describe("the timer", () => {
 					await route.fulfill({ response });
 				});
 			}
-			await other.clock.install();
+			await other.clock.install({ time: testNow() });
 			await openShell(other, organisationPath(slug));
 			await other.clock.pauseAt(at);
 			return { context, other };
@@ -315,7 +319,7 @@ test.describe("the timer", () => {
 	});
 });
 
-test.describe("the Day view", () => {
+test.describe("the Day view", { tag: "@clock" }, () => {
 	test("Track time is its one primary action: hours typed with the keyboard alone save an entry, which its sheet then changes", async ({
 		page,
 	}) => {
@@ -475,7 +479,7 @@ test.describe("the Day view", () => {
 	});
 });
 
-test.describe("the Week view", () => {
+test.describe("the Week view", { tag: "@clock" }, () => {
 	test("is marked as Timesheet in the navigation, takes hours typed cell to cell by keyboard, and submits the week", async ({
 		page,
 	}) => {
@@ -676,7 +680,7 @@ async function watchArrivals(page: Page) {
 	return () => page.evaluate(() => window.__arrivals ?? []);
 }
 
-test.describe("stepping through days", () => {
+test.describe("stepping through days", { tag: "@clock" }, () => {
 	test.use({ viewport: MEDIUM, reducedMotion: "no-preference" });
 
 	test("moves the day forward going later and back going earlier", async ({ page }) => {

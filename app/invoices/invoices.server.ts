@@ -1,10 +1,10 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-
 import { recordStatement, recordStatementWhen } from "~/activity/activity.server";
 import { among, type OrganisationScope, type TenantRow, uuidv7 } from "~/db";
 import { lineAmount } from "~/money/money";
 import { addDays, type Day } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import {
 	defaultTaxIds,
@@ -593,7 +593,7 @@ export function retainerStatements(
 				amountMinor: received,
 				invoiceId: id,
 				occurredOn: today,
-				createdAt: new Date(),
+				createdAt: new Date(clock.now()),
 			},
 			sql`${paid} and ${received} > 0
 				and not ${scope.retainerMovements.exists((m) => and(eq(m.invoiceId, id), eq(m.kind, "deposit")))}`,
@@ -613,7 +613,7 @@ export function balanceStatement(scope: OrganisationScope, retainerId: string) {
 		(m) => eq(m.retainerId, retainerId),
 	);
 	return scope.retainers.statements.update(
-		{ balanceMinor: sql`coalesce(${moved}, 0)`, updatedAt: new Date() },
+		{ balanceMinor: sql`coalesce(${moved}, 0)`, updatedAt: new Date(clock.now()) },
 		(r) => eq(r.id, retainerId),
 	).query;
 }

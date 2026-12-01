@@ -3,7 +3,6 @@ import { and, eq, isNull } from "drizzle-orm";
 import { useState } from "react";
 import { Link } from "react-router";
 import * as z from "zod";
-
 import { Button } from "~/components/Button";
 import { FilterBar, FilterField } from "~/components/FilterBar";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
@@ -28,6 +27,7 @@ import { PageHeading, PageLead } from "~/shell/PageHeading";
 import { activeTasks } from "~/tasks/tasks.server";
 import { peopleOf } from "~/teams/people.server";
 import { Day, dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/rates";
 import { FormSheet } from "./FormSheet";
@@ -56,7 +56,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	if (!maySeeRates(membership.role)) throw notFound();
 	const scope = organisationScope(env.DB, membership.organisation.id);
 	const locale = negotiateLocale(request.headers.get("Accept-Language"));
-	const today = dayOf(Date.now(), membership.organisation.timeZone);
+	const today = dayOf(clock.now(), membership.organisation.timeZone);
 	const params = new URL(request.url).searchParams;
 	const [money, everyone, tasks] = await Promise.all([
 		organisationMoney(membership.organisation.id),
@@ -111,7 +111,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 	if (!maySeeRates(membership.role)) throw notFound();
 	if (!mayManageRates(membership.role)) return declined(NOT_ALLOWED, 403);
 	const scope = organisationScope(env.DB, membership.organisation.id);
-	const today = dayOf(Date.now(), membership.organisation.timeZone);
+	const today = dayOf(clock.now(), membership.organisation.timeZone);
 	const { currency } = await organisationMoney(membership.organisation.id);
 	const amountMinor = parseMoney(input.amount, currency);
 	if (amountMinor === null) return declined("Type an amount such as 85 or 85.50.");

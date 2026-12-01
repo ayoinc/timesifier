@@ -1,8 +1,8 @@
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
-
 import { changes, record, recordStatement } from "~/activity/activity.server";
 import { among, type OrganisationScope, type ScopedStatement, uuidv7 } from "~/db";
 import { isNameClash, nameKey, RECORD_NAME_PROBLEM, recordName } from "~/lib/names";
+import * as clock from "~/time/clock";
 
 /**
  * Tasks (TS-066, B4): the kinds of work an organisation's time is tracked
@@ -157,8 +157,9 @@ export async function setTaskArchived(
 	id: string,
 	archived: boolean,
 ): Promise<TaskResult> {
-	const [changed] = await scope.tasks.update({ archivedAt: archived ? new Date() : null }, (t) =>
-		eq(t.id, id),
+	const [changed] = await scope.tasks.update(
+		{ archivedAt: archived ? new Date(clock.now()) : null },
+		(t) => eq(t.id, id),
 	);
 	if (!changed) return null;
 	await record(scope, actor, archived ? "task.archived" : "task.restored", { type: "task", id });

@@ -1,6 +1,5 @@
 import { env } from "cloudflare:workers";
 import { Form, Link } from "react-router";
-
 import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { TextField } from "~/components/TextField";
@@ -10,6 +9,7 @@ import { consoleDay } from "~/platform/console-words";
 import { organisationConsolePath } from "~/platform/paths";
 import { TEXT_LINK } from "~/shell/links";
 import { EmptySheet, PageHeading, PageLead } from "~/shell/PageHeading";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/organisations";
 
@@ -35,7 +35,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 	const query = (new URL(request.url).searchParams.get("q") ?? "")
 		.trim()
 		.slice(0, QUERY_MAX_LENGTH);
-	const now = new Date();
+	const now = new Date(clock.now());
 	const rows = await platformData.platformOrganisations(env.DB, {
 		query: query || undefined,
 		limit: SHOWN,

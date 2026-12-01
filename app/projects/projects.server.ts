@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { and, asc, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-
 import { changes, record, recordStatement } from "~/activity/activity.server";
 import { findActiveClient } from "~/clients/clients.server";
 import { among, type OrganisationScope, organisations, uuidv7 } from "~/db";
@@ -17,6 +16,7 @@ import {
 } from "~/lib/codes";
 import { isNameClash, nameKey, RECORD_NAME_PROBLEM, recordName } from "~/lib/names";
 import type { TimeScope } from "~/organisations/access";
+import * as clock from "~/time/clock";
 import { DEFAULT_INTERNAL_TERM, hasWorkCodes, termsOf, WorkModel } from "~/workspace/work-model";
 
 import { copyName } from "./projects";
@@ -401,8 +401,9 @@ export async function setProjectArchived(
 	id: string,
 	archived: boolean,
 ): Promise<ProjectResult> {
-	const [changed] = await scope.projects.update({ archivedAt: archived ? new Date() : null }, (p) =>
-		eq(p.id, id),
+	const [changed] = await scope.projects.update(
+		{ archivedAt: archived ? new Date(clock.now()) : null },
+		(p) => eq(p.id, id),
 	);
 	if (!changed) return null;
 	await record(scope, actor, archived ? "project.archived" : "project.restored", {

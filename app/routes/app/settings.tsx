@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { useEffect, useRef, useState } from "react";
 import { Link, redirect, useFetcher } from "react-router";
 import * as z from "zod";
-
 import { BrandSettings } from "~/brand/BrandSettings";
 import { BRAND_FORMS, brandAction, brandData, SETTINGS_MAX_BYTES } from "~/brand/settings.server";
 import { Button } from "~/components/Button";
@@ -93,6 +92,7 @@ import {
 import { TEXT_LINK } from "~/shell/links";
 import { PageHeading, Section } from "~/shell/PageHeading";
 import { Day, dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDayAndTime, formatDayWithYear, formatDuration } from "~/time/format";
 import { TimeZone } from "~/time/zones";
 import { zoneOfMember } from "~/time/zones.server";
@@ -138,7 +138,7 @@ export async function loader({ context }: Route.LoaderArgs) {
 	const { organisation, role } = membership;
 	const canChange = allows(role, { organization: ["update"] });
 	const scope = organisationScope(env.DB, organisation.id);
-	const now = new Date();
+	const now = new Date(clock.now());
 	const today = dayOf(now.getTime(), organisation.timeZone);
 	const isOwner = role === "owner";
 	const [
@@ -193,7 +193,7 @@ export async function loader({ context }: Route.LoaderArgs) {
 		leave: {
 			schedule: defaultScheduleSummary(
 				book,
-				dayOf(Date.now(), organisation.timeZone),
+				dayOf(clock.now(), organisation.timeZone),
 				schedulesPath(organisation.slug),
 			),
 			kinds,
@@ -215,7 +215,7 @@ export async function loader({ context }: Route.LoaderArgs) {
 		/** The expense categories (TS-070). */
 		expenses: {
 			currency: terms.currency,
-			today: dayOf(Date.now(), organisation.timeZone),
+			today: dayOf(clock.now(), organisation.timeZone),
 			categories,
 		},
 		/** The lock date, the deadline and auto-lock (TS-065). */
@@ -557,7 +557,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 
 		case "timesheet-rules": {
 			if (!isAdministrator(role)) return declined(NOT_ALLOWED, 403);
-			const from = input.from ?? nextMondayAfter(dayOf(Date.now(), organisation.timeZone));
+			const from = input.from ?? nextMondayAfter(dayOf(clock.now(), organisation.timeZone));
 			const next = {
 				overtime: input.overtime,
 				weekend: input.weekend,
@@ -569,7 +569,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 				(field) => before[field] !== next[field],
 			);
 			const effect = dated
-				? await rulesEffectOf(organisationScope(env.DB, organisation.id), from, next, Date.now())
+				? await rulesEffectOf(organisationScope(env.DB, organisation.id), from, next, clock.now())
 				: null;
 			await setTimesheetRules(
 				organisation.id,
@@ -591,7 +591,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 				membership.user.id,
 				input,
 				(await termsOf(organisation.id)).currency,
-				dayOf(Date.now(), organisation.timeZone),
+				dayOf(clock.now(), organisation.timeZone),
 			);
 			return kept.ok ? done(kept.said) : declined(kept.problem, kept.status);
 		}
@@ -599,15 +599,15 @@ export async function action({ request, context }: Route.ActionArgs) {
 		case "deadline":
 		case "lock-date":
 		case "remove-lock-date":
-			return lockAction(input, membership, Date.now());
+			return lockAction(input, membership, clock.now());
 		case "brand-logo":
 		case "remove-logo":
 		case "brand-colour":
-			return brandAction(input, membership, Date.now());
+			return brandAction(input, membership, clock.now());
 		case "accept-dpa": {
 			// Only an owner accepts the agreement for the organisation (TS-105).
 			if (role !== "owner") return declined(NOT_ALLOWED, 403);
-			await acceptDpa(organisation.id, user.id, new Date());
+			await acceptDpa(organisation.id, user.id, new Date(clock.now()));
 			return done(`The data processing agreement is accepted for ${organisation.name}.`);
 		}
 		case "delete": {

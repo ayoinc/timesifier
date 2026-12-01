@@ -25,3 +25,5 @@ coverage/
 playwright-report/
 blob-report/
 test-results/
+# Kept by scripts/time-matrix.sh, one log a cell.
+time-matrix/

@@ -1179,17 +1179,15 @@ describe("Finance on Reports", () => {
 describe("Finance on Timesheet", () => {
 	it("is shown their own time alone", async () => {
 		const { acme, katherine, grace, website } = await financeWorld();
-		await seedEntry(
-			acme.id,
-			grace.user.id,
-			website,
-			Date.now() - 120_000,
-			Date.now() - 60_000,
-			"Secret copy",
-		);
+		const started = Date.now() - 120_000;
+		await seedEntry(acme.id, grace.user.id, website, started, started + 60_000, "Secret copy");
+		// The Day view of the entry's own day: in the first two minutes after
+		// midnight "two minutes ago" is yesterday, which today's view does not show
+		// (TS-124). Everyone here is in UTC, the organisation's zone.
+		const page = `${TIMESHEET}?day=${dayOf(started, "UTC")}`;
 
-		expect(textOf(await pageBody(await open(TIMESHEET, grace)))).toContain("Secret copy");
-		expect(textOf(await pageBody(await open(TIMESHEET, katherine)))).not.toContain("Secret copy");
+		expect(textOf(await pageBody(await open(page, grace)))).toContain("Secret copy");
+		expect(textOf(await pageBody(await open(page, katherine)))).not.toContain("Secret copy");
 	});
 
 	it("changes and deletes nobody else's entries", async () => {

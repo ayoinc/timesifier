@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
-
 import { organisationScope } from "~/db";
 import { codedName } from "~/lib/codes";
 import type { Membership } from "~/organisations/membership.server";
+import * as clock from "~/time/clock";
 import { runningEntry } from "~/time/entries.server";
 import { ownZoneOf } from "~/time/zones.server";
 
@@ -37,5 +37,5 @@ export async function navigationTimer(membership: Membership): Promise<Navigatio
 			startedAt: entry.startedAt.getTime(),
 		};
 	}
-	return { running, hasTimeZone: ownZone !== null, now: Date.now() };
+	return { running, hasTimeZone: ownZone !== null, now: clock.now() };
 }

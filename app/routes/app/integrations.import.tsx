@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { useState } from "react";
 import { Form, Link, redirect } from "react-router";
 import * as z from "zod";
-
 import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { Select } from "~/components/Select";
@@ -28,6 +27,7 @@ import { destinationPath } from "~/shell/destinations";
 import { ACTION_LINK } from "~/shell/links";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
 import { useSubmitting } from "~/shell/submitting";
+import * as clock from "~/time/clock";
 import { formatDayAndTime, formatDayWithYear, formatDuration } from "~/time/format";
 import { zoneOfMember } from "~/time/zones.server";
 import { hasClients, inTerms, termsOf } from "~/workspace/work-model";
@@ -169,7 +169,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 		case "import": {
 			const job = await findImport(scope, input.importId);
 			if (!job) throw notFound();
-			const imported = await runImport(scope, user.id, job.id, Date.now());
+			const imported = await runImport(scope, user.id, job.id, clock.now());
 			if (!imported.ok) return declined(imported.problem, 409);
 			return redirect(importPath(organisation.slug, job.kind as ImportKind, job.id));
 		}
@@ -180,7 +180,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 			return redirect(importPath(organisation.slug, job.kind as ImportKind));
 		}
 		case "revert": {
-			const reverted = await revertImport(scope, user.id, input.importId, Date.now());
+			const reverted = await revertImport(scope, user.id, input.importId, clock.now());
 			if (!reverted.ok) {
 				return declined(
 					reverted.locked.length > 0

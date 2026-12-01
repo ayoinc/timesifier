@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { useEffect, useState } from "react";
 import { data, Link, useLocation, useNavigate } from "react-router";
-
 import { alertBudgetsAfter } from "~/budgets/alerts.server";
 import { cx } from "~/components/cx";
 import { organisationScope } from "~/db";
@@ -13,6 +12,7 @@ import { PageHeading } from "~/shell/PageHeading";
 import { finishRunningTransition } from "~/shell/transitions";
 import { TrackChoicesContext } from "~/tasks/track";
 import { trackChoices } from "~/tasks/track.server";
+import * as clock from "~/time/clock";
 import { timesheetAction } from "~/timesheet/actions.server";
 import { aimOfData, stepsAround, useAim, useWarmNeighbours } from "~/timesheet/aim";
 import { CalendarView } from "~/timesheet/CalendarView";
@@ -56,7 +56,7 @@ export async function loader({ request, url, context }: Route.LoaderArgs) {
 	const chosen = chosenView(url.searchParams, membership.organisation.weekStartsOn);
 	const cookie = request.headers.get("Cookie");
 	const marks = readMarks(cookie, membership.user.id);
-	const now = Date.now();
+	const now = clock.now();
 	// The view and what Track time offers are read side by side (TS-114): the
 	// choices wait for the view only for the ids of the entries it shows.
 	const reading = timesheetData(membership, chosen, now, marks);
@@ -87,7 +87,7 @@ export type TimesheetAnswer = Route.ComponentProps["loaderData"];
 /** Track time, the timer's Stop, entries by hand, a cell of the grid, a week's submission and getting started (`timesheet/actions.server.ts`). */
 export async function action({ request, context }: Route.ActionArgs) {
 	const membership = context.get(membershipContext);
-	const since = Date.now();
+	const since = clock.now();
 	const outcome = await timesheetAction(request, membership);
 	// A change that takes a project past its budget alert tells those who look after it (TS-069).
 	await alertBudgetsAfter(membership, since);

@@ -8,5 +8,9 @@ export default defineConfig({
 		name: "node",
 		environment: "node",
 		include: ["test/node/**/*.test.ts", "scripts/**/*.test.ts"],
+		// The machine's zone is not the tests' (S5, TS-124): they run in UTC, as the
+		// Workers runtime does, wherever they run. A test of another zone sets its own
+		// (test/node/date-parity.test.ts).
+		env: { TZ: "UTC" },
 	},
 });

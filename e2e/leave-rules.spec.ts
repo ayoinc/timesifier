@@ -4,6 +4,7 @@ import { destinationPath, organisationPath } from "../app/shell/destinations";
 import { newPerson, ownAddress, signIn, TIME_WITH_TURNS } from "./auth";
 import { SIGNED_OUT } from "./auth-state";
 import { contrast, EMPTY_INPUT, OVER_SEVERAL_ELEMENTS, problems, UNDER_AN_OVERLAY } from "./axe";
+import { testNow } from "./clock";
 import { expect, openShell, test } from "./fixtures";
 import { createOrganisation } from "./organisation";
 import { createProject, mondayOf, pastWeekday, workEveryDay } from "./timesheet";
@@ -26,7 +27,7 @@ test.beforeEach(async ({ context, baseURL }) => {
 
 /** The local date `offset` days from today in UTC. */
 function dayFromToday(offset: number): string {
-	const at = new Date();
+	const at = new Date(testNow());
 	at.setUTCDate(at.getUTCDate() + offset);
 	return at.toISOString().slice(0, 10);
 }
@@ -95,9 +96,9 @@ async function recordSickLeave(
 	await expect(status(page)).toHaveText("Recorded. It needs nobody's approval.");
 }
 
-test("the owner sets the timesheet rules with the keyboard alone, then asks for overtime, approved as it is sent", async ({
-	page,
-}) => {
+test("the owner sets the timesheet rules with the keyboard alone, then asks for overtime, approved as it is sent", {
+	tag: "@clock",
+}, async ({ page }) => {
 	const { slug } = await ownerWithWeek(page);
 	await openShell(page, destinationPath(slug, "settings"));
 	const rules = page.getByRole("list", { name: "Timesheet rules" });
@@ -117,7 +118,11 @@ test("the owner sets the timesheet rules with the keyboard alone, then asks for 
 	// A change applies from next Monday unless another day is chosen (TR-10): this one from today.
 	const from = sheet.getByRole("textbox", { name: "From" });
 	await expect(from).toHaveValue(mondayOf(dayFromToday(7)));
-	await from.fill(dayFromToday(0));
+	// Today is the earlier of UTC's and the person's, the browser's: west of UTC late
+	// in the day, UTC's today is still the person's tomorrow, when rules from it are
+	// not yet in force for them (TS-124's time matrix, Los Angeles at 00:30 UTC).
+	const theirs = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
+	await from.fill([dayFromToday(0), theirs].sort()[0] ?? theirs);
 	await tabTo(page, sheet.getByRole("button", { name: "Save" }));
 	await page.keyboard.press("Enter");
 	await expect(sheet).toBeHidden();
@@ -141,9 +146,9 @@ test("the owner sets the timesheet rules with the keyboard alone, then asks for 
 	).toContainText("Overtime");
 });
 
-test("annual leave at short notice says so, asks why, and is sent with the reason", async ({
-	page,
-}) => {
+test("annual leave at short notice says so, asks why, and is sent with the reason", {
+	tag: "@clock",
+}, async ({ page }) => {
 	await signIn(page, newPerson().email);
 	const { slug } = await createOrganisation(page);
 	await openShell(page, destinationPath(slug, "time-off"));
@@ -176,9 +181,9 @@ const weekPath = (slug: string, day: string) =>
 const trackTime = (page: Page) => page.getByRole("button", { name: "Track time", exact: true });
 const trackSheet = (page: Page) => page.getByRole("dialog", { name: "Track time" });
 
-test("half a day of leave leaves the day 3:45: the Day view shows what is left, and the Week grid refuses more with what is left", async ({
-	page,
-}) => {
+test("half a day of leave leaves the day 3:45: the Day view shows what is left, and the Week grid refuses more with what is left", {
+	tag: "@clock",
+}, async ({ page }) => {
 	const { slug } = await ownerWithWeek(page);
 	// A past weekday, whose hours fit on it at any hour of the run (W08).
 	const day = await pastWeekday(page);
@@ -213,7 +218,9 @@ test("half a day of leave leaves the day 3:45: the Day view shows what is left, 
 	await expect(trackTime(page)).toHaveAccessibleDescription("This day has 0:00 left.");
 });
 
-test("a whole day of leave closes the day: no Track time, no calendar slots", async ({ page }) => {
+test("a whole day of leave closes the day: no Track time, no calendar slots", {
+	tag: "@clock",
+}, async ({ page }) => {
 	const { slug } = await ownerWithWeek(page);
 	await recordSickLeave(page, slug, dayFromToday(-1), dayFromToday(1));
 

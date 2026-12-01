@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, redirect, useFetcher } from "react-router";
 import * as z from "zod";
-
 import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { parseRequest } from "~/lib/validate";
@@ -13,6 +12,7 @@ import { signedInContext } from "~/routes/auth/session.server";
 import { NEW_ORGANISATION_PATH, organisationPath } from "~/shell/destinations";
 import { TEXT_LINK } from "~/shell/links";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/index";
 
@@ -30,7 +30,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const signedIn = context.get(signedInContext);
 	const [organisations, joinable] = await Promise.all([
 		listOrganisations(request),
-		joinableOrganisations(signedIn, new Date()),
+		joinableOrganisations(signedIn, new Date(clock.now())),
 	]);
 	if (!organisations.ok) throw unavailable(organisations);
 
@@ -47,7 +47,7 @@ const form = z.object({ intent: z.literal("join"), organisationId: z.string().mi
 export async function action({ request, context }: Route.ActionArgs) {
 	const signedIn = context.get(signedInContext);
 	const { organisationId } = await parseRequest(request, form);
-	const joined = await joinByDomain(signedIn, organisationId, new Date());
+	const joined = await joinByDomain(signedIn, organisationId, new Date(clock.now()));
 	if (joined.ok) throw redirect(organisationPath(joined.slug));
 	return joined.problem === "full"
 		? declined(

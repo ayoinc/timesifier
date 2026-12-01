@@ -1,6 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { keyedHash } from "~/auth/keyed-hash.server";
+import { addDays, dayOf } from "~/time/calendar";
 import { captureEmail, type Mailbox, ORIGIN } from "../auth/harness";
 import { freshDatabase } from "../db/database";
 import {
@@ -71,10 +72,12 @@ describe("a person's own feed", () => {
 		await env.DB.prepare("update users set time_zone = 'Asia/Tokyo' where id = ?")
 			.bind(max.user.id)
 			.run();
-		await seedLeave(acme.id, max.user.id, "annual", "2026-12-21", "2026-12-24");
-		await seedLeave(acme.id, max.user.id, "study", "2026-12-28", "2026-12-28", {
-			status: "pending",
-		});
+		// Leave is dated from today, not on fixed days: a feed reaches back a year
+		// (LEAVE_DAYS_BACK), so leave on a fixed day drops out of it a year later (C2, TS-124).
+		const today = dayOf(Date.now(), "UTC");
+		const [first, last, after] = [addDays(today, 24), addDays(today, 27), addDays(today, 28)];
+		await seedLeave(acme.id, max.user.id, "annual", first, last);
+		await seedLeave(acme.id, max.user.id, "study", after, after, { status: "pending" });
 		const apollo = await seedProject(acme.id, "Apollo");
 		// 20:00 UTC two days ago is 05:00 the next day in Tokyo, which keeps no summer time.
 		await seedEntry(
@@ -106,8 +109,8 @@ describe("a person's own feed", () => {
 		const ics = await response.text();
 		expect(ics).toMatch(/^BEGIN:VCALENDAR\r\n/);
 		expect(ics).toContain("SUMMARY:Annual leave");
-		expect(ics).toContain("DTSTART;VALUE=DATE:20261221");
-		expect(ics).toContain("DTEND;VALUE=DATE:20261225");
+		expect(ics).toContain(`DTSTART;VALUE=DATE:${first.replaceAll("-", "")}`);
+		expect(ics).toContain(`DTEND;VALUE=DATE:${after.replaceAll("-", "")}`);
 		expect(ics).not.toContain("Study leave");
 		expect(ics).toContain(`UID:entry-${tokyo}@timesifier`);
 		expect(ics).toContain(`DTSTART;TZID=Asia/Tokyo:${tokyoDay}T050000`);
@@ -169,7 +172,9 @@ describe("a manager's team feed", () => {
 			members: [max.user.id],
 			managers: [mia.user.id],
 		});
-		await seedLeave(acme.id, max.user.id, "sick", "2026-11-16", "2026-11-17");
+		// Three and two days ago: leave on fixed days left the feed's year behind it (C2, TS-124).
+		const today = dayOf(Date.now(), "UTC");
+		await seedLeave(acme.id, max.user.id, "sick", addDays(today, -3), addDays(today, -2));
 		const apollo = await seedProject(acme.id, "Apollo");
 		await seedEntry(
 			acme.id,

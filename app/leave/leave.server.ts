@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { and, asc, desc, eq, gte, inArray, lte, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-
 import { changes, record, recordStatement } from "~/activity/activity.server";
 import { leaveRefusersOf } from "~/approvals/refusals.server";
 import type { Contract } from "~/contracts/contracts";
@@ -25,6 +24,7 @@ import type { Timetable } from "~/schedules/schedules";
 import { type Timetables, timetableFor, timetablesOf } from "~/schedules/schedules.server";
 import { type Person, peopleOf } from "~/teams/people.server";
 import { addDays, type Day, dayOf, daysFrom } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDay, formatDayWithYear, formatDuration } from "~/time/format";
 
 import {
@@ -473,7 +473,7 @@ export async function requestLeave(
 	userId: string,
 	request: NewRequest,
 	asking: Asking,
-	now = new Date(),
+	now = new Date(clock.now()),
 ): Promise<
 	{ ok: true; status: LeaveStatus; alone: boolean } | { ok: false; problem: NotRequested }
 > {
@@ -944,7 +944,7 @@ export async function decideLeave(
 	access: Access,
 	requestId: string,
 	decision: LeaveDecision,
-	now = new Date(),
+	now = new Date(clock.now()),
 ): Promise<Stepped | Refused> {
 	const row = await requestRow(scope, requestId);
 	if (!row) return "missing";
@@ -1023,7 +1023,7 @@ export async function cancelLeave(
 	requestId: string,
 	reason: string,
 	todayOf: (userId: string) => Promise<Day>,
-	now = new Date(),
+	now = new Date(clock.now()),
 ): Promise<Stepped | Refused> {
 	const row = await requestRow(scope, requestId);
 	if (!row) return "missing";
@@ -1144,7 +1144,7 @@ export async function requestsToDecide(
 			begun.unshift({ ...listed, cancellable: true });
 		}
 	}
-	const now = Date.now();
+	const now = clock.now();
 	const takes = (request: RequestToDecide) => [
 		...halfDaysByDay(request, {
 			timetable: timetables(request.userId),
@@ -1284,7 +1284,7 @@ export async function addPublicHoliday(
 		scope.timeEntries.select((e) => eq(e.spentOn, holiday.day)),
 	]);
 	if (existing.length > 0) return { ok: false, reason: "exists" };
-	const now = Date.now();
+	const now = clock.now();
 	const minutesOf = new Map<string, number>();
 	for (const entry of entries) {
 		const ms = Math.max(0, (entry.endedAt?.getTime() ?? now) - entry.startedAt.getTime());

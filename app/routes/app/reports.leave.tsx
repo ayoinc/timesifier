@@ -21,6 +21,7 @@ import { leaveExportPath } from "~/reports/views";
 import { destination } from "~/shell/destinations";
 import { ACTION_LINK } from "~/shell/links";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/reports.leave";
 
@@ -48,7 +49,7 @@ const days = (halfDays: number | null) =>
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
 	const url = new URL(request.url);
-	const report = await reportRequest(membership, url, Date.now());
+	const report = await reportRequest(membership, url, clock.now());
 	const year = leaveYearOf(url.searchParams.get("year"), report.today);
 	if (year === null) throw data("Bad Request", { status: 400 });
 	const [lines, opened] = await Promise.all([

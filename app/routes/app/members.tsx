@@ -3,7 +3,6 @@ import { eq } from "drizzle-orm";
 import { useEffect, useState } from "react";
 import { Link, useFetcher } from "react-router";
 import * as z from "zod";
-
 import { changes, record, recordStatement } from "~/activity/activity.server";
 import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
@@ -27,6 +26,7 @@ import { PageHeading, PageLead } from "~/shell/PageHeading";
 import { membersByJoining } from "~/teams/people.server";
 import { TeamTabs } from "~/teams/TeamTabs";
 import { addDays, type Day, dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDayOfMonth, formatWeekday } from "~/time/format";
 import { zoneOfMember } from "~/time/zones.server";
 
@@ -59,7 +59,7 @@ export async function loader({ context }: Route.LoaderArgs) {
 		zoneOfMember(membership),
 	]);
 	const contractors = new Set(rows.filter((row) => row.isContractor).map(({ id }) => id));
-	const today = dayOf(Date.now(), zone);
+	const today = dayOf(clock.now(), zone);
 
 	return {
 		canInvite: allows(role, { invitation: ["create"] }),
@@ -180,13 +180,13 @@ export async function action({ request, context }: Route.ActionArgs) {
 				return declined(NOT_ALLOWED, 403);
 			}
 			// While a contract covers today, its kind says whether they are a contractor.
-			const today = dayOf(Date.now(), await zoneOfMember(membership));
+			const today = dayOf(clock.now(), await zoneOfMember(membership));
 			const theirs = (await contractsOf(scope, [member.userId])).get(member.userId) ?? [];
 			if (spanOn(theirs, today)) return declined(CONTRACT_DECIDES, 409);
 			if (member.isContractor !== input.isContractor) {
 				await scope.batch([
 					scope.memberships.statements.update(
-						{ isContractor: input.isContractor, updatedAt: new Date() },
+						{ isContractor: input.isContractor, updatedAt: new Date(clock.now()) },
 						(m) => eq(m.id, member.id),
 					),
 					recordStatement(

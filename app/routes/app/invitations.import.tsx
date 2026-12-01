@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import { useState } from "react";
 import { Form, Link, redirect } from "react-router";
 import * as z from "zod";
-
 import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { organisationScope } from "~/db";
@@ -33,6 +32,7 @@ import { invitationsPath, peopleImportPath } from "~/shell/destinations";
 import { ACTION_LINK } from "~/shell/links";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
 import { useSubmitting } from "~/shell/submitting";
+import * as clock from "~/time/clock";
 import { formatDayAndTime, formatDayWithYear } from "~/time/format";
 import { zoneOfMember } from "~/time/zones.server";
 
@@ -178,7 +178,12 @@ export async function action({ request, context }: Route.ActionArgs) {
 			return redirect(peopleImportPath(organisation.slug));
 		}
 		case "revert": {
-			const reverted = await revertPeopleImport(scope, user.id, input.importId, new Date());
+			const reverted = await revertPeopleImport(
+				scope,
+				user.id,
+				input.importId,
+				new Date(clock.now()),
+			);
 			if (!reverted.ok) return declined(reverted.problem, 409);
 			return done(
 				`Import reverted: ${reverted.withdrawn} ${reverted.withdrawn === 1 ? "invitation" : "invitations"} withdrawn.${reverted.joined > 0 ? ` ${reverted.joined} ${reverted.joined === 1 ? "person who joined stays" : "people who joined stay"}.` : ""}`,

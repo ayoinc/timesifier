@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { and, eq, gte, inArray, isNotNull, isNull, lte, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-
 import { changes, record, recordStatement } from "~/activity/activity.server";
 import {
 	type ClosedPart,
@@ -20,6 +19,7 @@ import { nameOrEmail } from "~/organisations/people";
 import { locksEntries, PeriodStatus, periodContaining, periodOfDay } from "~/periods/periods";
 import { submissionStatements } from "~/periods/submission.server";
 import { addDays, type Day, dayOf, daysFrom, startOfDay } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { stopBySystem } from "~/time/entries.server";
 import { formatDay } from "~/time/format";
 
@@ -163,7 +163,7 @@ export async function lockReasonsOn(
 	scope: OrganisationScope,
 	userId: string,
 	days: readonly Day[],
-	{ now = Date.now(), touching = null }: { now?: number; touching?: Touching | null } = {},
+	{ now = clock.now(), touching = null }: { now?: number; touching?: Touching | null } = {},
 ): Promise<Map<Day, LockReason>> {
 	if (days.length === 0) return new Map();
 	const sorted = [...days].sort();
@@ -425,7 +425,7 @@ async function writeLockDate(
 			...(next.autoLockedThrough === undefined
 				? {}
 				: { autoLockedThrough: next.autoLockedThrough }),
-			updatedAt: new Date(),
+			updatedAt: new Date(clock.now()),
 		})
 		.where(
 			and(
@@ -557,7 +557,7 @@ export async function setDeadline(
 	await db.batch([
 		db
 			.update(organisations)
-			.set({ ...columns, updatedAt: new Date() })
+			.set({ ...columns, updatedAt: new Date(clock.now()) })
 			.where(eq(organisations.id, organisationId)),
 		recordStatement(
 			organisationScope(env.DB, organisationId),

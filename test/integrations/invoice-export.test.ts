@@ -75,17 +75,21 @@ describe("exporting every invoice as a PDF", () => {
 		await issueInvoice(scope, owner.user.id, voided);
 		expect((await voidInvoice(scope, owner.user.id, voided, new Date()))?.ok).toBe(true);
 
+		// Named for the organisation and the day it was exported, which the archive's comment says too (TS-100).
+		// That day is read either side of the request: one that runs over midnight is named for either (S4, TS-124).
+		const zone =
+			(await env.DB.prepare("select time_zone from organisations").first<string>("time_zone")) ??
+			"UTC";
+		const before = dayOf(Date.now(), zone);
 		const response = await open(EXPORT, owner);
+		const after = dayOf(Date.now(), zone);
 		expect(response.status).toBe(200);
 		expect(response.headers.get("Content-Type")).toBe("application/zip");
-		// Named for the organisation and the day it was exported, which the archive's comment says too (TS-100).
-		const zone = await env.DB.prepare("select time_zone from organisations").first<string>(
-			"time_zone",
+		const named = response.headers.get("Content-Disposition") ?? "";
+		const today = [before, after].find(
+			(day) => named === `attachment; filename="acme-all-invoices-exported-${day}.zip"`,
 		);
-		const today = dayOf(Date.now(), zone ?? "UTC");
-		expect(response.headers.get("Content-Disposition")).toBe(
-			`attachment; filename="acme-all-invoices-exported-${today}.zip"`,
-		);
+		expect(today, named).toBeDefined();
 		const file = await bytesOf(response);
 		expect(new TextDecoder().decode(file.subarray(0, 2))).toBe("PK");
 		expect(endRecord(file).comment).toBe(

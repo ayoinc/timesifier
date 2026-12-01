@@ -8,6 +8,7 @@ import { exportFilename } from "~/organisations/export-filename";
 import { membershipContext } from "~/organisations/membership.server";
 import { BYTE_ORDER_MARK, csvLine } from "~/reports/csv";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/reports.expenses.export";
 
@@ -20,7 +21,7 @@ import type { Route } from "./+types/reports.expenses.export";
 
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
-	const report = await expenseExportRequest(membership, new URL(request.url), Date.now());
+	const report = await expenseExportRequest(membership, new URL(request.url), clock.now());
 	const expenses = await reportedExpenses(report);
 	let body = BYTE_ORDER_MARK + csvLine(EXPENSE_CSV_COLUMNS);
 	for (const expense of expenses) body += csvLine(expenseCells(expense, report.showClients));
@@ -28,7 +29,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const filename = exportFilename(
 		organisation.name,
 		`expenses-${report.days.first}-to-${report.days.last}`,
-		dayOf(Date.now(), organisation.timeZone),
+		dayOf(clock.now(), organisation.timeZone),
 		"csv",
 	);
 	return new Response(body, {

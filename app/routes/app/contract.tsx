@@ -4,7 +4,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { useEffect, useRef, useState } from "react";
 import { Link, useFetcher, useParams } from "react-router";
 import * as z from "zod";
-
 import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { Radio, RadioGroup } from "~/components/Radio";
@@ -82,6 +81,7 @@ import { EmptySheet, PageHeading, PageLead } from "~/shell/PageHeading";
 import { type PersonTab, PersonTabs } from "~/teams/PersonTabs";
 import { peopleOf } from "~/teams/people.server";
 import { addDays, Day, dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDayWithYear } from "~/time/format";
 import { zoneOfMember } from "~/time/zones.server";
 
@@ -146,7 +146,7 @@ export async function loader({ params, context }: Route.LoaderArgs) {
 	const theirs = contracts.get(personId) ?? [];
 	const person = await personOf(scope, organisation, personId, theirs.length > 0);
 	if (!person) throw notFound();
-	const today = dayOf(Date.now(), zone);
+	const today = dayOf(clock.now(), zone);
 	const seesPay = maySeePayOf(access, personId);
 	const canChange = mayChangeContractOf(access, personId, others);
 	const settings = annualLeave?.settings ?? USUAL_SETTINGS;
@@ -319,7 +319,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 	const others = await otherAdministrators(scope, personId);
 	if (!mayChangeContractOf(access, personId, others)) return declined(NOT_ALLOWED, 403);
 	const input = await parseRequest(request, form);
-	const today = dayOf(Date.now(), await zoneOfMember(membership));
+	const today = dayOf(clock.now(), await zoneOfMember(membership));
 	// A contract named by the form is this person's, or it is nobody's here.
 	if (input.intent === "change" || input.intent === "end") {
 		const theirs = (await contractsOf(scope, [personId])).get(personId) ?? [];

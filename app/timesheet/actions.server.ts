@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { data } from "react-router";
 import * as z from "zod";
-
 import { organisationScope } from "~/db";
 import { overDaysRefusal, overLabel } from "~/leave/rules";
 import { daysOver } from "~/leave/rules.server";
@@ -16,6 +15,7 @@ import { joinTeam } from "~/projects/teams.server";
 import { WORK_PACKAGE_REFUSALS } from "~/projects/work-packages";
 import { TagIds } from "~/tags/tags";
 import { addDays, Day, dayOf, exactInstantAt } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { ENTRY_DESCRIPTION_MAX_LENGTH } from "~/time/entries";
 import { startTimer, stopTimer } from "~/time/entries.server";
 import { formatDay, formatDuration } from "~/time/format";
@@ -189,7 +189,7 @@ export async function timesheetAction(request: Request, membership: Membership) 
 	const terms = termsOf(organisation.workModel, organisation.internalTerm);
 	const scope = organisationScope(env.DB, organisation.id);
 	const zone = await zoneOfMember(membership);
-	const now = Date.now();
+	const now = clock.now();
 
 	switch (input.intent) {
 		case JOIN_INTENT: {

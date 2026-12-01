@@ -1,6 +1,7 @@
 import type { Membership } from "~/organisations/membership.server";
 import { type PeriodDays, periodAfter, periodContaining } from "~/periods/periods";
 import { type Day, dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { zoneOfMember } from "~/time/zones.server";
 
 import { dayParam, WEEK_PARAM } from "./words";
@@ -29,7 +30,7 @@ export async function viewedPeriod(
 	membership: Membership,
 	url: URL,
 	fallback = 0,
-	now = Date.now(),
+	now = clock.now(),
 ): Promise<ViewedPeriod> {
 	const zone = await zoneOfMember(membership);
 	const today = dayOf(now, zone);

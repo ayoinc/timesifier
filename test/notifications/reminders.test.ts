@@ -151,7 +151,12 @@ describe("the deadline's reminder", () => {
 	});
 
 	it("is not sent for a week from before the person joined", async () => {
-		// Ada made Acme today: the week before is not hers to submit.
+		// Ada joined Acme on that Monday morning: the week before is not hers to
+		// submit. Said here, not left to the moment the test runs, which before 23
+		// November put her in that week (TS-124's time matrix).
+		await env.DB.prepare("update memberships set created_at = ? where organisation_id = ?")
+			.bind(Date.parse("2026-11-23T08:00:00Z"), acme.id)
+			.run();
 		await runHourly("2026-11-23T09:00:00Z", "2026-11-23T09:00:00Z");
 		expect(await reminders("deadline-reminder")).toEqual([]);
 	});

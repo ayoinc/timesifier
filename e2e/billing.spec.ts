@@ -127,9 +127,9 @@ async function signedOut(context: BrowserContext, baseURL: string | undefined) {
 	return outside;
 }
 
-test("the owner invoices a client, issues it, and records its payment with the keyboard alone", async ({
-	page,
-}) => {
+test("the owner invoices a client, issues it, and records its payment with the keyboard alone", {
+	tag: "@clock",
+}, async ({ page }) => {
 	await signIn(page, newPerson().email);
 	const { slug } = await createOrganisation(page);
 	await createClient(page, slug);
@@ -218,7 +218,7 @@ test("the owner invoices a client, issues it, and records its payment with the k
 // Its hours are tracked today, which has room for them only once they have
 // passed (W08): the browser, and so the person, is where it is afternoon now.
 // In UTC, from midnight to 08:30, today had no room for its 8:30.
-test.describe("where it is afternoon", () => {
+test.describe("where it is afternoon", { tag: "@clock" }, () => {
 	test.use({ timezoneId: afternoonZone() });
 
 	test("a project bills overtime at its own rate, and New invoice puts it on a line of its own", async ({
@@ -308,11 +308,9 @@ test.describe("where it is afternoon", () => {
 	});
 });
 
-test("an estimate is sent to the client's contact, accepted on its link signed out, and made an invoice", async ({
-	page,
-	context,
-	baseURL,
-}) => {
+test("an estimate is sent to the client's contact, accepted on its link signed out, and made an invoice", {
+	tag: "@clock",
+}, async ({ page, context, baseURL }) => {
 	await signIn(page, newPerson().email);
 	const { name: organisation, slug } = await createOrganisation(page);
 	await createClient(page, slug);

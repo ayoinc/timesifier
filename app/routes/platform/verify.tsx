@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { Form, redirect, useActionData, useNavigation } from "react-router";
 import * as z from "zod";
-
 import { SIGN_IN_CODE_LENGTH } from "~/auth/code";
 import { Button } from "~/components/Button";
 import { TextField } from "~/components/TextField";
@@ -20,6 +19,7 @@ import {
 	sendStepUpCode,
 } from "~/platform/step-up.server";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
+import * as clock from "~/time/clock";
 import type { Route } from "./+types/verify";
 
 // The step-up (TS-099, docs/security.md, "The platform console"): before the
@@ -36,7 +36,7 @@ export function meta() {
 
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const owner = context.get(platformOwnerContext);
-	const now = new Date();
+	const now = new Date(clock.now());
 	if (await isSteppedUp(owner, now)) {
 		throw redirect(safeConsoleNext(new URL(request.url).searchParams.get("next")));
 	}
@@ -80,7 +80,7 @@ const PROBLEMS: Record<Extract<StepUpOutcome, { ok: false }>["problem"], string>
 export async function action({ request, context }: Route.ActionArgs) {
 	const owner = context.get(platformOwnerContext);
 	const input = await parseRequest(request, form);
-	const now = new Date();
+	const now = new Date(clock.now());
 	if (input.intent === "send") {
 		const sent = await sendStepUpCode(owner, now);
 		return sent.ok

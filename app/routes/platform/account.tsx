@@ -27,6 +27,7 @@ import { invitationPath } from "~/routes/auth/paths";
 import { APP_PATH, accountPath } from "~/shell/destinations";
 import { TEXT_LINK } from "~/shell/links";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
+import * as clock from "~/time/clock";
 
 import type { Route } from "./+types/account";
 import { EventLedger, ReasonField } from "./ConsoleParts";
@@ -78,7 +79,11 @@ export function meta({ loaderData }: Route.MetaArgs) {
 
 export async function loader({ params, context }: Route.LoaderArgs) {
 	const owner = context.get(platformOwnerContext);
-	const account = await platformData.platformAccount(env.DB, params.accountId, new Date());
+	const account = await platformData.platformAccount(
+		env.DB,
+		params.accountId,
+		new Date(clock.now()),
+	);
 	if (!account) throw notFound();
 	return {
 		account: {
@@ -118,7 +123,7 @@ export async function loader({ params, context }: Route.LoaderArgs) {
 export async function action({ request, params, context }: Route.ActionArgs) {
 	const input = await parseRequest(request, form);
 	const owner = context.get(platformOwnerContext);
-	const now = new Date();
+	const now = new Date(clock.now());
 	const account = await platformData.platformAccount(env.DB, params.accountId, now);
 	if (!account) throw notFound();
 	const reason = reasonOf(input.reason);

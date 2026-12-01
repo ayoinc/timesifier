@@ -84,9 +84,9 @@ async function siteWithResearch(page: Page) {
 	return slug;
 }
 
-test("an owner sets a project's rate and budget and tracks time to a task, the keyboard alone doing it; the project shows the hours, money and budget, and Track time warns", async ({
-	page,
-}) => {
+test("an owner sets a project's rate and budget and tracks time to a task, the keyboard alone doing it; the project shows the hours, money and budget, and Track time warns", {
+	tag: "@clock",
+}, async ({ page }) => {
 	const slug = await siteWithResearch(page);
 
 	// From Projects, the project's name opens its own page.
