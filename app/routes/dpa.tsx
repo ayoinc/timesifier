@@ -141,8 +141,8 @@ export default function Dpa({ loaderData: { operator } }: Route.ComponentProps) 
 					a person is or was on sick leave, and when, as their requests for leave say. The
 					organisation is responsible for the condition it relies on to process it, such as its
 					obligations as an employer, and for the policy document the law asks for with that
-					condition. Only the person, the managers of their teams, owners and admins read which kind
-					of leave a person is on.
+					condition. Only the person, the managers of their teams, owners and admins, and Finance,
+					for payroll, read which kind of leave a person is on.
 				</p>
 				<p>
 					The people it is about are the organisation's members and the people it invites; its

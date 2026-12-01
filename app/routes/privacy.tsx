@@ -84,7 +84,7 @@ export function loader({ request }: Route.LoaderArgs) {
 }
 
 /** This version of the notice. */
-const VERSION = { date: "2026-11-30", inWords: "30 November 2026" };
+const VERSION = { date: "2026-12-01", inWords: "1 December 2026" };
 
 const INVITATION_DAYS = INVITATION_LIFETIME_SECONDS / (24 * 60 * 60);
 
