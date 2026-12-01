@@ -14,6 +14,8 @@ import { seedProject } from "../pages/periods-seed";
 // another day says so, and not only through its changed start.
 
 const ZONE = "UTC";
+/** The instant the writers are told it is: after the days below, whenever the tests run. */
+const NOW = Date.parse("2026-11-12T12:00:00Z");
 
 let ada: Person;
 let acme: { id: string; slug: string };
@@ -48,7 +50,7 @@ describe("an entry's day in the activity log", () => {
 			minutes: 60,
 			startedAt: Date.parse("2026-11-10T09:00:00Z"),
 			zone: ZONE,
-			now: Date.now(),
+			now: NOW,
 		});
 		if (!added.ok) throw new Error(added.reason);
 		const id = added.entry?.id ?? "";
@@ -65,7 +67,7 @@ describe("an entry's day in the activity log", () => {
 				startedAt: Date.parse("2026-11-11T09:00:00Z"),
 				endedAt: Date.parse("2026-11-11T10:00:00Z"),
 			},
-			Date.now(),
+			NOW,
 		);
 		expect(moved.ok).toBe(true);
 		const update = await summaryOf("time_entry.updated", id);
@@ -89,7 +91,7 @@ describe("an entry's day in the activity log", () => {
 			minutes: 60,
 			startedAt: Date.parse("2026-11-10T09:00:00Z"),
 			zone: ZONE,
-			now: Date.now(),
+			now: NOW,
 		});
 		if (!added.ok) throw new Error(added.reason);
 		const id = added.entry?.id ?? "";
@@ -104,7 +106,7 @@ describe("an entry's day in the activity log", () => {
 				startedAt: Date.parse("2026-11-10T10:00:00Z"),
 				endedAt: Date.parse("2026-11-10T11:00:00Z"),
 			},
-			Date.now(),
+			NOW,
 		);
 		const update = await summaryOf("time_entry.updated", id);
 		expect(update.before.spentOn).toBeUndefined();

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type OrganisationScope, organisationScope } from "~/db";
 import { makeToken } from "~/integrations/api-tokens.server";
 import { API_SCOPES } from "~/integrations/scopes";
+import { addDays, dayOf, isoWeekday } from "~/time/calendar";
 import { startTimer, stopTimer } from "~/time/entries.server";
 import { addHours, editEntry, setCellHours } from "~/time/manual.server";
 import { timesFromAfter } from "~/time/times-from";
@@ -21,8 +22,12 @@ import { seedProject } from "../pages/periods-seed";
 // entry (attendance §3.1).
 
 const ZONE = "UTC";
-/** A Wednesday that has passed, a working day of a new organisation's schedule. */
-const DAY = "2026-11-11";
+const TODAY = dayOf(Date.now(), ZONE);
+/**
+ * Last week's Wednesday, a working day of a new organisation's schedule: from
+ * the clock, so it has passed at any instant the tests run at (TS-124).
+ */
+const DAY = addDays(TODAY, -(isoWeekday(TODAY) - 1) - 5);
 const AT = (clock: string) => Date.parse(`${DAY}T${clock}:00Z`);
 const HOUR = 3_600_000;
 
@@ -156,7 +161,7 @@ describe("each writer sets where an entry's times came from", () => {
 		const named = await post({ started_at: `${DAY}T14:00:00Z` });
 		expect(named.times_from).toBe("set");
 		expect(await timesFrom(named.id)).toBe("set");
-		const placed = await post({ spent_date: "2026-11-10" });
+		const placed = await post({ spent_date: addDays(DAY, -1) });
 		expect(placed.times_from).toBe("typed");
 	});
 });
