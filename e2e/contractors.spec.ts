@@ -118,7 +118,7 @@ test("time tracked on the Timesheet is on the Contractors report, unrounded, wit
 	const editing = page.getByRole("dialog", { name: "Edit entry" });
 	// A date or time field's keystrokes depend on how the browser's language
 	// draws it, so its value is set as its typing ends. Enter sends.
-	await editing.getByLabel("Date").fill("2026-10-07");
+	await editing.getByLabel("Date").fill(addDays(FIRST, 2));
 	await editing.getByLabel("Start").fill("09:00");
 	await editing.getByLabel("End").fill("10:30");
 	await editing.getByLabel("End").press("Enter");

@@ -17,8 +17,9 @@
  * (e2e/fixtures.ts). So do the reads that measure real time passing rather
  * than the calendar (an export's or a reminder run's time budget, a rate
  * limit's window, a sign-in code's five minutes), the ids of `uuidv7`, which
- * sort by when they were made, and comparisons with the instants Better Auth
- * stamps with its own clock (an invitation's expiry).
+ * sort by when they were made, and the instants Better Auth reads with its own
+ * clock and the comparisons with them: an invitation's expiry, which
+ * `sendInvitations` stamps on the real clock too, and a session's (decision 91).
  */
 let testNow: string | undefined;
 
