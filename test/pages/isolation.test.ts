@@ -158,6 +158,9 @@ describe("the list of an organisation's routes", () => {
 				"/app/acme/reports/utilisation",
 				"/app/acme/reports/planned",
 				"/app/acme/reports/profitability",
+				// Payroll, and a run's file (TS-098f).
+				"/app/acme/reports/payroll",
+				"/app/acme/reports/payroll/runs/x",
 				"/app/acme/reports/leave",
 				"/app/acme/reports/leave/export",
 				"/app/acme/reports/saved",
@@ -216,6 +219,7 @@ describe("the list of an organisation's routes", () => {
 			"routes/app/records",
 			"routes/app/reports",
 			"routes/app/reports.leave",
+			"routes/app/reports.payroll",
 			"routes/app/reports.planned",
 			"routes/app/reports.profitability",
 			"routes/app/reports.saved",
@@ -364,6 +368,8 @@ describe("a member of one organisation asking for another organisation's address
 		"routes/app/support-access": { intent: "grant", hours: "72" },
 		// A hold a stranger would place on records of another organisation's; none is placed.
 		"routes/app/records": { intent: "place", userId: "u-theirs", reason: "Tribunal claim" },
+		// An export of another organisation's month a stranger would make; none is made, nor read.
+		"routes/app/reports.payroll": { intent: "export", month: "2026-11", format: "generic" },
 		// An export of everything a stranger would make of another organisation; none is made.
 		"routes/app/export-everything": { intent: "export" },
 		"routes/app/sign-in-settings": { intent: "add-domain", domain: "acme-works.com" },
@@ -419,6 +425,7 @@ describe("a member of one organisation asking for another organisation's address
 			expect(await value("select count(*) from record_holds")).toBe(0);
 			expect(await value("select count(*) from organisation_domains")).toBe(0);
 			expect(await value("select count(*) from contracts")).toBe(0);
+			expect(await value("select count(*) from payroll_runs")).toBe(0);
 		},
 	);
 

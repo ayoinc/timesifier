@@ -3,7 +3,7 @@ import { routes } from "virtual:react-router/server-build";
 import { saveLogo } from "~/brand/organisation-brand.server";
 import { organisationScope } from "~/db";
 import { advanceExport, requestExport } from "~/exports/job.server";
-import { maySeeRates } from "~/organisations/access";
+import { mayRunPayroll, maySeeRates } from "~/organisations/access";
 import type { Role } from "~/organisations/roles";
 import { ORGANISATION_PARAM } from "~/shell/destinations";
 import { png } from "./brand/files";
@@ -177,6 +177,9 @@ const NARROWER: Record<string, (role: Role) => boolean> = {
 	"routes/app/contractors": maySeeRates,
 	"routes/app/contractors.export": maySeeRates,
 	"routes/app/reports.profitability": maySeeRates,
+	// Payroll and a run's file (TS-098f, decision 90): owners, admins and Finance.
+	"routes/app/reports.payroll": mayRunPayroll,
+	"routes/app/reports.payroll-run": mayRunPayroll,
 	"routes/app/support-access": (role) => role === "owner",
 	"routes/app/wellbeing": (role) => role === "owner",
 	// Records kept and holds (TS-150), below Workspace settings, are the owners' and admins'.
