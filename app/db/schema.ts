@@ -1257,9 +1257,10 @@ export const leaveKinds = sqliteTable(
  * One person's request for leave: from a first to a last local day, both
  * included, in their time zone. `startsHalf` makes the first day a half day and
  * `endsHalf` the last; a request of one day is a half day by `startsHalf`
- * alone. The kind and the person are of the same organisation, which the pairs
- * of columns make the database hold; when the person leaves the organisation
- * their requests go with their membership.
+ * alone. The kind is of the same organisation, which the pair of columns makes
+ * the database hold. The person is referred to by their account, not their
+ * membership, so their requests stay when they leave the organisation, as the
+ * holiday and absence records an employer keeps (TS-150, decision 86).
  *
  * `status` is `pending` until it is decided or withdrawn; a request that needs
  * no decision is `approved` when it is made. `decidedBy` and `decidedAt` are who
@@ -1273,7 +1274,9 @@ export const leaveRequests = sqliteTable(
 		organisationId: text("organisation_id")
 			.notNull()
 			.references(() => organisations.id, { onDelete: "cascade" }),
-		userId: text("user_id").notNull(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
 		kindId: text("kind_id").notNull(),
 		startsOn: text("starts_on").notNull(),
 		endsOn: text("ends_on").notNull(),
@@ -1310,11 +1313,6 @@ export const leaveRequests = sqliteTable(
 			name: "leave_requests_kind_fk",
 			columns: [table.organisationId, table.kindId],
 			foreignColumns: [leaveKinds.organisationId, leaveKinds.id],
-		}).onDelete("cascade"),
-		foreignKey({
-			name: "leave_requests_membership_fk",
-			columns: [table.organisationId, table.userId],
-			foreignColumns: [memberships.organisationId, memberships.userId],
 		}).onDelete("cascade"),
 		check(
 			"leave_requests_status_known",
