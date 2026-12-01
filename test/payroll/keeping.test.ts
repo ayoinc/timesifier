@@ -36,7 +36,7 @@ async function runOf(month: string, people: readonly string[]): Promise<string> 
 	const id = uuidv7();
 	await env.DB.batch([
 		env.DB.prepare(
-			"insert into payroll_runs (id, organisation_id, month, format, people, replaces_run_id, left_out, created_by, created_by_name, created_at, updated_at) values (?, ?, ?, 'generic', ?, null, '[]', 'ada', 'Ada', 0, 0)",
+			"insert into payroll_runs (id, organisation_id, month, format, people, replaces_run_id, left_out, created_by, created_by_name, organisation_name, exported_on, created_at, updated_at) values (?, ?, ?, 'generic', ?, null, '[]', 'ada', 'Ada', 'Acme', '2026-12-01', 0, 0)",
 		).bind(id, ACME, month, people.length),
 		...people.map((userId) =>
 			env.DB.prepare(
@@ -105,6 +105,13 @@ describe("keeping payroll runs", () => {
 			env.DB.prepare("update payroll_run_people set regular_minutes = 5 where run_id = ?")
 				.bind(id)
 				.run(),
+		).rejects.toThrow(/payroll runs are never changed/);
+		// Nobody else becomes its maker, and its time of writing stays.
+		await expect(
+			env.DB.prepare("update payroll_runs set created_by = 'grace' where id = ?").bind(id).run(),
+		).rejects.toThrow(/payroll runs are never changed/);
+		await expect(
+			env.DB.prepare("update payroll_runs set updated_at = 5 where id = ?").bind(id).run(),
 		).rejects.toThrow(/payroll runs are never changed/);
 		// Deleting the account that made it clears who made it, and nothing else.
 		await env.DB.prepare("update payroll_runs set created_by = null where id = ?").bind(id).run();

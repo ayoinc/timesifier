@@ -6024,6 +6024,20 @@
 					"primaryKey": false,
 					"notNull": true,
 					"autoincrement": false
+				},
+				"organisation_name": {
+					"name": "organisation_name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false
+				},
+				"exported_on": {
+					"name": "exported_on",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false
 				}
 			},
 			"indexes": {

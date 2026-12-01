@@ -335,6 +335,52 @@ describe("runs and changes", () => {
 		const again = await open(payrollRunPath("acme", firstId), katherine);
 		expect(new Uint8Array(await again.arrayBuffer())).toEqual(firstBytes);
 	});
+
+	it("downloads a run byte for byte the same after a rename, a new zone, and with two people of one name", async () => {
+		// Hedy is renamed Linus Torvalds too: two people of one name, ordered by their ids.
+		await env.DB.prepare("update users set name = 'Linus Torvalds' where id = ?")
+			.bind(hedy.user.id)
+			.run();
+		expect((await exportNovember(katherine)).status).toBe(200);
+		vi.setSystemTime(AFTER + 60_000);
+		expect((await exportNovember(katherine, "brightpay")).status).toBe(200);
+		const ids = await env.DB.prepare(
+			"select id, format from payroll_runs order by created_at",
+		).all<{ id: string; format: string }>();
+		const download = async (runId: string) => {
+			const response = await open(payrollRunPath("acme", runId), katherine);
+			expect(response.status).toBe(200);
+			return {
+				name: response.headers.get("Content-Disposition"),
+				bytes: new Uint8Array(await response.arrayBuffer()),
+			};
+		};
+		const before = await Promise.all(ids.results.map((r) => download(r.id)));
+		const [first, second] = [linus.user.id, hedy.user.id].sort();
+		const lines = new TextDecoder().decode(before[1]?.bytes).split("\r\n");
+		expect(lines[1]).toContain(first === linus.user.id ? "W-100" : "W-200");
+		expect(lines[2]).toContain(second === linus.user.id ? "W-100" : "W-200");
+
+		// The organisation is renamed and moves zone; the next downloads are the same, byte for byte.
+		await env.DB.prepare(
+			"update organisations set name = 'Acme Holdings', time_zone = 'Pacific/Kiritimati' where id = ?",
+		)
+			.bind(acme.id)
+			.run();
+		vi.setSystemTime(AFTER + 86_400_000);
+		const after = await Promise.all(ids.results.map((r) => download(r.id)));
+		expect(after).toEqual(before);
+	});
+
+	it("writes BrightPay's file without a byte order mark, as BrightPay's own template is", async () => {
+		expect((await exportNovember(katherine, "brightpay")).status).toBe(200);
+		const runId = (await value<string>("select id from payroll_runs")) ?? "";
+		const response = await open(payrollRunPath("acme", runId), ada);
+		const bytes = new Uint8Array(await response.arrayBuffer());
+		expect(new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes)).toMatch(
+			/^Employee first name,/,
+		);
+	});
 });
 
 describe("reopening is allowed and warned", () => {

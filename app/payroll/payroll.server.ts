@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { recordStatement } from "~/activity/activity.server";
@@ -652,7 +652,7 @@ export async function payrollMonth(
 		);
 		people.push({ person: PersonMonth.parse(person), detail });
 	}
-	people.sort((a, b) => a.person.name.localeCompare(b.person.name, LOCALE));
+	people.sort(byNameThenId);
 
 	const noContract = noContractIds
 		.map((userId) => {
@@ -671,6 +671,14 @@ export async function payrollMonth(
 	return { month, first, last, people, noContract, refusals };
 }
 
+/** By name, then by id where two people share one: the one order of a run's and a preview's people. */
+function byNameThenId(a: { person: PersonMonth }, b: { person: PersonMonth }): number {
+	return (
+		a.person.name.localeCompare(b.person.name, LOCALE) ||
+		(a.person.userId < b.person.userId ? -1 : a.person.userId > b.person.userId ? 1 : 0)
+	);
+}
+
 /** A run as the page lists it. */
 export interface RunSummary {
 	id: string;
@@ -681,6 +689,8 @@ export interface RunSummary {
 	createdByName: string;
 	replacesRunId: string | null;
 	leftOut: string[];
+	organisationName: string;
+	exportedOn: string;
 }
 
 /** A `payroll_runs` row, as `summaryOf` reads it. */
@@ -693,6 +703,10 @@ interface RunRow {
 	createdByName: string;
 	replacesRunId: string | null;
 	leftOut: string[];
+	/** The organisation's name when it was exported, for its file. */
+	organisationName: string;
+	/** The day it was exported in the organisation's zone then, for its file's name. */
+	exportedOn: Day;
 }
 
 function summaryOf(row: RunRow): RunSummary {
@@ -705,6 +719,8 @@ function summaryOf(row: RunRow): RunSummary {
 		createdByName: row.createdByName,
 		replacesRunId: row.replacesRunId,
 		leftOut: row.leftOut,
+		organisationName: row.organisationName,
+		exportedOn: row.exportedOn,
 	};
 }
 
@@ -753,16 +769,21 @@ export async function exportedWarning(
 	);
 }
 
-/** The people of the run `runId`, as its files read them, in the order it wrote them. */
+/**
+ * The people of the run `runId`, as its files read them: by name, and by
+ * their id where two share a name, so every download lists them the same.
+ */
 async function runPeopleOf(scope: OrganisationScope, runId: string): Promise<RunPerson[]> {
-	const rows = await scope.payrollRunPeople.select((p) => eq(p.runId, runId));
+	const rows = await scope.payrollRunPeople.select((p) => eq(p.runId, runId), {
+		orderBy: (p) => [asc(p.name), asc(p.userId)],
+	});
 	return rows
 		.map((row) => ({
 			person: PersonMonth.parse(row.figures),
 			detail: DetailLines.parse(row.detail),
 			changes: row.changes === null ? null : Changes.parse(row.changes),
 		}))
-		.sort((a, b) => a.person.name.localeCompare(b.person.name, LOCALE));
+		.sort(byNameThenId);
 }
 
 /** The run `runId` with its people, or null where the organisation has no such run. */
@@ -804,7 +825,7 @@ export type Exported = { ok: true; run: RunSummary } | { ok: false; refusals: Re
  */
 export async function exportMonth(
 	scope: OrganisationScope,
-	organisation: PayrollOrganisation,
+	organisation: PayrollOrganisation & { name: string },
 	actor: { id: string; name: string },
 	month: Month,
 	format: PayrollFormat,
@@ -836,6 +857,9 @@ export async function exportMonth(
 			leftOut,
 			createdBy: actor.id,
 			createdByName: actor.name,
+			// The file's name and the ZIP's comment are made from these, so a later rename or zone changes nothing.
+			organisationName: organisation.name,
+			exportedOn: dayOf(now, organisation.timeZone),
 			createdAt: at,
 			updatedAt: at,
 		}),

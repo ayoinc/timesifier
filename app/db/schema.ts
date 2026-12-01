@@ -4160,6 +4160,10 @@ export const payrollRuns = sqliteTable(
 		createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
 		/** Who exported it, as they were named then. */
 		createdByName: text("created_by_name").notNull(),
+		/** The organisation's name when it was exported: its file's name and the ZIP's comment. */
+		organisationName: text("organisation_name").notNull(),
+		/** The day it was exported, in the organisation's zone then: its file's name. */
+		exportedOn: text("exported_on").notNull(),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 	},

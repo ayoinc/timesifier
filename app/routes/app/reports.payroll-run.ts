@@ -8,7 +8,6 @@ import { membershipContext, notFound } from "~/organisations/membership.server";
 import { brightPayHourly, genericDetail, genericSummary } from "~/payroll/formats";
 import { runOf } from "~/payroll/payroll.server";
 import { BYTE_ORDER_MARK } from "~/reports/csv";
-import { dayOf } from "~/time/calendar";
 
 import type { Route } from "./+types/reports.payroll-run";
 
@@ -25,6 +24,7 @@ export const middleware: Route.MiddlewareFunction[] = [
 ];
 
 const encoder = new TextEncoder();
+/** The generic files start with the byte order mark, so Excel reads their names right. */
 const csvBytes = (text: string) => encoder.encode(BYTE_ORDER_MARK + text);
 
 export async function loader({ params, context }: Route.LoaderArgs) {
@@ -32,15 +32,17 @@ export async function loader({ params, context }: Route.LoaderArgs) {
 	const found = await runOf(organisationScope(env.DB, organisation.id), params.run);
 	if (!found) throw notFound();
 	const { run, people } = found;
-	const exportedOn = dayOf(run.createdAt, organisation.timeZone);
+	// Named and commented from the run as stored, so a renamed organisation or a new zone changes no byte.
 	if (run.format === "brightpay") {
 		const filename = exportFilename(
-			organisation.name,
+			run.organisationName,
 			`payroll-${run.month}-brightpay`,
-			exportedOn,
+			run.exportedOn,
 			"csv",
 		);
-		return new Response(csvBytes(brightPayHourly(people)), {
+		// No byte order mark: BrightPay's own template is plain ASCII with CRLF, and its
+		// documentation names no encoding; it matches people by works number (decision 90).
+		return new Response(encoder.encode(brightPayHourly(people)), {
 			headers: {
 				"Content-Type": "text/csv; charset=utf-8; header=present",
 				"Content-Disposition": `attachment; filename="${filename}"`,
@@ -53,8 +55,13 @@ export async function loader({ params, context }: Route.LoaderArgs) {
 		yield { name: "summary.csv", bytes: csvBytes(genericSummary(people)), modified };
 		yield { name: "detail.csv", bytes: csvBytes(genericDetail(people)), modified };
 	}
-	const filename = exportFilename(organisation.name, `payroll-${run.month}`, exportedOn, "zip");
-	return new Response(zip(files(), `${organisation.name}: payroll of ${run.month}.`), {
+	const filename = exportFilename(
+		run.organisationName,
+		`payroll-${run.month}`,
+		run.exportedOn,
+		"zip",
+	);
+	return new Response(zip(files(), `${run.organisationName}: payroll of ${run.month}.`), {
 		headers: {
 			"Content-Type": "application/zip",
 			"Content-Disposition": `attachment; filename="${filename}"`,

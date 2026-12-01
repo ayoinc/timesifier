@@ -13,6 +13,8 @@ CREATE TABLE `payroll_runs` (
 	`left_out` text NOT NULL,
 	`created_by` text,
 	`created_by_name` text NOT NULL,
+	`organisation_name` text NOT NULL,
+	`exported_on` text NOT NULL,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL,
 	FOREIGN KEY (`organisation_id`) REFERENCES `organisations`(`id`) ON UPDATE no action ON DELETE cascade,
@@ -50,7 +52,16 @@ CREATE UNIQUE INDEX `payroll_run_people_run_user_unique` ON `payroll_run_people`
 CREATE INDEX `payroll_run_people_organisation_id_user_id_index` ON `payroll_run_people` (`organisation_id`,`user_id`);--> statement-breakpoint
 -- By hand: a run is never changed (research/contracts-model.md section 2).
 CREATE TRIGGER `payroll_runs_never_change`
-BEFORE UPDATE OF `id`, `organisation_id`, `month`, `format`, `people`, `replaces_run_id`, `left_out`, `created_by_name`, `created_at` ON `payroll_runs`
+BEFORE UPDATE OF `id`, `organisation_id`, `month`, `format`, `people`, `replaces_run_id`, `left_out`, `created_by_name`, `organisation_name`, `exported_on`, `created_at` ON `payroll_runs`
+BEGIN
+	SELECT RAISE(ABORT, 'payroll runs are never changed');
+END;
+--> statement-breakpoint
+-- By hand: of the two columns left out above, `updated_at` never changes, and
+-- `created_by` only to null, as deleting its account sets it.
+CREATE TRIGGER `payroll_runs_only_lose_their_maker`
+BEFORE UPDATE OF `created_by`, `updated_at` ON `payroll_runs`
+WHEN NEW.`created_by` IS NOT NULL OR NEW.`updated_at` IS NOT OLD.`updated_at`
 BEGIN
 	SELECT RAISE(ABORT, 'payroll runs are never changed');
 END;
