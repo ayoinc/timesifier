@@ -23,6 +23,7 @@ import { ACTION_LINK } from "~/shell/links";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
 import * as clock from "~/time/clock";
 
+import { formatDayWithYear } from "~/time/format";
 import type { Route } from "./+types/reports.leave";
 
 // The Leave view of Reports (TS-084, B3): for the leave year, each person's
@@ -94,7 +95,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			kinds: sheet.kinds.map((line) => ({
 				id: line.kindId,
 				kind: line.kind,
-				remaining: line.remaining === null ? "No allowance" : `${days(line.remaining)} left`,
+				remaining:
+					line.remaining === null
+						? "No allowance"
+						: line.left
+							? `${days(line.remaining)} untaken when they left${line.left.on ? ` on ${formatDayWithYear(line.left.on)}` : ""}`
+							: `${days(line.remaining)} left`,
 				detail: [
 					line.allowance === null ? null : `${days(line.allowance)} a year`,
 					`${days(line.taken)} taken`,
