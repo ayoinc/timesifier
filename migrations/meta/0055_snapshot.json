@@ -1,8 +1,8 @@
 {
 	"version": "6",
 	"dialect": "sqlite",
-	"id": "c76d649c-8f29-403f-bee1-9e4ee4d24080",
-	"prevId": "e64dc47c-94f0-4f50-9316-28bdcfd2dd87",
+	"id": "87fc4389-e132-47a6-a5bc-ba3d3f65c902",
+	"prevId": "97943d84-6fbd-43d8-9e9e-0eef3e2673ce",
 	"tables": {
 		"accounts": {
 			"name": "accounts",
@@ -1405,6 +1405,125 @@
 				}
 			}
 		},
+		"contract_expense_limits": {
+			"name": "contract_expense_limits",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true,
+					"autoincrement": false
+				},
+				"organisation_id": {
+					"name": "organisation_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false
+				},
+				"contract_version_id": {
+					"name": "contract_version_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false
+				},
+				"category_id": {
+					"name": "category_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false
+				},
+				"claim_max_minor": {
+					"name": "claim_max_minor",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false,
+					"autoincrement": false
+				},
+				"month_max_minor": {
+					"name": "month_max_minor",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false,
+					"autoincrement": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false
+				}
+			},
+			"indexes": {
+				"contract_expense_limits_organisation_id_id_unique": {
+					"name": "contract_expense_limits_organisation_id_id_unique",
+					"columns": ["organisation_id", "id"],
+					"isUnique": true
+				},
+				"contract_expense_limits_version_category_unique": {
+					"name": "contract_expense_limits_version_category_unique",
+					"columns": ["organisation_id", "contract_version_id", "category_id"],
+					"isUnique": true
+				},
+				"contract_expense_limits_organisation_id_category_id_index": {
+					"name": "contract_expense_limits_organisation_id_category_id_index",
+					"columns": ["organisation_id", "category_id"],
+					"isUnique": false
+				}
+			},
+			"foreignKeys": {
+				"contract_expense_limits_organisation_id_organisations_id_fk": {
+					"name": "contract_expense_limits_organisation_id_organisations_id_fk",
+					"tableFrom": "contract_expense_limits",
+					"tableTo": "organisations",
+					"columnsFrom": ["organisation_id"],
+					"columnsTo": ["id"],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"contract_expense_limits_version_fk": {
+					"name": "contract_expense_limits_version_fk",
+					"tableFrom": "contract_expense_limits",
+					"tableTo": "contract_versions",
+					"columnsFrom": ["organisation_id", "contract_version_id"],
+					"columnsTo": ["organisation_id", "id"],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"contract_expense_limits_category_fk": {
+					"name": "contract_expense_limits_category_fk",
+					"tableFrom": "contract_expense_limits",
+					"tableTo": "expense_categories",
+					"columnsFrom": ["organisation_id", "category_id"],
+					"columnsTo": ["organisation_id", "id"],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"checkConstraints": {
+				"contract_expense_limits_not_negative": {
+					"name": "contract_expense_limits_not_negative",
+					"value": "(\"contract_expense_limits\".\"claim_max_minor\" IS NULL OR \"contract_expense_limits\".\"claim_max_minor\" >= 0) AND (\"contract_expense_limits\".\"month_max_minor\" IS NULL OR \"contract_expense_limits\".\"month_max_minor\" >= 0)"
+				},
+				"contract_expense_limits_some_limit": {
+					"name": "contract_expense_limits_some_limit",
+					"value": "\"contract_expense_limits\".\"claim_max_minor\" IS NOT NULL OR \"contract_expense_limits\".\"month_max_minor\" IS NOT NULL"
+				}
+			}
+		},
 		"contract_versions": {
 			"name": "contract_versions",
 			"columns": {
@@ -1542,6 +1661,21 @@
 					"primaryKey": false,
 					"notNull": false,
 					"autoincrement": false
+				},
+				"mileage_pence": {
+					"name": "mileage_pence",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false,
+					"autoincrement": false
+				},
+				"expense_check": {
+					"name": "expense_check",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false,
+					"default": "'with_week'"
 				},
 				"opt_out_notice": {
 					"name": "opt_out_notice",
@@ -2705,6 +2839,20 @@
 					"primaryKey": false,
 					"notNull": true,
 					"autoincrement": false
+				},
+				"accepted_at": {
+					"name": "accepted_at",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false,
+					"autoincrement": false
+				},
+				"accepted_by": {
+					"name": "accepted_by",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false,
+					"autoincrement": false
 				}
 			},
 			"indexes": {
@@ -2751,6 +2899,15 @@
 					"columnsFrom": ["user_id"],
 					"columnsTo": ["id"],
 					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"expenses_accepted_by_users_id_fk": {
+					"name": "expenses_accepted_by_users_id_fk",
+					"tableFrom": "expenses",
+					"tableTo": "users",
+					"columnsFrom": ["accepted_by"],
+					"columnsTo": ["id"],
+					"onDelete": "set null",
 					"onUpdate": "no action"
 				},
 				"expenses_project_fk": {
@@ -4522,6 +4679,15 @@
 					"onDelete": "cascade",
 					"onUpdate": "no action"
 				},
+				"leave_requests_user_id_users_id_fk": {
+					"name": "leave_requests_user_id_users_id_fk",
+					"tableFrom": "leave_requests",
+					"tableTo": "users",
+					"columnsFrom": ["user_id"],
+					"columnsTo": ["id"],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
 				"leave_requests_decided_by_users_id_fk": {
 					"name": "leave_requests_decided_by_users_id_fk",
 					"tableFrom": "leave_requests",
@@ -4537,15 +4703,6 @@
 					"tableTo": "leave_kinds",
 					"columnsFrom": ["organisation_id", "kind_id"],
 					"columnsTo": ["organisation_id", "id"],
-					"onDelete": "cascade",
-					"onUpdate": "no action"
-				},
-				"leave_requests_membership_fk": {
-					"name": "leave_requests_membership_fk",
-					"tableFrom": "leave_requests",
-					"tableTo": "memberships",
-					"columnsFrom": ["organisation_id", "user_id"],
-					"columnsTo": ["organisation_id", "user_id"],
 					"onDelete": "cascade",
 					"onUpdate": "no action"
 				}
@@ -7750,6 +7907,144 @@
 				}
 			}
 		},
+		"record_holds": {
+			"name": "record_holds",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true,
+					"autoincrement": false
+				},
+				"organisation_id": {
+					"name": "organisation_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false
+				},
+				"user_id": {
+					"name": "user_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false
+				},
+				"reason": {
+					"name": "reason",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false
+				},
+				"placed_by": {
+					"name": "placed_by",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false,
+					"autoincrement": false
+				},
+				"placed_at": {
+					"name": "placed_at",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false
+				},
+				"lifted_by": {
+					"name": "lifted_by",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false,
+					"autoincrement": false
+				},
+				"lifted_at": {
+					"name": "lifted_at",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false,
+					"autoincrement": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true,
+					"autoincrement": false
+				}
+			},
+			"indexes": {
+				"record_holds_organisation_id_id_unique": {
+					"name": "record_holds_organisation_id_id_unique",
+					"columns": ["organisation_id", "id"],
+					"isUnique": true
+				},
+				"record_holds_one_open_per_person": {
+					"name": "record_holds_one_open_per_person",
+					"columns": ["organisation_id", "user_id"],
+					"isUnique": true,
+					"where": "\"record_holds\".\"lifted_at\" IS NULL"
+				}
+			},
+			"foreignKeys": {
+				"record_holds_organisation_id_organisations_id_fk": {
+					"name": "record_holds_organisation_id_organisations_id_fk",
+					"tableFrom": "record_holds",
+					"tableTo": "organisations",
+					"columnsFrom": ["organisation_id"],
+					"columnsTo": ["id"],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"record_holds_user_id_users_id_fk": {
+					"name": "record_holds_user_id_users_id_fk",
+					"tableFrom": "record_holds",
+					"tableTo": "users",
+					"columnsFrom": ["user_id"],
+					"columnsTo": ["id"],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"record_holds_placed_by_users_id_fk": {
+					"name": "record_holds_placed_by_users_id_fk",
+					"tableFrom": "record_holds",
+					"tableTo": "users",
+					"columnsFrom": ["placed_by"],
+					"columnsTo": ["id"],
+					"onDelete": "set null",
+					"onUpdate": "no action"
+				},
+				"record_holds_lifted_by_users_id_fk": {
+					"name": "record_holds_lifted_by_users_id_fk",
+					"tableFrom": "record_holds",
+					"tableTo": "users",
+					"columnsFrom": ["lifted_by"],
+					"columnsTo": ["id"],
+					"onDelete": "set null",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"checkConstraints": {
+				"record_holds_reason_length": {
+					"name": "record_holds_reason_length",
+					"value": "length(trim(\"record_holds\".\"reason\")) BETWEEN 1 AND 500"
+				},
+				"record_holds_lifted_after_placed": {
+					"name": "record_holds_lifted_after_placed",
+					"value": "\"record_holds\".\"lifted_at\" IS NULL OR \"record_holds\".\"lifted_at\" >= \"record_holds\".\"placed_at\""
+				}
+			}
+		},
 		"recurring_invoice_lines": {
 			"name": "recurring_invoice_lines",
 			"columns": {
@@ -10796,6 +11091,15 @@
 					"onDelete": "cascade",
 					"onUpdate": "no action"
 				},
+				"work_requests_user_id_users_id_fk": {
+					"name": "work_requests_user_id_users_id_fk",
+					"tableFrom": "work_requests",
+					"tableTo": "users",
+					"columnsFrom": ["user_id"],
+					"columnsTo": ["id"],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
 				"work_requests_decided_by_users_id_fk": {
 					"name": "work_requests_decided_by_users_id_fk",
 					"tableFrom": "work_requests",
@@ -10803,15 +11107,6 @@
 					"columnsFrom": ["decided_by"],
 					"columnsTo": ["id"],
 					"onDelete": "no action",
-					"onUpdate": "no action"
-				},
-				"work_requests_membership_fk": {
-					"name": "work_requests_membership_fk",
-					"tableFrom": "work_requests",
-					"tableTo": "memberships",
-					"columnsFrom": ["organisation_id", "user_id"],
-					"columnsTo": ["organisation_id", "user_id"],
-					"onDelete": "cascade",
 					"onUpdate": "no action"
 				}
 			},
