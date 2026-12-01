@@ -853,6 +853,20 @@ const ROLE_TABLE: Record<string, Row> = {
 		},
 	},
 	"routes/app/wellbeing": { page: by(200, 404, 404, 404, 404) },
+	// Records kept and holds on a person's records (TS-150), below Workspace
+	// settings: owners and admins open it and hold a member's records.
+	"routes/app/records": {
+		page: by(200, 200, 404, 404, 404),
+		form: {
+			fields: (w) => ({ intent: "place", userId: w.grace.userId, reason: "Tribunal claim" }),
+			made: async (w) =>
+				(await count(
+					"select count(*) from record_holds where organisation_id = ? and lifted_at is null",
+					w.acme.id,
+				)) === 1,
+			post: by<Post>("done", "done", 404, 404, 404),
+		},
+	},
 	// The export of everything (TS-126), below Workspace settings, is the
 	// owners' alone. Its download is 404 to everyone here, an owner too, as
 	// nothing has been made; test/exports/export-everything.test.ts downloads

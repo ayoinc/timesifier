@@ -243,6 +243,8 @@ const STEPS: Record<string, string> = {
 	downloaded: "Downloaded",
 	ended: "Ended",
 	expired: "Expired",
+	placed: "Placed",
+	lifted: "Lifted",
 };
 
 /** What each kind of thing an action names is called in a sentence. */
@@ -632,6 +634,13 @@ function whatOf(r: RecordRow, names: Names): string {
 	}
 	if (prefix === "toil" && r.ownerId) {
 		return `Expired time off in lieu of ${names.people.get(r.ownerId) ?? "a former member"}`;
+	}
+	if (prefix === "record_hold") {
+		const person = r.summary.after?.userId ?? r.summary.before?.userId;
+		const name = (typeof person === "string" && names.people.get(person)) || "a former member";
+		return step === "placed"
+			? `Placed a hold on the records of ${name}`
+			: `Lifted the hold on the records of ${name}`;
 	}
 	if (prefix === "leave_adjustment" && r.ownerId) {
 		return `${verb} a change to the leave of ${names.people.get(r.ownerId) ?? "a former member"}`;

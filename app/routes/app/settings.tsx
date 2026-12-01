@@ -4,6 +4,7 @@ import { Link, redirect, useFetcher } from "react-router";
 import * as z from "zod";
 import { BrandSettings } from "~/brand/BrandSettings";
 import { BRAND_FORMS, brandAction, brandData, SETTINGS_MAX_BYTES } from "~/brand/settings.server";
+import { RECORDS_SEGMENT } from "~/compliance/paths";
 import { Button } from "~/components/Button";
 import { Checkbox } from "~/components/Checkbox";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
@@ -745,6 +746,25 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 								)}
 							/>
 						)}
+					</LedgerRows>
+				</Ledger>
+			</Section>
+
+			{/* How long records are kept, and holds on a person's (TS-150), on a page of their own. */}
+			<Section id="records" heading="Records" className="max-w-200">
+				<Ledger heading="Records">
+					<LedgerRows>
+						<LedgerRow
+							title={
+								<Link
+									to={`${organisationPath(params.organisation)}/${RECORDS_SEGMENT}`}
+									className={TEXT_LINK}
+								>
+									Records kept
+								</Link>
+							}
+							detail="How long each kind of record is kept, and holds that keep one person's records during a claim."
+						/>
 					</LedgerRows>
 				</Ledger>
 			</Section>

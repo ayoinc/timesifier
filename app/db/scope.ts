@@ -68,6 +68,7 @@ import {
 	projectTasks,
 	publicHolidays,
 	rates,
+	recordHolds,
 	recurringInvoiceLines,
 	recurringInvoices,
 	retainerMovements,
@@ -480,6 +481,7 @@ export const tenantTables = {
 	contractVersions,
 	contractExpenseLimits,
 	leaveAdjustments,
+	recordHolds,
 } as const;
 
 type Accessors = {

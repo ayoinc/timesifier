@@ -7,6 +7,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { deleteExpiredActivity } from "~/activity/activity.server";
+import { deleteExpiredRecords } from "~/compliance/keeping.server";
 import { deleteExpiredContracts } from "~/contracts/contracts.server";
 import { advanceExports, deleteExpiredExports } from "~/exports/job.server";
 import { dispatchWebhooks } from "~/integrations/webhooks.server";
@@ -25,6 +26,7 @@ import { DAILY, EVERY_MINUTE, HOURLY } from "../../workers/scheduled";
 import { freshDatabase } from "../db/database";
 
 vi.mock("~/activity/activity.server", { spy: true });
+vi.mock("~/compliance/keeping.server", { spy: true });
 vi.mock("~/contracts/contracts.server", { spy: true });
 vi.mock("~/exports/job.server", { spy: true });
 vi.mock("~/integrations/webhooks.server", { spy: true });
@@ -75,6 +77,7 @@ function stubbed(failing: string[]) {
 	stub("activity", deleteExpiredActivity);
 	stub("notifications", deleteExpiredNotifications);
 	stub("contracts", deleteExpiredContracts);
+	stub("records", deleteExpiredRecords);
 	stub("lapsedAssignments", deleteLapsedAssignments);
 	stub("toilExpiries", recordToilExpiries);
 	stub("domains", recheckDomains);
@@ -134,6 +137,7 @@ describe("the scheduled duties", () => {
 			"activity",
 			"notifications",
 			"contracts",
+			"records",
 			"lapsedAssignments",
 			"toilExpiries",
 			"domains",
@@ -148,12 +152,33 @@ describe("the scheduled duties", () => {
 			"activity",
 			"notifications",
 			"contracts",
+			"records",
 			"lapsedAssignments",
 			"toilExpiries",
 			"domains",
 		]);
 		expect(error).toHaveBeenCalledWith("scheduled: contracts failed with Error");
 		expect(vi.mocked(deleteExpiredContracts)).toHaveBeenCalledWith(
+			env.DB,
+			new Date("2026-11-24T03:17:00Z"),
+		);
+	});
+
+	it("daily: the deletion of leave and work records for their age is a duty of its own, whose failing is logged and stops nothing", async () => {
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const ran = stubbed(["records"]);
+		await trigger(DAILY, Date.parse("2026-11-24T03:17:00Z"));
+		expect(ran).toEqual([
+			"activity",
+			"notifications",
+			"contracts",
+			"records",
+			"lapsedAssignments",
+			"toilExpiries",
+			"domains",
+		]);
+		expect(error).toHaveBeenCalledWith("scheduled: records failed with Error");
+		expect(vi.mocked(deleteExpiredRecords)).toHaveBeenCalledWith(
 			env.DB,
 			new Date("2026-11-24T03:17:00Z"),
 		);
@@ -167,6 +192,7 @@ describe("the scheduled duties", () => {
 			"activity",
 			"notifications",
 			"contracts",
+			"records",
 			"lapsedAssignments",
 			"toilExpiries",
 			"domains",
@@ -186,6 +212,7 @@ describe("the scheduled duties", () => {
 			"activity",
 			"notifications",
 			"contracts",
+			"records",
 			"lapsedAssignments",
 			"toilExpiries",
 			"domains",

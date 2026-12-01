@@ -188,9 +188,6 @@ describe("deleting an account", () => {
 		expect(
 			await value("select count(*) from invitations where inviter_id = ?", seeded.userId),
 		).toBe(0);
-		expect(
-			await value("select count(*) from leave_requests where user_id = ?", seeded.userId),
-		).toBe(0);
 		// The organisation Ada was alone in is gone; Acme and its people stay.
 		expect(await value("select count(*) from organisations where id = ?", seeded.solo.id)).toBe(0);
 		expect(await value("select count(*) from organisations where id = ?", seeded.acme.id)).toBe(1);

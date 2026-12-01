@@ -1562,3 +1562,30 @@ Decided on 2026-11-30 for TS-098e (`research/contracts-model.md`, sections 2, 3,
 | The excess claim by claim                                 | Reports too much where some claims are paid under the approved amount and others over.              |
 | A manager's flag without the amount (chosen)              | Section 6: limits are pay, which a manager never reads; they still need to know before approving.   |
 | Rates read from `HMRC_CAR_MILEAGE_PENCE` (chosen)         | TS-119 seeds the dated rate already; a second table would let them drift.                           |
+
+### 86. Records kept by retention class: the pay class at seven years after the tax year, absence at three, the rest of the log at two calendar years, and holds that stop every deletion for one person (30 November 2026)
+
+Decided on 2026-11-30, on card TS-150, from the owner's answer C1 of that day (`research/workforce/README.md`, "The owner's answers"; `research/workforce/compliance.md` sections 3.10 and 7). Amends entry 74 (contracts kept three years after their tax year), entry 76 (leave adjustments deleted with the last contract) and the activity log's 730 days (TS-064, TS-072).
+
+**Why the old periods were short.** HMRC's three years after the tax year is PAYE's minimum (Income Tax (PAYE) Regulations 2003, regulation 97). Two later duties ask for more of the same records: the minimum wage, six years from the end of the pay reference period after the one recorded (National Minimum Wage Regulations 2015, regulation 59(8)); and, from 6 April 2026, holiday and holiday pay, six years from when each record was made (Working Time Regulations 1998, regulation 16B, inserted by the Employment Rights Act 2025, section 35; gov.uk, "Holiday entitlement", "Keeping records"). A contract holds the pay rate and the leave entitlement, so it is both.
+
+**The classes** (`app/compliance/keeping.ts`):
+
+- **Pay**, until 5 April seven years (`PAY_CLASS_KEEP_YEARS`) after the end of the tax year a record relates to: ended contracts, leave adjustments (by the tax year their leave year ends in), requests for leave other than sick and parental leave and requests for work (by their last day), and the activity log's records about time, weeks, leave, requests for work, contracts, expenses, invoices, payments, memberships and holds. Timesifier does not know an organisation's pay reference periods, and one may be a month; seven years after the tax year is the shortest rule stated by tax year that is never early for the minimum wage, and it covers holiday's six years.
+- **Absence**, sick and parental leave, three years (`ABSENCE_KEEP_YEARS`) after the end of the tax year, HMRC's period for "employee leave and sickness absences": it is data about health, kept for the shortest lawful time.
+- **The rest of the activity log**, two calendar years (`ACTIVITY_KEEP_YEARS`), counted as the same moment two years on: 730 days fell a day short across 29 February.
+
+**Holds.** `record_holds` (migration `0050`): an owner or admin holds one person's records on Workspace settings › Records kept, with a reason; while it is open no deletion for age touches a row of theirs (`HELD`). One open hold a person (a partial unique index). Placing and lifting are the organisation's own activity records, `owner_id` null, so a manager of the person never reads the reason.
+
+**What leaving deletes.** Audited from the migrations and `app/db/schema.ts`: nine tables cascade from `memberships`. Two hold records a class covers, `leave_requests` and `work_requests`; each is made again referring to `users`, in a migration that ships alone (`0051`, `0052`, after this card's first pull request), so that leaving deletes neither. The other seven (team places, client managers, notifications, saved reports and their shares, pins, calendar feeds) hold no record a class covers and still go with the membership. Time entries, expenses, periods and their parts and events, contracts, allocations, adjustments and the activity log never referred to the membership. Nothing in the code deletes rows when a member leaves; Better Auth deletes the `memberships` row and the references do the rest.
+
+**The agreement's version.** `/dpa` now says how long things are kept and that sick leave is data concerning health, so `DPA_VERSION` is `2026-11-30` and every organisation's owners are asked again, by entry 60's rule.
+
+| Option                                                    | Evidence                                                                                                       |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Seven years after the tax year for the pay class (chosen) | Never early for the minimum wage whatever the pay period; covers holiday records; one constant.                |
+| Each statute's period worked out per record               | Needs every organisation's pay reference periods, which Timesifier does not keep.                              |
+| Three years, as before                                    | Deletes minimum wage and holiday records up to three years early.                                              |
+| Keep everything until the organisation deletes it         | Meets every minimum, and keeps personal data, sick leave among it, for no purpose: against storage limitation. |
+
+**What it costs.** Records live four years longer than before; at today's sizes, rows in the thousands. The privacy notice, `/security` and `/dpa` carry the date 30 November 2026.

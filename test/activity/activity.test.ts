@@ -3,14 +3,13 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-	ACTIVITY_RETENTION_DAYS,
-	activityExpiry,
 	changes,
 	deleteExpiredActivity,
 	REDACTED,
 	record,
 	recordStatement,
 } from "~/activity/activity.server";
+import { activityExpiry, payClassActivityExpiry } from "~/compliance/keeping";
 import { type OrganisationScope, organisationScope, organisations, users, uuidv7 } from "~/db";
 import { captureEmail, type Mailbox } from "../auth/harness";
 import { freshDatabase } from "../db/database";
@@ -19,7 +18,7 @@ import { type Person, person, submit } from "../pages/harness";
 
 // The activity log (TS-064): one row for each change, saying who made it, to
 // what, whose record it is about and what changed; never the text a person
-// typed. Rows go after two years. The second half posts the pages' own forms
+// typed. Rows go by their retention class (TS-150). The second half posts the pages' own forms
 // through the Worker and reads what each one recorded.
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -228,28 +227,60 @@ describe("the log", () => {
 		const NOW = new Date("2026-11-11T03:00:00Z");
 		const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY);
 
-		it("is two years", () => {
-			expect(ACTIVITY_RETENTION_DAYS).toBe(730);
-			expect(activityExpiry(NOW)).toEqual(daysAgo(730));
+		it("is two calendar years for most records, and the pay class for records of pay", () => {
+			expect(activityExpiry(NOW)).toEqual(new Date("2024-11-11T03:00:00Z"));
+			// A record of 1 March 2027 is kept to 1 March 2029, though 2028 has a 29 February.
+			expect(activityExpiry(new Date("2029-02-28T03:17:00Z"))).toEqual(
+				new Date("2027-02-28T03:17:00Z"),
+			);
+			expect(activityExpiry(new Date("2028-02-29T03:17:00Z"))).toEqual(
+				new Date("2026-02-28T03:17:00Z"),
+			);
+			// On 11 November 2026 the tax years to 5 April 2019 are over by seven.
+			expect(payClassActivityExpiry(NOW)).toEqual(new Date("2019-04-06T00:00:00Z"));
 		});
 
-		it("deletes the rows older than two years in every organisation, and keeps the rest", async () => {
-			const row = (scope: OrganisationScope, days: number) =>
+		it("deletes the rows past their class in every organisation, and keeps the rest and every row about a held person", async () => {
+			const row = (
+				scope: OrganisationScope,
+				days: number,
+				subject: { type: "project" | "time_entry"; ownerId?: string },
+			) =>
 				scope.activityRecords.insert({
 					actorId: ada,
-					action: "project.created",
-					subjectType: "project",
-					subjectId: `${days}`,
+					action: subject.type === "project" ? "project.created" : "time_entry.created",
+					subjectType: subject.type,
+					subjectId: `${subject.type}-${days}`,
+					ownerId: subject.ownerId ?? null,
 					summary: {},
 					createdAt: daysAgo(days),
 				});
-			await row(acme, 729);
-			await row(acme, 731);
-			await row(globex, 731);
-			await row(globex, 1);
+			const project = { type: "project" } as const;
+			const entry = { type: "time_entry", ownerId: ada } as const;
+			await row(acme, 729, project);
+			await row(acme, 731, project);
+			await row(globex, 731, project);
+			await row(globex, 1, project);
+			// A time entry's record of three years ago is the pay class's, kept.
+			await row(acme, 3 * 365, entry);
+			// One made in the tax year to 5 April 2019 has had its seven years.
+			await row(acme, 2777, entry);
+			// Ada's records in Globex are held: nothing about her there goes.
+			await row(globex, 2777, { type: "time_entry", ownerId: ada });
+			await globex.recordHolds.insert({
+				userId: ada,
+				reason: "Tribunal claim",
+				placedBy: ada,
+				placedAt: NOW,
+			});
 
-			expect(await deleteExpiredActivity(env.DB, NOW)).toBe(2);
-			expect((await stored()).map((r) => r.subjectId).sort()).toEqual(["1", "729"]);
+			expect(await deleteExpiredActivity(env.DB, NOW)).toBe(3);
+			expect((await stored()).map((r) => r.subjectId).sort()).toEqual([
+				"project-1",
+				"project-729",
+				"time_entry-1095",
+				"time_entry-2777",
+			]);
 		});
 	});
 });

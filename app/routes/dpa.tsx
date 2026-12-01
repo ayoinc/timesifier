@@ -106,9 +106,13 @@ export default function Dpa({ loaderData: { operator } }: Route.ComponentProps) 
 						used for advertising, or used to train anything.
 					</Row>
 					<Row term="Duration">
-						For as long as the organisation exists. Each thing is kept until it is deleted, as the{" "}
+						For as long as the organisation exists. Each thing is kept until it is deleted, by the
+						organisation or for its age: contracts, leave, requests for work and the activity log
+						are kept for as long as an employer's pay, holiday, minimum wage and working time
+						records must be, then deleted, unless an owner or admin holds the person's records. The
+						privacy notice gives each period{" "}
 						<a href={`${PRIVACY_PATH}#how-long`} className={LINK}>
-							privacy notice says under "How long it is kept"
+							under "How long it is kept"
 						</a>
 						.
 					</Row>
@@ -132,6 +136,14 @@ export default function Dpa({ loaderData: { operator } }: Route.ComponentProps) 
 						</li>
 					))}
 				</ul>
+				<p>
+					One kind is data concerning health, a special category of personal data (Article 9): that
+					a person is or was on sick leave, and when, as their requests for leave say. The
+					organisation is responsible for the condition it relies on to process it, such as its
+					obligations as an employer, and for the policy document the law asks for with that
+					condition. Only the person, the managers of their teams, owners and admins read which kind
+					of leave a person is on.
+				</p>
 				<p>
 					The people it is about are the organisation's members and the people it invites; its
 					clients' contacts, to whom it sends invoices and estimates; and anyone its people write

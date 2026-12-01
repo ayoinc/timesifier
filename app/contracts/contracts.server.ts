@@ -1,5 +1,6 @@
 import { and, eq, ne, or } from "drizzle-orm";
 import { changes, recordStatement } from "~/activity/activity.server";
+import { HELD, payClassDeletableBy } from "~/compliance/keeping";
 import { among, type OrganisationScope, type ScopedStatement, uuidv7 } from "~/db";
 import { limitsWords, mileageWords } from "~/expenses/rules";
 import { minutesFrom } from "~/leave/entitlement";
@@ -21,7 +22,6 @@ import {
 	type ContractTerms,
 	contractAssignments,
 	contractOwnsHours,
-	deletableEndedBy,
 	type EndReason,
 	LARGEST_TOIL_CAP_MINUTES,
 	MULTIPLIER_LABELS,
@@ -875,22 +875,21 @@ export async function endContract(
 }
 
 /**
- * Deletes, in every organisation, each contract three years after the end of
- * the tax year it ended in (contracts-model.md section 6), its versions with
- * it; run by the daily job. A contract with no end is kept, as is one that
- * ended since. A person's leave adjustments go with the last of their
- * contracts in the organisation (decision 76). Returns how many contracts.
+ * Deletes, in every organisation, each contract seven years after the end of
+ * the tax year it ended in (the pay class, `app/compliance/keeping.ts`), its
+ * versions with it; run by the daily job. A contract with no end is kept, as
+ * is one that ended since, and every contract of a person whose records are
+ * held. Leave adjustments are kept by their own leave year
+ * (`deleteExpiredRecords`), not with the last contract. Returns how many
+ * contracts.
  */
 export async function deleteExpiredContracts(database: D1Database, now: Date): Promise<number> {
 	// `meta.changes` counts the versions the foreign key deletes too: the rows returned are the contracts alone.
-	const [contracts] = await database.batch<{ id: string }>([
-		database
-			.prepare("delete from contracts where ends_on is not null and ends_on <= ?1 returning id")
-			.bind(deletableEndedBy(dayOf(now.getTime(), "UTC"))),
-		// An adjustment is made only to a balance a contract gives, so one with no contract left had its last deleted.
-		database.prepare(
-			"delete from leave_adjustments where not exists (select 1 from contracts c where c.organisation_id = leave_adjustments.organisation_id and c.user_id = leave_adjustments.user_id)",
-		),
-	]);
-	return contracts?.results.length ?? 0;
+	const { results } = await database
+		.prepare(
+			`delete from contracts as c where c.ends_on is not null and c.ends_on <= ?1 and not ${HELD("c")} returning id`,
+		)
+		.bind(payClassDeletableBy(dayOf(now.getTime(), "UTC")))
+		.all<{ id: string }>();
+	return results.length;
 }
