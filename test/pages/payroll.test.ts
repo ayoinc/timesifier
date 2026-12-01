@@ -423,4 +423,20 @@ describe("reopening is allowed and warned", () => {
 		expect(later.status).toBe(200);
 		expect(await later.text()).not.toContain("payroll was exported");
 	});
+
+	it("on a contract: ending it on the last day of an exported month warns about that month's run", async () => {
+		expect((await exportNovember(katherine)).status).toBe(200);
+		const contractId =
+			(await value<string>("select id from contracts where user_id = ?", hedy.user.id)) ?? "";
+		const ended = await submit(
+			contractPath("acme", hedy.user.id),
+			{ intent: "end", contractId, lastDay: "2026-11-30", reason: "resigned" },
+			ada,
+			{ byScript: true },
+		);
+		expect(ended.status).toBe(200);
+		const said = await ended.text();
+		expect(said).toContain("The contract ends on");
+		expect(said).toContain(await warning());
+	});
 });

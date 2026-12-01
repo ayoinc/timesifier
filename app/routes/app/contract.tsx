@@ -381,7 +381,8 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 			return answer(
 				change,
 				`The contract ends on ${formatDayWithYear(input.lastDay)}.`,
-				addDays(input.lastDay, 1),
+				// The last day itself: ending on 30 November changes November's leaver and leave owed.
+				input.lastDay,
 			);
 		}
 		case "adjust": {
