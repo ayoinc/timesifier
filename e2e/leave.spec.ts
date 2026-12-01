@@ -60,6 +60,24 @@ function twoWorkingDaysFrom(offset: number): [string, string] {
 	return [first, at.toISOString().slice(0, 10)];
 }
 
+/**
+ * The first day Study leave's 28 working days' notice allows, and the day six
+ * after it, for a person who works Monday to Friday: counted from today in the
+ * browser's zone, which the person's is, as the server counts it. Forty days
+ * from UTC's today was a day short on 1 January in Auckland, a day ahead of UTC.
+ */
+async function wellNoticed(page: Page): Promise<[string, string]> {
+	const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
+	const at = new Date(`${today}T00:00:00Z`);
+	for (let counted = 0; counted < 28; ) {
+		at.setUTCDate(at.getUTCDate() + 1);
+		if (at.getUTCDay() !== 0 && at.getUTCDay() !== 6) counted++;
+	}
+	const first = at.toISOString().slice(0, 10);
+	at.setUTCDate(at.getUTCDate() + 6);
+	return [first, at.toISOString().slice(0, 10)];
+}
+
 const navigation = (page: Page) => page.getByRole("navigation", { name: "Main" });
 const requestSheet = (page: Page) => page.getByRole("dialog", { name: "Request time off" });
 
@@ -242,11 +260,12 @@ test("an owner whom nobody else can decide for is told so, and their leave is ap
 		"Nobody else here can decide your leave, so leave that needs approval is approved as soon as you send it.",
 	);
 	await page.keyboard.press("Escape");
+	const [first, last] = await wellNoticed(page);
 	await requestLeave(
 		page,
 		"Study leave",
-		dayFromToday(40),
-		dayFromToday(46),
+		first,
+		last,
 		"Approved automatically: nobody else can decide it.",
 	);
 	const mine = page.getByRole("list", { name: "Your requests" });
