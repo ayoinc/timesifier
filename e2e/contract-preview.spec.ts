@@ -130,10 +130,16 @@ for (const viewport of [
 				hold.arm();
 				await page.keyboard.type("18000");
 				await expect.poll(() => hold.state.previews).toBeGreaterThan(0);
+				// While the preview is held the page waits, and from 150ms its pending bar
+				// runs across the top for as long as it does: the page never holds still to
+				// be scanned. With reduced motion the bar stands still across the width
+				// (app/app.css, `.pending-bar`), so the sheet is scanned as it waits.
+				await page.emulateMedia({ reducedMotion: "reduce" });
 				expect(
 					await problems(page, [UNDER_AN_OVERLAY, OVER_SEVERAL_ELEMENTS, EMPTY_INPUT]),
 					"the Give sheet",
 				).toEqual([]);
+				await page.emulateMedia({ reducedMotion: "no-preference" });
 				await tabTo(page, give.getByRole("button", { name: "Give contract" }));
 				await page.keyboard.press("Enter");
 
