@@ -1589,3 +1589,41 @@ Decided on 2026-11-30, on card TS-150, from the owner's answer C1 of that day (`
 | Keep everything until the organisation deletes it         | Meets every minimum, and keeps personal data, sick leave among it, for no purpose: against storage limitation. |
 
 **What it costs.** Records live four years longer than before; at today's sizes, rows in the thousands. The privacy notice, `/security` and `/dpa` carry the date 30 November 2026.
+
+### 90. The monthly payroll export: a run kept whole for each export, one list of pay elements mapped to columns in one place, and a fixed number of statements a month (1 December 2026)
+
+Decided on 2026-12-01, on card TS-098f, from `research/contracts-model.md` sections 4, 6 and 9 and the owner's answers of 22 November 2026 (section 10). Builds on entries 83 (time off in lieu), 85 (expense rules) and 86 (the pay class).
+
+**What a month is.** Reports › Payroll reads a calendar month of stored days (`spent_on`, decision 39) for each person with an employee contract (permanent, fixed term or zero hours) on a day of it (`app/payroll/payroll.server.ts`). Owners, admins and Finance open it (`mayRunPayroll`); anybody else gets the organisation's 404. A day counts once its week is approved or the lock date reaches it.
+
+**One list of elements.** `PAY_ELEMENTS` in `app/payroll/payroll.ts` is the only list of the figures a month carries; `app/payroll/formats.ts` is the only place mapping them to columns: the generic summary and detail CSVs, and BrightPay's single CSV template with its own column names. A later element (TS-098j's holiday accrued on irregular hours, TS-130's named pay elements) is a row there, a field of `PersonMonth`, optional so earlier runs still parse, and a column. Every cell goes through `csvCell`, so a cell a spreadsheet would read as a formula starts with an apostrophe.
+
+**Rounded once.** Figures are whole minutes, half days and minor units. A file writes hours to six decimal places from whole minutes, rounded half up once, in `hoursCell`; no figure is a sum of rounded figures. The page writes hours as the rest of the app does (`formatDuration`, h:mm).
+
+**The choices the owner's side accepted:**
+
+- People who tracked time with no contract for it are listed apart, with their hours, and are not exported.
+- Starters and leavers are judged by an employee contract starting or ending in the month.
+- Annual leave left counts only approved leave and public holidays, not leave still waiting.
+- BrightPay's normal hours carry regular hours for people paid by the hour only, plus paid overtime at plain time; salaried people's hours are not sent as hours.
+- BrightPay also refuses a person with no works number, and expenses not in pounds; the generic file needs neither.
+- A run's `replaces_run_id` has no foreign key to the run it replaces, so deleting an older run for its age neither cascades into a later one nor is refused; only a run's own people refer to it (with its organisation, as every table does).
+
+**What stops an export.** A week neither approved nor locked, leave waiting, expenses waiting to be accepted for payroll (TS-098e), a day over its limit (`daysOverOf`, `dayLimit`), a day over 24 hours, and a month not yet ended in the organisation's zone. The page lists each and offers no export while any stands; the server refuses the export with 409 all the same, for a race.
+
+**Runs.** Each export is a run: `payroll_runs` and `payroll_run_people` (migration `0056`, additive), every figure of each person kept as exported, triggers refusing any change. A run names the run it replaces and the people no longer in it (`left_out`), and each person's changes since (`changesBetween`); `payroll.exported` is recorded in the same batch. A run's file is made again from what it kept, so it downloads the same every time. Reopening a week, or giving, changing or ending a contract from a day a run holds, is allowed and warned: the answer names the run and says the next export lists the change (`exportedWarning`).
+
+**Keeping.** A run is in the pay class (decision 86): the daily job `deleteExpiredPayrollRuns` deletes it whole on 5 April seven years after the end of the tax year its month ends in, never while it holds anybody whose records are held.
+
+**Statements.** A month is read for everyone at once: `lockReasonsOfPeople`, `toilFrom` with its reads apart, and `expenseFlagsOf` and `mileageOf` taking a list of people. `test/payroll/scale.test.ts` measured **56 statements for 3 people and 56 for 300**, and holds the export to at most 2 more for 300 than for 3, and fewer than 60.
+
+**Not yet.** The 48-hour average flag kind waits for TS-153's working-time flags (#142); the other flags (a time off in lieu balance below zero, time outside a contract, an expense over its limit) are carried now.
+
+| Option                                                   | Evidence                                                                                    |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| A run kept whole for each export, never changed (chosen) | The file downloads the same every time; the next export can name what changed and who left. |
+| Make the file on each download from live data            | A download after a reopened week differs from what payroll already paid.                    |
+| One mapping per format, each listing the figures         | A new pay element must be added in every format, and one is missed.                         |
+| Read each person in turn                                 | Statements grow with the headcount; a D1 request has a limit on them.                       |
+
+**What it costs.** One run's rows for each export: a few kilobytes a person a month, kept seven years.

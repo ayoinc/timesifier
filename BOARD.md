@@ -75,6 +75,24 @@ Builder: an AI session on branch `ts-124-test-clock`, pull request "TS-124 · Te
 
 ## Review (limit 2; a card waiting only on the owner is not counted)
 
+### TS-098f · The monthly payroll export
+
+Builder: an AI session on branch `ts-098f-payroll`, stacked on `ts-150-retention` (#134) for `payClassDeletableBy`, `HELD` and the pay class. Decision 90; `research/contracts-model.md` sections 4, 6 and 9. Migration `0056_payroll_runs`, additive; it follows 0050 in the journal until TS-150 and TS-151–153 (0051–0055) merge, then rebases onto main and its snapshot is regenerated.
+
+- [x] Reports › Payroll previews a month by person for owners, admins and Finance; manager, member, contractor and stranger get the organisation's 404, and a run's file the same. Tests: `test/pages/payroll.test.ts`, "by role"; `test/pages/finance.test.ts` rows.
+- [x] A month by hand: a half day, paid overtime at 1.5× and 2×, time off in lieu earned and taken, sick days, unpaid leave, a starter, a leaver and a person with no contract, against figures worked out on paper. Test: `test/payroll/payroll.test.ts`, "a month by hand".
+- [x] What stops an export, one case each: a month not ended, a week not approved, leave waiting, expenses waiting for payroll, a day over its limit, a day over 24 hours, and for BrightPay a missing works number and expenses not in pounds. The page offers no export while one stands; the server answers 409 for a race. Test: `test/pages/payroll.test.ts`, "refusals".
+- [x] The generic summary and detail CSVs and BrightPay's single CSV, with BrightPay's column names, formula escaping and hours to six places rounded once. Test: `test/payroll/formats.test.ts` against `test/payroll/fixtures/`.
+- [x] Each export is a run, never changed; the next names what changed and who is no longer in it, and an old run downloads the same. Test: `test/pages/payroll.test.ts`, "runs and changes".
+- [x] Reopening is allowed and warned, on Approvals and on a contract. Test: `test/pages/payroll.test.ts`, "reopening is allowed and warned".
+- [x] Runs kept with the pay class and deleted whole by the daily job, held people's kept; on `/security` and in the privacy notice. Tests: `test/payroll/keeping.test.ts`; `test/scheduled/duties.test.ts`; `test/claims.test.ts`.
+- [x] A month is a fixed number of statements: 56 for 3 people and 56 for 300. Test: `test/payroll/scale.test.ts`.
+- [x] `e2e/payroll.spec.ts`: Finance previews November, sees what stops it and is offered no export, then exports it once approved and downloads the run, by the keyboard; axe at 390px and 1280px in both schemes, 10 passed; screenshots in `cmux-assets/browser/timesifier/TS-098f/`.
+- [ ] The 48-hour average flag kind, which waits for TS-153's working-time flags (#142).
+- [ ] typecheck, lint, tests and the browser tests pass in the pipeline.
+- [ ] Rebased onto main after TS-150 and TS-151–153, with 0056 after 0055 and its snapshot regenerated.
+- [ ] The owner looks at the result.
+
 ### TS-150 · Records kept as long as the law asks
 
 Builder: an AI session on branches `ts-150-retention` (#134), `ts-150b-leave-requests` (#135), `ts-150c-work-requests` (#136) and `ts-150d-leavers-records` (#138), stacked in that order, from `research/workforce/compliance.md` §6 and the owner's answers of 2026-11-30 (C1). Decision 86. The replay tests of the two rebuilds are in #138: a pull request whose migration drops may change only `migrations/` and `app/db/schema.ts` (CI's migration check), so #135 and #136 hold the migrations alone.
