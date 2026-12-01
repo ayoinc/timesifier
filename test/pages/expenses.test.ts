@@ -5,6 +5,7 @@ import { giveContract } from "~/contracts/contracts.server";
 import { organisationScope } from "~/db";
 import { receiptKey } from "~/expenses/receipts.server";
 import { expenseFlagsOf } from "~/expenses/rules.server";
+import { dayOf } from "~/time/calendar";
 
 import { captureEmail, type Mailbox, ORIGIN } from "../auth/harness";
 import { freshDatabase } from "../db/database";
@@ -1106,7 +1107,16 @@ describe("expense rules from the contract (TS-098e)", () => {
 				"select count(*) from activity_records where action = 'expense.accepted'",
 			),
 		).toBe(3);
-		expect(await textAt("/app/acme/activity?from=2026-11-01&to=2026-11-30", ada)).toContain(
+		// The log is read on the day the acceptance was recorded: its stamp is the
+		// writer's own, which the spy on `Date.now` above does not hold at T0, so a
+		// fixed month would lose it once the real one moved on (TS-124).
+		const recordedAt =
+			(await value<number>(
+				"select created_at from activity_records where action = 'expense.accepted' and subject_id = ?",
+				c.id,
+			)) ?? 0;
+		const recordedOn = dayOf(recordedAt, "UTC");
+		expect(await textAt(`/app/acme/activity?from=${recordedOn}&to=${recordedOn}`, ada)).toContain(
 			"Accepted for payroll an expense of",
 		);
 		const after = await textAt(EXPENSES, grace);

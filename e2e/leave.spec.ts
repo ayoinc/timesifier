@@ -43,6 +43,23 @@ function dayFromToday(offset: number): string {
 	return at.toISOString().slice(0, 10);
 }
 
+/**
+ * The first Tuesday and Wednesday at least `offset` days from today in UTC
+ * outside 20 December to 3 January: two working days that hold no bank holiday
+ * of any UK nation (those fall on a Monday or a Friday, or in that fortnight)
+ * and never straddle the turn of a leave year (TS-124).
+ */
+function twoWorkingDaysFrom(offset: number): [string, string] {
+	const at = new Date(`${dayFromToday(offset)}T00:00:00Z`);
+	const inTheHolidays = () =>
+		(at.getUTCMonth() === 11 && at.getUTCDate() >= 20) ||
+		(at.getUTCMonth() === 0 && at.getUTCDate() <= 3);
+	while (at.getUTCDay() !== 2 || inTheHolidays()) at.setUTCDate(at.getUTCDate() + 1);
+	const first = at.toISOString().slice(0, 10);
+	at.setUTCDate(at.getUTCDate() + 1);
+	return [first, at.toISOString().slice(0, 10)];
+}
+
 const navigation = (page: Page) => page.getByRole("navigation", { name: "Main" });
 const requestSheet = (page: Page) => page.getByRole("dialog", { name: "Request time off" });
 
@@ -98,28 +115,27 @@ test("a member asks for leave and records sick leave; the owner approves; both s
 }, async ({ page, browser, baseURL }) => {
 	const { slug, bob, other } = await adaAndBob(page, browser, baseURL);
 
-	// Bob asks for two days of annual leave, ten days from now.
+	// Bob asks for two days of annual leave, a month or so from now.
 	await openShell(other, destinationPath(slug, "time-off"));
 	await expect(other.getByRole("heading", { level: 1, name: "Time off" })).toBeVisible();
 	await expect(other.getByRole("list", { name: /Your balance/ })).toContainText("25 days left");
+	const [first, last] = twoWorkingDaysFrom(30);
 	await requestLeave(
 		other,
 		"Annual leave",
-		dayFromToday(30),
-		dayFromToday(31),
+		first,
+		last,
 		"Requested. It waits for a manager's approval.",
 	);
 	const mine = other.getByRole("list", { name: "Your requests" });
 	await expect(mine).toContainText("Annual leave · Waiting for approval");
 	await expect(mine).toContainText("2 days");
-	// Waiting days are taken from the balance at once: from the balance of the leave
-	// year they fall in, and Time off shows the person's this year. In December days a
-	// month on are next year's, and leave this year's 25 days as they were (TS-124's
-	// time matrix, 31 December).
+	// Waiting days are taken at once from the balance of the leave year they fall
+	// in, and Time off shows this year's: from December a month on is next year,
+	// and this year's 25 days stand as they were (TS-124).
 	const year = await other.evaluate(() => String(new Date().getFullYear()));
-	const taken = [dayFromToday(30), dayFromToday(31)].filter((day) => day.startsWith(year)).length;
 	await expect(other.getByRole("list", { name: /Your balance/ })).toContainText(
-		`${25 - taken} days left`,
+		first.startsWith(year) ? "23 days left" : "25 days left",
 	);
 	// A member has no Requests tab: nobody's leave is theirs to decide.
 	await expect(other.getByRole("link", { name: /^Requests/ })).toHaveCount(0);
