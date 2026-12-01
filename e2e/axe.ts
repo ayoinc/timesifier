@@ -16,9 +16,13 @@ export const UNDER_AN_OVERLAY = "bgOverlap";
 /**
  * A running timer's digit while it changes: for that moment it holds less than
  * one character, and axe will not measure it. The timer's other digits, the
- * same colour on the same surface, are measured.
+ * same colour on the same surface, are measured. A digit that arrives during a
+ * scan is this, and calls for no second scan: a running timer never stops.
  */
 export const DIGIT_CHANGING = "shortTextContent";
+
+/** How many times the page is scanned before it is said never to hold still. */
+const SCANS = 5;
 
 /**
  * Scans the page and returns what is wrong with it, one line per element:
@@ -32,30 +36,6 @@ export async function problems(
 	unmeasurable: string[] = [],
 	drawings: string[] = [],
 ): Promise<string[]> {
-	// A colour measured part-way through a fade is not the colour shown. An
-	// animation on the scroll's timeline (the band settling) is no fade: it holds
-	// still while the page does, and never finishes. A view transition counts
-	// from when it starts, and a stylesheet a route brings from when it is asked
-	// for: until it has loaded, the page is measured without it (the links of
-	// the navigation as bare text, 18px tall). Polled at intervals that are no
-	// divisor of a second, so a running timer's digit, which arrives once a
-	// second, cannot keep landing on every poll.
-	await expect
-		.poll(
-			() =>
-				page.evaluate(
-					() =>
-						document.getAnimations().filter((each) => each.timeline === document.timeline).length +
-						((document as Document & { activeViewTransition?: unknown }).activeViewTransition
-							? 1
-							: 0) +
-						[...document.querySelectorAll<HTMLLinkElement>("link[rel=stylesheet]")].filter(
-							(each) => !each.sheet,
-						).length,
-				),
-			{ intervals: [100, 230, 370] },
-		)
-		.toBe(0);
 	// From 600px the navigation's column scrolls on its own when it is taller
 	// than the window, as an owner's is at 1280×800 with a timer running; Tab
 	// scrolls it to the link it reaches. Text it has scrolled part-way out of
@@ -64,25 +44,136 @@ export async function problems(
 	await page.getByRole("navigation", { name: "Main" }).evaluateAll((found) => {
 		for (const navigation of found) navigation.scrollTop = 0;
 	});
-	let scan = new AxeBuilder({ page }).withTags(WCAG_22_AA);
-	for (const drawing of drawings) scan = scan.exclude(drawing);
-	const results = await scan.analyze();
+	const digitsMayChange = unmeasurable.includes(DIGIT_CHANGING);
+	let moved: string[] = [];
+	for (let scans = 1; scans <= SCANS; scans++) {
+		// A colour measured part-way through a fade is not the colour shown. The
+		// scan waits until nothing moves, and the look that finds nothing moving
+		// starts the watch. Polled at intervals that are no divisor of a second, so
+		// a running timer's digit, which arrives once a second, cannot keep landing
+		// on every poll.
+		await expect.poll(() => motion(page, false), { intervals: [100, 230, 370] }).toEqual([]);
+		let scan = new AxeBuilder({ page }).withTags(WCAG_22_AA);
+		for (const drawing of drawings) scan = scan.exclude(drawing);
+		const results = await scan.analyze();
+		// Waiting is not enough: a fade can start after the last look and before
+		// or while axe measures, as a snackbar's does when its time runs out (CI
+		// run 46572071203: "Entry saved." measured at 1.24:1 as it left). A scan
+		// during which anything started to move, or that left something moving,
+		// measured a page that was not still, and is made again once it is.
+		moved = await motion(page, digitsMayChange);
+		if (moved.length > 0) continue;
 
-	const violations = results.violations.flatMap((violation) =>
-		violation.nodes.map(
-			(node) => `${violation.id}: ${node.target.join(" ")} — ${node.failureSummary}`,
-		),
-	);
-	const unmeasured = results.incomplete
-		.filter((result) => result.id === "color-contrast")
-		.flatMap((result) => result.nodes)
-		.filter((node) => !unmeasurable.includes(node.any[0]?.data?.messageKey))
-		.map((node) => `contrast not measured: ${node.target.join(" ")} — ${node.any[0]?.message}`);
+		const violations = results.violations.flatMap((violation) =>
+			violation.nodes.map(
+				(node) => `${violation.id}: ${node.target.join(" ")} — ${node.failureSummary}`,
+			),
+		);
+		const unmeasured = results.incomplete
+			.filter((result) => result.id === "color-contrast")
+			.flatMap((result) => result.nodes)
+			.filter((node) => !unmeasurable.includes(node.any[0]?.data?.messageKey))
+			.map((node) => `contrast not measured: ${node.target.join(" ")} — ${node.any[0]?.message}`);
 
-	const measured = results.passes.find((result) => result.id === "color-contrast")?.nodes.length;
-	expect(measured, "pieces of text whose contrast was measured").toBeGreaterThan(0);
+		const measured = results.passes.find((result) => result.id === "color-contrast")?.nodes.length;
+		expect(measured, "pieces of text whose contrast was measured").toBeGreaterThan(0);
 
-	return [...violations, ...unmeasured];
+		return [...violations, ...unmeasured];
+	}
+	expect(moved, `what moved during each of ${SCANS} scans of the page`).toEqual([]);
+	return [];
+}
+
+/**
+ * What moves on the page now, and what started to move since the last look,
+ * one line for each: a CSS transition or animation, a view transition, or a
+ * stylesheet a route brings, from when it is asked for until it has loaded
+ * (until then the page is measured without it: the links of the navigation as
+ * bare text, 18px tall). An animation on the scroll's timeline (the band
+ * settling) is no fade: it holds still while the page does, and never finishes.
+ * With `digitsMayChange`, a running timer's digit arriving is left out.
+ * The first look starts the watch, on the document, which a navigation replaces.
+ */
+function motion(page: Page, digitsMayChange: boolean): Promise<string[]> {
+	return page.evaluate((digitsMayChange) => {
+		interface Moved {
+			what: string;
+			digit: boolean;
+		}
+		const watched = document as Document & {
+			movedSinceLastLook?: Moved[];
+			activeViewTransition?: unknown;
+		};
+		const named = (target: EventTarget | null, pseudoElement = "") => {
+			if (!(target instanceof Element)) return String(target);
+			const role = target.getAttribute("role");
+			return `${target.localName}${target.id ? `#${target.id}` : ""}${role ? `[role=${role}]` : ""}${pseudoElement}`;
+		};
+		const digit = (target: EventTarget | null) =>
+			target instanceof Element && target.classList.contains("tick-digit");
+
+		if (!watched.movedSinceLastLook) {
+			const moved: Moved[] = [];
+			watched.movedSinceLastLook = moved;
+			document.addEventListener(
+				"transitionrun",
+				(event) =>
+					moved.push({
+						what: `${event.propertyName} transition on ${named(event.target, event.pseudoElement)}`,
+						digit: digit(event.target),
+					}),
+				{ capture: true },
+			);
+			document.addEventListener(
+				"animationstart",
+				(event) => {
+					const started = document
+						.getAnimations()
+						.find(
+							(animation) =>
+								animation instanceof CSSAnimation &&
+								animation.animationName === event.animationName &&
+								animation.effect instanceof KeyframeEffect &&
+								animation.effect.target === event.target &&
+								(animation.effect.pseudoElement ?? "") === event.pseudoElement,
+						);
+					if (started && started.timeline !== document.timeline) return;
+					moved.push({
+						what: `${event.animationName} animation on ${named(event.target, event.pseudoElement)}`,
+						digit: digit(event.target),
+					});
+				},
+				{ capture: true },
+			);
+			document.addEventListener(
+				"load",
+				(event) => {
+					if (event.target instanceof HTMLLinkElement && event.target.rel === "stylesheet")
+						moved.push({ what: `stylesheet ${event.target.href} loaded`, digit: false });
+				},
+				{ capture: true },
+			);
+		}
+		const moved = watched.movedSinceLastLook.splice(0);
+		for (const animation of document.getAnimations()) {
+			if (animation.timeline !== document.timeline) continue;
+			const effect = animation.effect instanceof KeyframeEffect ? animation.effect : null;
+			const name =
+				animation instanceof CSSAnimation
+					? `${animation.animationName} animation`
+					: animation instanceof CSSTransition
+						? `${animation.transitionProperty} transition`
+						: "animation";
+			moved.push({
+				what: `${name} running on ${named(effect?.target ?? null, effect?.pseudoElement ?? "")}`,
+				digit: digit(effect?.target ?? null),
+			});
+		}
+		if (watched.activeViewTransition) moved.push({ what: "a view transition", digit: false });
+		for (const link of document.querySelectorAll<HTMLLinkElement>("link[rel=stylesheet]"))
+			if (!link.sheet) moved.push({ what: `stylesheet ${link.href} loading`, digit: false });
+		return moved.filter((each) => !(digitsMayChange && each.digit)).map((each) => each.what);
+	}, digitsMayChange);
 }
 
 /** Text whose lines lie over different elements further down the stack, such as a dialog's. */
