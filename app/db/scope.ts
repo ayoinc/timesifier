@@ -78,6 +78,7 @@ import {
 	savedReports,
 	scheduleAssignments,
 	setupImports,
+	sundayObjections,
 	supportGrants,
 	tags,
 	tasks,
@@ -484,6 +485,7 @@ export const tenantTables = {
 	leaveAdjustments,
 	recordHolds,
 	complianceFindings,
+	sundayObjections,
 } as const;
 
 type Accessors = {

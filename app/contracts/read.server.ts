@@ -84,6 +84,10 @@ export async function contractsOf(
 						toilExpiresAfterDays: v.toilExpiresAfterDays,
 						toilCapMinutes: v.toilCapMinutes,
 						optedOutOf48On: v.optedOutOf48On,
+						optOutNotice: v.optOutNotice as ContractVersion["optOutNotice"],
+						optOutNoticeGivenOn: v.optOutNoticeGivenOn,
+						wtReferenceWeeks: v.wtReferenceWeeks as ContractVersion["wtReferenceWeeks"],
+						wtExemption: v.wtExemption as ContractVersion["wtExemption"],
 					}),
 				),
 		});

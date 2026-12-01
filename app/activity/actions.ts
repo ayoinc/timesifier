@@ -168,6 +168,8 @@ export const ActivityAction = z.enum([
 	"compliance_finding.explained",
 	"compliance_finding.compensated",
 	"compliance_finding.acknowledged",
+	// TS-153: a shop or betting worker's objection to Sunday working, recorded.
+	"sunday_objection.recorded",
 ]);
 export type ActivityAction = z.infer<typeof ActivityAction>;
 
@@ -209,6 +211,7 @@ export const SubjectType = z.enum([
 	"toil",
 	"record_hold",
 	"compliance_finding",
+	"sunday_objection",
 ]);
 export type SubjectType = z.infer<typeof SubjectType>;
 

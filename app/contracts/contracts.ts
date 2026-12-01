@@ -127,6 +127,14 @@ export interface ContractTerms {
 	expenseCheck: ExpenseCheck;
 	/** Limits on categories, for a claim and for a calendar month (TS-098e). */
 	limits: readonly ExpenseLimit[];
+	/** The written notice that ends the opt-out (TS-153, compliance §2.4); set exactly when there is one. */
+	optOutNotice: OptOutNotice | null;
+	/** On the version that ends an opt-out, the day the worker gave written notice. */
+	optOutNoticeGivenOn: Day | null;
+	/** The 48-hour average's reference period in weeks; null for the organisation's, or 26 for a special case. */
+	wtReferenceWeeks: ReferenceWeeks | null;
+	/** Regulation 20 (`unmeasured`, not held to the average) or 21 (`special_case`, 26 weeks); null for neither. */
+	wtExemption: WtExemption | null;
 }
 
 /** One version of a contract. */
@@ -365,11 +373,76 @@ export function overtimeSentence(
 	return `Overtime becomes time off in lieu${rate}${restDay}. It expires ${days} ${days === 1 ? "day" : "days"} after it is earned, and at most ${cap} is held.`;
 }
 
-/** The 48-hour week in a sentence: only said when the person opted out of it. */
-export function workingTimeSentence(terms: Pick<ContractTerms, "optedOutOf48On">): string | null {
-	return terms.optedOutOf48On === null
-		? null
-		: `Opted out of the 48-hour week on ${formatDayWithYear(terms.optedOutOf48On)}.`;
+/** The 48-hour week in a sentence: said when the person opted out of it, or gave notice to end it. */
+export function workingTimeSentence(
+	terms: Pick<
+		ContractTerms,
+		"optedOutOf48On" | "optOutNotice" | "optOutNoticeGivenOn" | "wtReferenceWeeks" | "wtExemption"
+	>,
+): string | null {
+	const parts: string[] = [];
+	if (terms.optedOutOf48On !== null) {
+		parts.push(
+			`Opted out of the 48-hour week on ${formatDayWithYear(terms.optedOutOf48On)}, ended by ${OPT_OUT_NOTICE_LABELS[terms.optOutNotice ?? "7d"]} written notice.`,
+		);
+	} else if (terms.optOutNoticeGivenOn !== null) {
+		parts.push(
+			`Gave notice on ${formatDayWithYear(terms.optOutNoticeGivenOn)} to end their opt-out of the 48-hour week.`,
+		);
+	}
+	if (terms.wtExemption) parts.push(`${WT_EXEMPTION_LABELS[terms.wtExemption]}.`);
+	if (terms.wtReferenceWeeks !== null) {
+		parts.push(`The 48-hour average is over ${terms.wtReferenceWeeks} weeks.`);
+	}
+	return parts.length > 0 ? parts.join(" ") : null;
+}
+
+/** The notice an opt-out of the 48-hour week may need: seven days by default, at most three months (regulation 5). */
+export const OPT_OUT_NOTICES = ["7d", "1m", "2m", "3m"] as const;
+export type OptOutNotice = (typeof OPT_OUT_NOTICES)[number];
+
+export const OPT_OUT_NOTICE_LABELS: Record<OptOutNotice, string> = {
+	"7d": "seven days'",
+	"1m": "one month's",
+	"2m": "two months'",
+	"3m": "three months'",
+};
+
+/** The notices as a sheet offers them. */
+export const OPT_OUT_NOTICE_CHOICES: Record<OptOutNotice, string> = {
+	"7d": "Seven days",
+	"1m": "One month",
+	"2m": "Two months",
+	"3m": "Three months",
+};
+
+/** The reference periods of the 48-hour average: 17 weeks, 26 for a special case, 52 under an agreement. */
+export const REFERENCE_WEEKS = [17, 26, 52] as const;
+export type ReferenceWeeks = (typeof REFERENCE_WEEKS)[number];
+
+export const WT_EXEMPTIONS = ["unmeasured", "special_case"] as const;
+export type WtExemption = (typeof WT_EXEMPTIONS)[number];
+
+export const WT_EXEMPTION_LABELS: Record<WtExemption, string> = {
+	unmeasured: "Decides their own hours, so not held to the 48-hour average (regulation 20)",
+	special_case: "A special case, averaged over 26 weeks (regulation 21)",
+};
+
+/**
+ * The day an opt-out ends when notice of `notice` is given on `given`:
+ * seven days later, or the same day of the month one to three months on, the
+ * month's last day where it has fewer. Dan gives one month's notice on 30
+ * November 2026, and his opt-out ends on 30 December (compliance §3.3).
+ */
+export function noticeEndsOn(given: Day, notice: OptOutNotice): Day {
+	if (notice === "7d") return addDays(given, 7);
+	const months = Number(notice[0]);
+	const [year, month, day] = given.split("-").map(Number) as [number, number, number];
+	const index = year * 12 + (month - 1) + months;
+	const y = Math.floor(index / 12);
+	const m = (index % 12) + 1;
+	const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+	return `${y}-${String(m).padStart(2, "0")}-${String(Math.min(day, last)).padStart(2, "0")}`;
 }
 
 /**

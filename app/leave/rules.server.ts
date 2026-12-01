@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { ActivitySource } from "~/activity/actions";
 import { recordStatement } from "~/activity/activity.server";
@@ -216,6 +216,13 @@ export async function setTimesheetRules(
 	if (Object.keys(is).length === 0) return false;
 	const dated = DATED_FIELDS.some((field) => field in is);
 	if (dated) is.appliesFrom = from;
+	// The 48-hour average's reference period (TS-153) is dated with the rules: a new version keeps the one in force.
+	const [inForce] = dated
+		? await scope.timesheetRuleVersions.select((v) => lte(v.effectiveFrom, from), {
+				orderBy: (v) => [desc(v.effectiveFrom)],
+				limit: 1,
+			})
+		: [];
 	const statements = [
 		drizzle(env.DB)
 			.update(organisations)
@@ -230,6 +237,9 @@ export async function setTimesheetRules(
 						nonWorkingDays: after.weekend,
 						overtimeDayCapMinutes: after.overtimeDayCap,
 						overtimeWeekCapMinutes: after.overtimeWeekCap,
+						wtReferenceWeeks: inForce?.wtReferenceWeeks ?? 17,
+						wtReferenceFrom: inForce?.wtReferenceFrom ?? null,
+						wtAgreement: inForce?.wtAgreement ?? null,
 					}).query,
 				]
 			: []),

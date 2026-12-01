@@ -28,6 +28,7 @@ import {
 	type Multiplier,
 	mayBankOvertime,
 	multipliersOf,
+	noticeEndsOn,
 	overlapOf,
 	type PriorDays,
 	payWords,
@@ -35,8 +36,10 @@ import {
 	spansOf,
 } from "./contracts";
 import { costStatements } from "./cost.server";
-import type { ContractFields } from "./forms";
+import { ContractFields } from "./forms";
 import { contractsOf, joinedOnOf } from "./read.server";
+import { spanOn } from "./spans";
+import { defaultsOf } from "./view";
 
 /**
  * Contracts in the database (TS-098a): reading a person's, and the changes
@@ -159,6 +162,11 @@ async function termsOf(
 		mileagePence,
 		expenseCheck: fields.expenseCheck ?? "with_week",
 		limits,
+		// An opt-out always has its notice, seven days unless agreed; notice given to end one stands only after it.
+		optOutNotice: fields.optedOutOf48On ? (fields.optOutNotice ?? "7d") : null,
+		optOutNoticeGivenOn: fields.optedOutOf48On ? null : (fields.optOutNoticeGivenOn ?? null),
+		wtReferenceWeeks: fields.wtReferenceWeeks ?? null,
+		wtExemption: fields.wtExemption ?? null,
 	};
 }
 
@@ -280,6 +288,10 @@ const OPEN_FIELDS = [
 	"toilExpiresAfterDays",
 	"toilCapMinutes",
 	"optedOutOf48On",
+	"optOutNotice",
+	"optOutNoticeGivenOn",
+	"wtReferenceWeeks",
+	"wtExemption",
 	"endReason",
 	"changedAlone",
 	"priorDaysAtAllowance",
@@ -387,6 +399,10 @@ function openTerms(terms: ContractTerms) {
 		toilCapMinutes: terms.toilCapMinutes,
 		optedOutOf48On: terms.optedOutOf48On,
 		expenseCheck: terms.expenseCheck,
+		optOutNotice: terms.optOutNotice,
+		optOutNoticeGivenOn: terms.optOutNoticeGivenOn,
+		wtReferenceWeeks: terms.wtReferenceWeeks,
+		wtExemption: terms.wtExemption,
 	};
 }
 
@@ -817,6 +833,47 @@ export async function changeContract(
 		contract.userId,
 		{ startsOn: contract.startsOn, endsOn },
 	);
+}
+
+/** What ending an opt-out came to: the day it ends, or why it could not. */
+export type OptOutEnding =
+	| { ended: "done"; on: Day }
+	| { ended: "none" }
+	| { ended: "refused"; change: Exclude<ContractChange, { change: "done" }> };
+
+/**
+ * Ends `userId`'s opt-out of the 48-hour week on written notice given on
+ * `givenOn` (TS-153, compliance §3.3): a version of the contract that holds
+ * it, from the day the notice ends, with the same terms but no opt-out and the
+ * day notice was given. Until then their days stay under the opt-out. Dan,
+ * who signed with one month's notice and gives it on 30 November 2026, is no
+ * longer opted out from 30 December. `none` when no opt-out holds that day.
+ */
+export async function endOptOut(
+	scope: OrganisationScope,
+	actor: string,
+	userId: string,
+	givenOn: Day,
+	today: Day,
+): Promise<OptOutEnding> {
+	const theirs = (await contractsOf(scope, [userId])).get(userId) ?? [];
+	const contract = spanOn(theirs, givenOn);
+	if (!contract) return { ended: "none" };
+	const terms = versionOn(contract, givenOn);
+	if (terms.optedOutOf48On === null) return { ended: "none" };
+	const on = noticeEndsOn(givenOn, terms.optOutNotice ?? "7d");
+	// A contract that ends first ends the opt-out with it.
+	if (contract.endsOn !== null && on > contract.endsOn) return { ended: "none" };
+	const fields = ContractFields.safeParse({
+		...defaultsOf(contract, on),
+		endsOn: contract.endsOn ?? "",
+		optedOutOf48On: "",
+		optOutNotice: "",
+		optOutNoticeGivenOn: givenOn,
+	});
+	if (!fields.success) return { ended: "refused", change: { change: "missing" } };
+	const change = await changeContract(scope, actor, contract.id, on, fields.data, today);
+	return change.change === "done" ? { ended: "done", on } : { ended: "refused", change };
 }
 
 /**

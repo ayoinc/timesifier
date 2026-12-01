@@ -247,7 +247,7 @@ describe("the daily job", () => {
 
 	it("does nothing while no check is given", async () => {
 		await work(MONDAY, 14);
-		expect(await runWorkingTimeChecks(NOW.getTime())).toMatchObject({
+		expect(await runWorkingTimeChecks(NOW.getTime(), [])).toMatchObject({
 			opened: 0,
 			organisations: 0,
 			queries: 0,

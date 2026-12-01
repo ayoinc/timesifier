@@ -90,6 +90,22 @@ Builder: an AI session on branches `ts-150-retention` (#134), `ts-150b-leave-req
 - [ ] typecheck, lint, tests, build and browser tests pass in the pipeline on all four heads.
 - [x] The migrations are numbered in merge order: holds 0050, leave requests 0051, work requests 0052 (`migrations/meta/_journal.json`).
 - [ ] Their snapshots are chained again from 0049 once #132 is on main.
+### TS-153 · The 48-hour average to regulation 4, and opt-out records
+
+Builder: an AI session on branch `ts-153-average-48`, stacked on `ts-152-findings`, pull request "TS-153 · The 48-hour average to regulation 4, and opt-out records". The fourth card of phase A in `research/workforce/README.md`; its spec is `research/workforce/compliance.md` §2.4, §2.5, §2.10, §3.2, §3.3 and §6. Decision 89. Migration `0055_average_48` only adds (columns with CHECKs and triggers on `contract_versions` and `timesheet_rule_versions`, and `sunday_objections`); it is renumbered at merge. `origin/main` is merged in for `opted_out_of_48_on` (0047), so main's commits show until the stack is rebased.
+
+- [x] Excluded days and B: Bea's example gives 50:00, where dividing by 17 gave 44:07, and a provisional 50:00 four days in (`test/compliance/average-48.test.ts`, "Bea", "provisional").
+- [x] New starters: Cal's example gives 55:00, where dividing by 17 gave 19:24. Windows roll by day; 26 weeks for a special case and fixed periods from `wt_reference_from` (`"new starter"`, `"rolls by day"`, `"reference periods"`; through the daily pass, "a special case is averaged over 26 weeks, and an organisation's fixed periods from their day").
+- [x] Opt-out by day: days under an opt-out are excluded, and one from a later version covers only its own days. Ending one with notice makes a version from the notice's last day, and Dan's example gives 30 December 2026 (`test/compliance/average-48.test.ts`, "an opt-out by day", "an opt-out from a later version covers only its own days"; `test/contracts/opt-out.test.ts`).
+- [x] One `average_48` finding an episode, and a second run makes no duplicate; contractors and people who decide their own hours are not held (`test/compliance/average-48.test.ts`, "the daily pass with the average").
+- [x] The register on Working time, by role: owner, admin, Finance, manager, member, contractor and stranger; the person gives notice on My account, an owner or admin records it on the contract (`test/pages/opt-outs.test.ts`, "by role", "what owners and admins record").
+- [x] Team and Approvals flag a person over the average from their findings, to those who may see their working time, never Finance (`test/pages/opt-outs.test.ts`, "by role", "Approvals flags a waiting week").
+- [x] Sunday objections: `takes_effect_on` is one month for a large shop, three months otherwise, and one month without the statement; a register only (`test/compliance/sunday.test.ts`, one case each).
+- [x] `e2e/average-48.spec.ts`: an owner sees a provisional 48-hour finding and the opt-out register, records a Sunday objection and sets fixed reference periods under an agreement, by the keyboard alone, the fields filled, with axe on the page and each sheet at 390px and 1280px, light and dark (4 passed locally on 30 November 2026; shots in `cmux-assets/browser/timesifier/TS-153/`).
+- [ ] typecheck, lint, tests and the browser tests pass in the pipeline.
+- [ ] The owner's look at the screenshots in `cmux-assets/browser/timesifier/TS-153/`.
+
+Left to other cards: the refusal of an opt-out signed before 18 is TS-156's, which adds `turns_18_on`; the rota's warning from a Sunday objection's day lands with Attendance's rota; a signed copy of an opt-out (`opt_out_file_key`) is not built, the register being the record regulation 4(2) asks for.
 
 ### TS-152 · Compliance findings and the Working time page
 
