@@ -53,29 +53,42 @@
 }
 
 /*
- * The stand-ins while a face loads (TS-096): Arial, or Helvetica or Roboto where
- * Arial is missing, resized to Sofia Sans's widths and line box, so a word drawn
- * in the stand-in takes the space the real face will take and nothing moves when
- * it arrives. Measured in Chrome at weights 400 and 500 against Arial with
- * English text (`timesifier/research/blink/font-metrics.mjs`, beside the
- * repository): size-adjust is the ratio of the widths, and the overrides are
- * Sofia Sans's ascent and descent at that size. scripts/tokens.ts puts each one
- * after its face in the families.
+ * The stand-ins while a face loads (TS-096): Arial, or a face drawn to Arial's
+ * widths where Arial is missing (Liberation Sans on Linux, Arimo on ChromeOS),
+ * or Helvetica, or Roboto. Each is resized to Sofia Sans's widths and line box, so
+ * a word drawn in the stand-in takes the space the real face will take and
+ * nothing moves when it arrives. size-adjust is the ratio of the widths, measured
+ * in Chrome at weights 400 and 500 against Arial with English text
+ * (`timesifier/research/blink/font-metrics.mjs`, beside the repository).
+ *
+ * The overrides are Sofia Sans's own ascent and descent, 0.9 and 0.3 of the em in
+ * both widths, divided by size-adjust, because size-adjust scales them too. A
+ * line's baseline sits where its face's ascent and descent put it. A row that
+ * lines up type of different faces or sizes on their baselines (LedgerRow,
+ * `items-baseline`) is as tall as those baselines are far apart. So in the
+ * stand-in, the baselines have to sit exactly where Sofia Sans puts them.
+ *
+ * local() finds a face by its own name, not by the family a system substitutes
+ * for it: Chrome on Linux does not take Liberation Sans for local("Arial").
  */
 @font-face {
 	font-family: "Sofia Sans Fallback";
-	src: local("Arial"), local("ArialMT"), local("Helvetica"), local("Roboto");
+	src:
+		local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo"), local("Helvetica"),
+		local("Roboto");
 	size-adjust: 96%;
-	ascent-override: 93.7%;
-	descent-override: 31.2%;
+	ascent-override: 93.75%;
+	descent-override: 31.25%;
 	line-gap-override: 0%;
 }
 
 @font-face {
 	font-family: "Sofia Sans Condensed Fallback";
-	src: local("Arial"), local("ArialMT"), local("Helvetica"), local("Roboto");
+	src:
+		local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo"), local("Helvetica"),
+		local("Roboto");
 	size-adjust: 75%;
-	ascent-override: 119.4%;
-	descent-override: 39.8%;
+	ascent-override: 120%;
+	descent-override: 40%;
 	line-gap-override: 0%;
 }
