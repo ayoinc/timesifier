@@ -17,6 +17,7 @@ import {
 	pendingProjectWeeks,
 	projectApprovals,
 } from "~/approvals/approvals.server";
+import { type ChangeSinceReturn, changesSinceReturn } from "~/approvals/changes.server";
 import {
 	APPROVAL_GROUP_LABELS,
 	APPROVAL_GROUPS,
@@ -196,17 +197,30 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		// Over a contract's limit, and waiting for payroll (TS-098e).
 		expenseNotesOf(scope, access, people, viewed.period.startsOn, viewed.period.endsOn),
 	]);
-	// Overtime that the cap of their time off in lieu keeps from earning, flagged on a waiting week (TS-098c).
-	const capFlags = await capFlagsOf(
-		scope,
-		approvals.pending.map((p) => ({
-			id: p.person.id,
-			name: p.person.address ? shownName({ email: p.person.address }) : p.person.name,
-		})),
-		viewed.period.startsOn,
-		viewed.period.endsOn,
-		now,
-	);
+	// A week sent back and submitted again shows what changed since, with why (TS-151);
+	// overtime that the cap of their time off in lieu keeps from earning is flagged on a waiting week (TS-098c).
+	const [changed, capFlags] = await Promise.all([
+		changesSinceReturn(
+			scope,
+			approvals.pending.map((p) => ({
+				id: p.id,
+				userId: p.person.id,
+				startsOn: viewed.period.startsOn,
+				endsOn: viewed.period.endsOn,
+			})),
+			viewed.zone,
+		),
+		capFlagsOf(
+			scope,
+			approvals.pending.map((p) => ({
+				id: p.person.id,
+				name: p.person.address ? shownName({ email: p.person.address }) : p.person.name,
+			})),
+			viewed.period.startsOn,
+			viewed.period.endsOn,
+			now,
+		),
+	]);
 	// What waits on managers who are on leave today waits on owners and admins,
 	// and they are told so (D6, decision 48).
 	const away = isAdministrator(access.role)
@@ -285,6 +299,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		flags: string[];
 		/** Whether the whole week is approved, so an owner or admin may reopen it. */
 		reopenable: boolean;
+		/** For a week returned or reopened and submitted again, what changed since, with why (TS-151); else null. */
+		changes: ChangeSinceReturn[] | null;
 	};
 	const moneyWords = (totals: readonly Money[]) =>
 		totals.map((m) => formatMoney(m.amountMinor, m.currency, "en-GB")).join(" + ");
@@ -307,6 +323,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		overLimit: string | null = null,
 		projects: PartSummary[] | null = null,
 		reopenable = false,
+		changes: ChangeSinceReturn[] | null = null,
 	): Row => ({
 		id: periodId ?? person.id,
 		// The name, or the start of the address with the whole of it under (harvest-taste item 9).
@@ -338,6 +355,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			) ?? null,
 		flags: flagsOf(person),
 		reopenable,
+		changes,
 	});
 	const decided = (p: (typeof approvals.decided)[number]) =>
 		row(
@@ -360,6 +378,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 					null,
 					p.overLimit,
 					p.projects,
+					false,
+					changed.get(p.id) ?? null,
 				),
 			);
 			break;
@@ -1262,6 +1282,9 @@ function PeopleApprovals({ loaderData }: { loaderData: PeopleLoaded }) {
 															{part}
 														</span>
 													))}
+													{p.changes && (
+														<ChangesSinceReturn changes={p.changes} name={p.person.name} />
+													)}
 													{p.expenses && (
 														<span className="block">
 															<Link
@@ -1683,5 +1706,37 @@ function ViewFields({ query, counts }: Pick<PeopleLoaded, "query" | "counts">) {
 				/>
 			</div>
 		</>
+	);
+}
+
+/**
+ * What changed in a week since it was returned or reopened (TS-151): each
+ * change to its entries, oldest first, with the reason its person gave.
+ */
+function ChangesSinceReturn({
+	changes,
+	name,
+}: {
+	changes: readonly ChangeSinceReturn[];
+	name: string;
+}) {
+	if (changes.length === 0) {
+		return <span className="block">Not changed since it was returned.</span>;
+	}
+	return (
+		<span className="mt-1 block">
+			<span className="block">Changed since it was returned:</span>
+			<ul aria-label={`${name}'s changes since the return`} className="block">
+				{changes.map((change) => (
+					<li key={change.id} className="block wrap-anywhere">
+						{change.when} · {change.what}
+						{change.changesText && `: ${change.changesText}`}
+						{change.reason && (
+							<span className="block text-on-surface">Reason: {change.reason}</span>
+						)}
+					</li>
+				))}
+			</ul>
+		</span>
 	);
 }

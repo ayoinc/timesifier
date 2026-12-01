@@ -23,6 +23,9 @@ import type { ActivityAction, ActivitySource, SubjectType } from "./actions";
  * note or a comment that changed is recorded as the marker `"changed"`. Two
  * administrators' statements are kept as `after.reason`: why the lock date
  * moved back, and why approved leave that had begun was cancelled (TR-04).
+ * A correction's reason (TS-151) is the exception: what the person said is
+ * kept, in the row's own `reason`, because why a record changed is what an
+ * auditor reads it for.
  */
 
 /** The fields whose text is never recorded, only that it changed. */
@@ -99,13 +102,14 @@ function redact(summary: ActivitySummary): ActivitySummary {
 	return stored;
 }
 
-/** The row that records `action`, with its summary redacted. */
+/** The row that records `action`, with its summary redacted, and the reason given for it, if any. */
 function rowOf(
 	actor: string | null,
 	action: ActivityAction,
 	subject: Subject,
 	summary: ActivitySummary,
 	source: ActivitySource,
+	reason: string | null = null,
 ) {
 	return {
 		actorId: actor,
@@ -115,13 +119,14 @@ function rowOf(
 		subjectId: subject.id,
 		ownerId: subject.ownerId ?? null,
 		summary: redact(summary),
+		reason,
 	};
 }
 
 /**
  * The row recording `action`, built and not sent, for the `scope.batch` that
  * makes the change it records. `actor` is the person who acted, null for the
- * system.
+ * system; `reason`, why they made it, where they said (TS-151).
  */
 export function recordStatement(
 	scope: OrganisationScope,
@@ -130,8 +135,11 @@ export function recordStatement(
 	subject: Subject,
 	summary: ActivitySummary = {},
 	source: ActivitySource = "web",
+	reason: string | null = null,
 ) {
-	return scope.activityRecords.statements.insert(rowOf(actor, action, subject, summary, source));
+	return scope.activityRecords.statements.insert(
+		rowOf(actor, action, subject, summary, source, reason),
+	);
 }
 
 /**
@@ -164,17 +172,19 @@ export interface Recorded {
 
 /**
  * The rows recording `records`, as one statement, for the batch that makes
- * them (an import's rows). D1 binds at most 100 values to a statement, so a
- * caller sends at most 8 records to one.
+ * them (an import's rows), each with `reason`: an import's is its file name
+ * (TS-151). D1 binds at most 100 values to a statement, so a caller sends at
+ * most 8 records to one.
  */
 export function recordsStatement(
 	scope: OrganisationScope,
 	actor: string | null,
 	records: readonly Recorded[],
 	source: ActivitySource,
+	reason: string | null = null,
 ) {
 	return scope.activityRecords.statements.insert(
-		records.map((r) => rowOf(actor, r.action, r.subject, r.summary ?? {}, source)),
+		records.map((r) => rowOf(actor, r.action, r.subject, r.summary ?? {}, source, reason)),
 	);
 }
 

@@ -91,6 +91,16 @@ Builder: an AI session on branches `ts-150-retention` (#134), `ts-150b-leave-req
 - [x] The migrations are numbered in merge order: holds 0050, leave requests 0051, work requests 0052 (`migrations/meta/_journal.json`).
 - [ ] Their snapshots are chained again from 0049 once #132 is on main.
 
+### TS-151 · The entry's history and the reason for a correction
+
+Builder: an AI session on branch `ts-151-entry-history`, pull request "TS-151 · The entry's history and the reason for a correction". The second card of phase A in `research/workforce/README.md`; its spec is `research/workforce/compliance.md` §2.1, §2.2, §3.1, §3.11 and §6, with attendance §3.1's rule for a timer's cell. Decision 87. Migration `0053_entry_history` only adds (`time_entries.times_from`, `activity_records.reason`); it is renumbered at merge if 0046–0052 land first, its snapshot made again from the one before.
+
+- [x] `times_from` is set by each writer (`test/time/times-from.test.ts`: one case each for timer, calendar slot, grid, import and API; an edit of the times of a typed entry makes it `set`; "cell on a timer entry" makes it `set`).
+- [x] `ENTRY_FIELDS` gains `spentOn` (`test/activity/entries.test.ts`, "a move to another day is recorded").
+- [x] A reason is required to change or delete an entry in a week that was ever submitted, on the web and through the API: 422 `reason_required`, nothing changes (`test/pages/timesheet-history.test.ts`, "reason after a return"; `test/api/entries.test.ts`, "PATCH needs a reason"). Who reads the reasons, one case a role: owner, admin, Finance, manager, member, contractor and stranger (`test/pages/timesheet-history.test.ts`).
+- [x] An entry's History panel lists its log rows with their reasons. Approvals shows a returned week's changes since the return (`e2e/timesheet.spec.ts`, "returned, corrected with a reason, approved, history shown", by the keyboard alone, with axe on the week's Reason field, the edit sheet, Approvals and the History panel at 390px and 1280px, light and dark; passed locally on 30 November 2026).
+- [ ] typecheck, lint, tests and the browser tests pass in the pipeline.
+
 ### TS-127 · Company mail through Cloudflare Email Routing
 
 Builder: an AI session on branch `ts-127-company-mail`, pull request "TS-127 · Company mail through Cloudflare Email Routing". Since 08:32 UTC on 27 November 2026 Cloudflare Email Routing receives every address at `timesifier.com` and forwards it to the company's mailbox, a personal Gmail account; Microsoft 365 no longer receives the company's mail. The public pages say so, with no processing agreement for Google said openly. Decision 80, which amends 59 and 60. DNS and Email Routing were done before the card; Microsoft sign-in (TS-104) and DMARC (TS-109) are not part of it.

@@ -55,6 +55,7 @@ import { clockTime } from "~/schedules/schedules";
 import { canSee } from "~/shell/destinations";
 import { Day, dayOf, daysFrom } from "~/time/calendar";
 import * as clock from "~/time/clock";
+import { REASON_MAX_LENGTH } from "~/time/entries";
 import { addHours, deleteEntry, editEntry, REFUSAL_SENTENCES } from "~/time/manual.server";
 import { hasClients } from "~/workspace/work-model";
 
@@ -977,6 +978,8 @@ interface EntryRow {
 	createdAt: Date;
 	updatedAt: Date;
 	spentOn: string;
+	/** How its times were made (TS-151). */
+	timesFrom: string;
 }
 
 /** Entries as the API shows them: names beside ids, their stored day, and descriptions only with the scope. */
@@ -1018,6 +1021,7 @@ async function entriesOut(caller: TokenCaller, entries: EntryRow[], now: number)
 			billable: entry.billable,
 			...(describe ? { description: entry.description } : {}),
 			import_id: entry.importId,
+			times_from: entry.timesFrom,
 			created_at: iso(entry.createdAt),
 			updated_at: iso(entry.updatedAt),
 		};
@@ -1112,6 +1116,8 @@ const EntryChange = z
 		hours: z.number().positive().max(24).optional(),
 		description: Description,
 		overtime: z.boolean().optional(),
+		/** Why: needed for an entry in a week that was ever submitted (TS-151). */
+		reason: z.string().trim().max(REASON_MAX_LENGTH).optional(),
 	})
 	.strict()
 	.refine((body) => !(body.ended_at && body.hours), {
@@ -1174,6 +1180,8 @@ function refused(refusal: { reason: string; message?: string }): Response {
 			return problem(422, "work_package_required", WORK_PACKAGE_REFUSALS["no-work-package"]);
 		case "work-package-closed":
 			return problem(409, "work_package_closed", WORK_PACKAGE_REFUSALS["work-package-closed"]);
+		case "reason-required":
+			return problem(422, "reason_required", REFUSAL_SENTENCES["reason-required"]);
 		case "not-assigned":
 			return problem(403, "not_assigned", TEAM_REFUSAL);
 		default:
@@ -1256,6 +1264,7 @@ async function changeEntry({ caller, request, id, now }: Call) {
 		hours,
 		description,
 		overtime,
+		reason,
 	} = body.data;
 	const startedAt = started_at === undefined ? entry.startedAt.getTime() : Date.parse(started_at);
 	const length = entry.endedAt.getTime() - entry.startedAt.getTime();
@@ -1277,6 +1286,9 @@ async function changeEntry({ caller, request, id, now }: Call) {
 		startedAt,
 		endedAt,
 		overtime,
+		reason,
+		// Only a new length keeps the start as it was made (TS-151).
+		timesNamed: started_at !== undefined || ended_at !== undefined,
 	};
 	const written = await editEntry(
 		caller.scope,
@@ -1292,13 +1304,18 @@ async function changeEntry({ caller, request, id, now }: Call) {
 	return showEntry({ caller, request, url: new URL(request.url), id, now });
 }
 
-async function removeEntry({ caller, id, now }: Call) {
+/** A deletion's reason, in the query (a DELETE has no body): needed in a week that was ever submitted (TS-151). */
+const DeleteQuery = z.object({ reason: z.string().trim().max(REASON_MAX_LENGTH).optional() });
+
+async function removeEntry({ caller, url, id, now }: Call) {
+	const query = queryOf(url, DeleteQuery);
+	if (!query.success) return invalid(query.error);
 	const entry = await visibleEntry(caller, id);
 	if (!entry) return notFound();
 	if (entry.userId !== caller.user.id) {
 		return forbidden("A token deletes its maker's own entries, and nobody else's.");
 	}
-	const written = await deleteEntry(caller.scope, caller.user.id, id, "api");
+	const written = await deleteEntry(caller.scope, caller.user.id, id, "api", query.data.reason);
 	if (!written.ok) return refused(written);
 	await tellWebhooks(caller, now);
 	return json(null, 204);

@@ -206,7 +206,7 @@ describe("the filters and the export", () => {
 		const csv = await response.text();
 		const lines = csv.trim().split("\r\n");
 		expect(lines[0]).toBe(
-			"recorded_at,performed_by,source,action,what,owned_by,subject_type,subject_id,changes",
+			"recorded_at,performed_by,source,action,what,owned_by,subject_type,subject_id,changes,reason",
 		);
 		expect(lines).toHaveLength(3);
 		expect(csv).toContain("time_entry.created");

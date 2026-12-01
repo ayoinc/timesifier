@@ -138,6 +138,8 @@ export async function startTimer(scope: OrganisationScope, start: StartTimer) {
 			spentOn: dayOf(now, zone),
 			endedAt: null,
 			overtime: verdict.overtime,
+			// The server's clock starts it and ends it: real times (TS-151).
+			timesFrom: "timer",
 		}),
 		...entryTagStatements(scope, id, [], start.tagIds ?? []),
 		recordStatement(
@@ -294,6 +296,8 @@ async function endingOf(
 			spentOn: running.spentOn,
 			endedAt: end,
 			overtime: true,
+			// A limit cuts real time; it invents none (attendance §3.1).
+			timesFrom: "timer" as const,
 		};
 		rest = { ...running, ...remainder };
 		const written = scope.timeEntries.exists((e) => eq(e.id, remainder.id));

@@ -34,6 +34,7 @@ export const ACTIVITY_CSV_COLUMNS = [
 	"subject_type",
 	"subject_id",
 	"changes",
+	"reason",
 ] as const;
 
 /** How many records are read at a time. */
@@ -58,6 +59,7 @@ async function* csvChunks(log: LogRequest): AsyncGenerator<string> {
 					row.subjectType,
 					row.subjectId,
 					row.changesText,
+					row.reason ?? "",
 				]),
 			)
 			.join("");

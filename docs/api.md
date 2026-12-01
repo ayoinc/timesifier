@@ -56,6 +56,7 @@ An error is `{ "error": { "code", "message" } }`, and for `422` also `"fields"`,
 | 422    | `not_member`             | A person put on a team, or given a time share, who is not a member of the organisation  |
 | 422    | `amount`                 | A time share of none, or of more than 7 days or 168 hours a week, or 100% of a schedule |
 | 422    | `work_package`           | A time share of a work package that is not one of the project's                         |
+| 422    | `reason_required`        | A change to, or deletion of, an entry in a week that was ever submitted, with no reason |
 | 429    | `rate_limited`           | See above                                                                               |
 
 ## Who sees what
@@ -217,12 +218,13 @@ Query: `from`, `to` (days, at most 366 apart, both included, matched against eac
 	"billable": true,
 	"description": "Pairing",
 	"import_id": null,
+	"times_from": "typed",
 	"created_at": "…",
 	"updated_at": "…"
 }
 ```
 
-`spent_date` is the entry's stored day: the day it started on in its person's zone when it was tracked, which a later change of zone does not move (decision 39); `description` is there only with `descriptions:read`. `overtime` says whether the entry is overtime rather than regular time (TS-095).
+`spent_date` is the entry's stored day: the day it started on in its person's zone when it was tracked, which a later change of zone does not move (decision 39); `description` is there only with `descriptions:read`. `overtime` says whether the entry is overtime rather than regular time (TS-095). `times_from` says how its start and end were made (decision 87): `timer` (the timer), `set` (times the person named: a calendar slot, an edit naming times, `started_at` here), `typed` (hours whose start Timesifier placed), `import` (a CSV import) or `unknown` (an entry from before it was kept). Only `timer` and `set` are real times.
 
 ### `GET /time_entries/{id}` — `time:read`
 
@@ -245,11 +247,11 @@ One entry, or 404.
 
 ### `PATCH /time_entries/{id}` — `time:write`
 
-Any of `project_id`, `task_id`, `work_package_id` (left out, the entry keeps its own), `started_at`, `ended_at` or `hours` (not both), `description` (null clears it), `overtime`. A change that adds time to an entry on a closed work package, or moves it to one, answers `409` `work_package_closed`. The maker's own entries that have ended. An end after now ("That is ahead of now.") or an entry longer than 24 hours answers `422` `invalid`, and an entry on an invoice `409` `invoiced`. Each refusal's `message` is the Timesheet's sentence.
+Any of `project_id`, `task_id`, `work_package_id` (left out, the entry keeps its own), `started_at`, `ended_at` or `hours` (not both), `description` (null clears it), `overtime`, `reason`. A change that adds time to an entry on a closed work package, or moves it to one, answers `409` `work_package_closed`. The maker's own entries that have ended. An end after now ("That is ahead of now.") or an entry longer than 24 hours answers `422` `invalid`, and an entry on an invoice `409` `invoiced`. An entry in a week that was ever submitted (returned, reopened or withdrawn since) needs `reason`, at most 500 characters, which the activity log keeps with the change; without one it answers `422` `reason_required` and nothing changes. Each refusal's `message` is the Timesheet's sentence.
 
 ### `DELETE /time_entries/{id}` — `time:write`
 
-`204`. The maker's own entries that have ended, on a day that is not locked.
+`204`. The maker's own entries that have ended, on a day that is not locked. An entry in a week that was ever submitted needs `?reason=`, at most 500 characters; without one it answers `422` `reason_required` and nothing is deleted.
 
 ### `GET /leave` — `people:read`
 

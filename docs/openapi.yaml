@@ -240,6 +240,10 @@ components:
         billable: { type: boolean }
         description: { type: [string, "null"], description: Only with descriptions:read. }
         import_id: { type: [string, "null"] }
+        times_from:
+          type: string
+          enum: [timer, set, typed, import, unknown]
+          description: How its start and end were made (decision 87); only timer and set are real times.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     NewTimeEntry:
@@ -272,6 +276,10 @@ components:
         hours: { type: number, exclusiveMinimum: 0, maximum: 24 }
         description: { type: [string, "null"], maxLength: 2000 }
         overtime: { type: boolean, description: Overtime, as the rules allow. }
+        reason:
+          type: string
+          maxLength: 500
+          description: Why. Required for an entry in a week that was ever submitted, else 422 reason_required.
     Page:
       type: object
       properties:
@@ -592,7 +600,9 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       summary: Deletes an entry of the maker's that has ended
-      description: Scope time:write.
+      description: Scope time:write. An entry in a week that was ever submitted needs reason, else 422 reason_required.
+      parameters:
+        - { name: reason, in: query, required: false, schema: { type: string, maxLength: 500 } }
       responses:
         "204": { description: Deleted. }
         default: { $ref: "#/components/responses/Error" }

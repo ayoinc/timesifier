@@ -86,6 +86,8 @@ export interface LogRow {
 	changes: { field: string; before: string; after: string }[];
 	/** The changes in one line: "Project: Website → Launch · End: 12 Nov 2026, 17:00". */
 	changesText: string;
+	/** Why it was done, as whoever did it said (TS-151); null where nobody was asked. */
+	reason: string | null;
 	subjectType: SubjectType;
 	subjectId: string;
 }
@@ -185,6 +187,8 @@ interface RecordRow {
 	subjectType: string;
 	subjectId: string;
 	summary: ActivitySummary;
+	/** Why, where it was asked for (TS-151). */
+	reason: string | null;
 	createdAt: Date;
 }
 
@@ -301,6 +305,7 @@ const FIELD_LABELS: Record<string, string> = {
 	comment: "Comment",
 	startedAt: "Start",
 	endedAt: "End",
+	spentOn: "Day",
 	name: "Name",
 	status: "Status",
 	role: "Role",
@@ -675,6 +680,7 @@ export async function logRows(
 		what: whatOf(r, names),
 		owner: r.ownerId === null ? null : (names.people.get(r.ownerId) ?? "A former member"),
 		...withText(changesOf(r.summary, names, zone)),
+		reason: r.reason ?? null,
 		subjectType: SubjectType.parse(r.subjectType),
 		subjectId: r.subjectId,
 	}));

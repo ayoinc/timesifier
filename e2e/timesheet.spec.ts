@@ -1,9 +1,19 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { Locator, Page } from "@playwright/test";
 
-import { organisationPath } from "../app/shell/destinations";
-import { newPerson, ownAddress, signIn, TIME_WITH_TURNS } from "./auth";
+import { COLOR_SCHEME_COOKIE } from "../app/shell/color-scheme.server";
+import { destinationPath, organisationPath } from "../app/shell/destinations";
+import {
+	foundInMessageSentBy,
+	newPerson,
+	ownAddress,
+	setName,
+	signIn,
+	TIME_WITH_TURNS,
+} from "./auth";
 import { SIGNED_OUT } from "./auth-state";
 import {
 	DIGIT_CHANGING,
@@ -14,8 +24,16 @@ import {
 } from "./axe";
 import { testNow } from "./clock";
 import { expect, openShell, test } from "./fixtures";
-import { createOrganisation } from "./organisation";
-import { afternoonZone, createProject, workEveryDay } from "./timesheet";
+import { createOrganisation, INVITATION_LINK, invite, openInvitations } from "./organisation";
+import { newBrowser } from "./projects";
+import {
+	afternoonZone,
+	createProject,
+	mondayOf,
+	pastWeekday,
+	workEveryDay,
+	zoneIsTheBrowsers,
+} from "./timesheet";
 
 // Timesheet in a browser: the timer on the Day view and in the navigation
 // (TS-012a, TS-051), the Day and Week views and their links (TS-013), an entry
@@ -716,4 +734,182 @@ test.describe("stepping through days", { tag: "@clock" }, () => {
 			}
 		});
 	});
+});
+
+// The entry's history and the reason for a correction (TS-151, decision 87):
+// a member's week is returned, corrected with a reason, submitted again and
+// approved, and the entry's History lists the change with its reason. Every
+// step is taken with the keyboard; the reason fields, the History panel and
+// Approvals' changes are scanned by axe at each width and scheme. With
+// SHOT_DIR set, each is photographed into it.
+test.describe("the reason for a correction", () => {
+	const OWNER = "Ada Lovelace";
+	const MEMBER = "Alan Turing";
+	const REASON = "Half an hour was lunch.";
+	const SHOT_DIR = process.env.SHOT_DIR;
+	/** What axe says of text that a scrolled container clips. */
+	const PARTLY_SCROLLED_AWAY = "elmPartiallyObscured";
+
+	async function shoot(page: Page, what: string, width: number, scheme: string) {
+		if (!SHOT_DIR) return;
+		mkdirSync(SHOT_DIR, { recursive: true });
+		await page.screenshot({
+			path: join(SHOT_DIR, `${what}-${width}-${scheme}.png`),
+			fullPage: true,
+		});
+	}
+
+	/** Presses Enter on `target` once Tab has brought the focus to it. */
+	async function press(page: Page, target: Locator) {
+		await tabTo(page, target);
+		await page.keyboard.press("Enter");
+	}
+
+	for (const viewport of [COMPACT, MEDIUM]) {
+		for (const scheme of ["light", "dark"] as const) {
+			test.describe(`at ${viewport.width}px in the ${scheme} scheme`, () => {
+				test.use({ viewport, chosenScheme: scheme });
+
+				test("returned, corrected with a reason, approved, history shown", async ({
+					page,
+					browser,
+					baseURL,
+				}) => {
+					test.setTimeout(360_000);
+					const where = { width: viewport.width, scheme };
+					// The owner's organisation, its project, and a member who joins it.
+					await signIn(page, newPerson().email);
+					const { slug } = await createOrganisation(page);
+					await setName(page, OWNER);
+					await createProject(page, slug, "Site");
+					await openInvitations(page, slug);
+					const email = newPerson().email;
+					const invitation = await foundInMessageSentBy(
+						() => invite(page, email, "Member"),
+						INVITATION_LINK,
+						"the invitation's link",
+					);
+					const member = await newBrowser(browser, baseURL);
+					await member.setViewportSize(viewport);
+					// The member chose the scheme too, as the fixture's cookie says for the owner.
+					await member.context().addCookies([
+						{
+							name: COLOR_SCHEME_COOKIE,
+							value: scheme,
+							domain: new URL(baseURL ?? "http://localhost").hostname,
+							path: "/",
+							secure: true,
+							sameSite: "Lax",
+						},
+					]);
+					await signIn(member, email, `/sign-in?next=${encodeURIComponent(invitation)}`);
+					await member.getByRole("button", { name: "Join" }).click();
+					await expect(member.getByRole("heading", { level: 1, name: "Timesheet" })).toBeVisible();
+					await setName(member, MEMBER);
+					await zoneIsTheBrowsers(member, slug);
+					const day = await pastWeekday(member);
+					const monday = mondayOf(day);
+					const week = `${organisationPath(slug)}?view=week&start=${monday}`;
+					const cellName = new RegExp(
+						`^Site, ${new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`))}`,
+					);
+					const typeInto = async (hours: string) => {
+						const cell = member.getByRole("textbox", { name: cellName });
+						await tabTo(member, cell);
+						await member.keyboard.press("ControlOrMeta+A");
+						await member.keyboard.type(hours);
+						await member.keyboard.press("Tab");
+					};
+					const status = member.getByRole("main").getByRole("status").first();
+
+					// The member types two hours on the grid and submits the week.
+					await openShell(member, week);
+					await press(member, member.getByRole("button", { name: /Project to add/ }));
+					await member
+						.getByRole("listbox", { name: "Project to add" })
+						.getByRole("option", { name: /Site/ })
+						.focus();
+					await member.keyboard.press("Enter");
+					await press(member, member.getByRole("button", { name: "Add row" }));
+					await typeInto("2");
+					await expect(status).toContainText("Saved.");
+					// A week never submitted asks for no reason.
+					await expect(member.getByRole("textbox", { name: "Reason" })).toHaveCount(0);
+					await press(member, member.getByRole("button", { name: "Submit week" }));
+					const confirm = member.getByRole("dialog", { name: "Submit this week?" });
+					await press(member, confirm.getByRole("button", { name: "Submit week" }));
+					await expect(confirm).toBeHidden();
+
+					// The owner returns it.
+					const approvals = `${destinationPath(slug, "approvals")}?week=${monday}&status=pending`;
+					await openShell(page, approvals);
+					await press(page, page.getByRole("button", { name: `Return ${MEMBER}'s timesheet` }));
+					const back = page.getByRole("dialog", { name: `Return ${MEMBER}'s timesheet` });
+					await expect(back.getByRole("textbox", { name: "What needs changing" })).toBeFocused();
+					await page.keyboard.type("Check the hours.");
+					await press(page, back.getByRole("button", { name: "Return", exact: true }));
+					await expect(back).toBeHidden();
+
+					// The member's week asks why, and a change without a reason is refused before it is sent.
+					await openShell(member, week);
+					const reason = member.getByRole("textbox", { name: "Reason" });
+					await expect(reason).toBeVisible();
+					await typeInto("1.5");
+					await expect(member.getByRole("alert")).toContainText(
+						"Give a reason above the grid first.",
+					);
+					await tabTo(member, reason);
+					await member.keyboard.type(REASON);
+					await typeInto("1.5");
+					await expect(status).toContainText("Saved.");
+					expect(
+						await problems(member, [EMPTY_INPUT, PARTLY_SCROLLED_AWAY]),
+						"problems on the week with its reason",
+					).toEqual([]);
+					await shoot(member, "week-reason", where.width, where.scheme);
+
+					// The Day view's edit sheet asks for it too.
+					await openShell(member, `${organisationPath(slug)}?view=day&day=${day}`);
+					await press(member, member.getByRole("button", { name: /^Actions for / }).first());
+					// The entry's History, which the approved day no longer offers in a menu, is read from here.
+					const historyPath = await member
+						.getByRole("menuitem", { name: "History" })
+						.getAttribute("href");
+					await member.keyboard.press("Enter");
+					const sheet = member.getByRole("dialog", { name: "Edit entry" });
+					await expect(sheet.getByRole("textbox", { name: "Reason" })).toBeVisible();
+					expect(
+						await problems(member, [UNDER_AN_OVERLAY, OVER_SEVERAL_ELEMENTS, EMPTY_INPUT]),
+						"problems in the edit sheet",
+					).toEqual([]);
+					await shoot(member, "edit-reason", where.width, where.scheme);
+					await member.keyboard.press("Escape");
+					await expect(sheet).toBeHidden();
+
+					// Submitted again: Approvals shows the change since the return, with why, and approves it.
+					await openShell(member, week);
+					await press(member, member.getByRole("button", { name: "Submit week" }));
+					await press(member, confirm.getByRole("button", { name: "Submit week" }));
+					await expect(confirm).toBeHidden();
+					await openShell(page, approvals);
+					const changes = page.getByRole("list", { name: `${MEMBER}'s changes since the return` });
+					await expect(changes).toContainText(`Reason: ${REASON}`);
+					expect(await problems(page), "problems on Approvals").toEqual([]);
+					await shoot(page, "approvals-changes", where.width, where.scheme);
+					await press(page, page.getByRole("button", { name: `Approve ${MEMBER}'s timesheet` }));
+					const approve = page.getByRole("dialog", { name: `Approve ${MEMBER}'s timesheet?` });
+					await press(page, approve.getByRole("button", { name: "Approve", exact: true }));
+					await expect(approve).toBeHidden();
+
+					// The entry's History lists the change with its reason.
+					await openShell(member, historyPath ?? "");
+					const panel = member.getByRole("list", { name: "Changes, oldest first" });
+					await expect(panel).toContainText(`Reason: ${REASON}`);
+					expect(await problems(member), "problems on the History panel").toEqual([]);
+					await shoot(member, "history", where.width, where.scheme);
+					await member.context().close();
+				});
+			});
+		}
+	}
 });

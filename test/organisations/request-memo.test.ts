@@ -98,7 +98,8 @@ describe("a page as a manager of 120 of 150 people", () => {
 		expect(counts).toEqual({
 			status: 200,
 			// One more since TS-117: whether the person leads a project, for Approvals' link.
-			total: 64,
+			// One more since TS-151: the person's periods holding the week, for whether a change needs a reason.
+			total: 65,
 			memberships: 4,
 			teamMembers: 3,
 			ownMembership: 1,

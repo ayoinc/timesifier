@@ -72,9 +72,9 @@ export const IMPORT_MAX_ROWS = 5000;
 
 /**
  * Rows in one insert: D1 binds at most 100 values to a statement, and an
- * entry binds up to 14 of them since it gained `spent_on` (TS-111).
+ * entry binds up to 16 of them since it gained `times_from` (TS-151).
  */
-const ROWS_PER_INSERT = 7;
+const ROWS_PER_INSERT = 6;
 
 /** Statements in one batch. */
 const STATEMENTS_PER_BATCH = 50;
@@ -899,9 +899,20 @@ async function sendAll(scope: OrganisationScope, groups: ScopedStatement<unknown
 	}
 }
 
-/** The records of `records`, as from an import by `actorId`, a statement per insert's worth. */
-function importRecords(scope: OrganisationScope, actorId: string, records: Recorded[]) {
-	return inChunks(records).map((chunk) => recordsStatement(scope, actorId, chunk, "import"));
+/**
+ * The records of `records`, as from an import by `actorId`, a statement per
+ * insert's worth. An entry's records carry the import's file name as their
+ * reason (TS-151, compliance §3.11).
+ */
+function importRecords(
+	scope: OrganisationScope,
+	actorId: string,
+	records: Recorded[],
+	reason: string | null = null,
+) {
+	return inChunks(records).map((chunk) =>
+		recordsStatement(scope, actorId, chunk, "import", reason),
+	);
 }
 
 function inChunks<T>(rows: T[], size = ROWS_PER_INSERT): T[][] {
@@ -954,7 +965,9 @@ export async function runImport(
 
 	const known = await recordsToCreate(scope, actorId, preview);
 	const entries =
-		preview.kind === "time" ? await entriesToCreate(scope, actorId, id, preview, known) : [];
+		preview.kind === "time"
+			? await entriesToCreate(scope, actorId, { id, fileName: job.fileName }, preview, known)
+			: [];
 	await sendAll(scope, [...known.groups, ...entries]);
 	await scope.importJobs.update(
 		{
@@ -1109,14 +1122,18 @@ async function recordsToCreate(
 	return { groups, projectId, taskId, billable };
 }
 
-/** The entries of a time import: each day's rows one after another from 09:00, or after the day's last entry. */
+/**
+ * The entries of a time import: each day's rows one after another from 09:00,
+ * or after the day's last entry. Their times are placed, so `import` (TS-151).
+ */
 async function entriesToCreate(
 	scope: OrganisationScope,
 	actorId: string,
-	importId: string,
+	job: { id: string; fileName: string },
 	preview: Preview,
 	known: Known,
 ): Promise<ScopedStatement<unknown>[][]> {
+	const importId = job.id;
 	const { zone: organisationZone } = await organisationOf(scope.organisationId);
 	const members = new Map((await membersOf(scope, organisationZone)).map((m) => [m.userId, m]));
 	const nextStart = new Map<string, number>();
@@ -1161,6 +1178,7 @@ async function entriesToCreate(
 				(row.workPackageId === null || (packageBillable.get(row.workPackageId) ?? true)),
 			overtime: row.overtime,
 			importId,
+			timesFrom: "import" as const,
 		});
 	}
 	return inChunks(entries).map((chunk) => [
@@ -1173,6 +1191,7 @@ async function entriesToCreate(
 				subject: { type: "time_entry" as const, id: entry.id, ownerId: entry.userId },
 				summary: changes(null, entry, ENTRY_FIELDS),
 			})),
+			job.fileName,
 		),
 	]);
 }
@@ -1261,6 +1280,7 @@ export async function revertImport(
 				subject: { type: "time_entry" as const, id: entry.id, ownerId: entry.userId },
 				summary: changes(entry, null, ENTRY_FIELDS),
 			})),
+			job.fileName,
 		),
 	]);
 	await sendAll(scope, [

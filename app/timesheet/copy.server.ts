@@ -303,6 +303,8 @@ async function copyOnto(
 			endedAt: new Date(at + source.lengthMs),
 			spentOn: day,
 			overtime: source.overtime,
+			// A copy's start is placed on its new day: hours, not times (TS-151).
+			timesFrom: "typed" as const,
 		};
 		statements.push(
 			scope.timeEntries.statements.insert(added),
