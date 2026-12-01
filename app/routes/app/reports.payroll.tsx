@@ -37,6 +37,7 @@ import { destination } from "~/shell/destinations";
 import { ACTION_LINK } from "~/shell/links";
 import { EmptySheet, PageHeading, PageLead, Section } from "~/shell/PageHeading";
 import { dayOf } from "~/time/calendar";
+import * as clock from "~/time/clock";
 import { formatDayAndTime, formatDuration } from "~/time/format";
 import type { Route } from "./+types/reports.payroll";
 import { FormSheet } from "./FormSheet";
@@ -68,7 +69,7 @@ function monthAsked(request: Request, membership: Membership, now: number): Mont
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = payrollOnly(context.get(membershipContext));
 	const { organisation } = membership;
-	const now = Date.now();
+	const now = clock.now();
 	const month = monthAsked(request, membership, now);
 	const scope = organisationScope(env.DB, organisation.id);
 	const [preview, runs] = await Promise.all([
@@ -146,7 +147,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 		{ id: user.id, name: nameOrEmail(user) },
 		input.month,
 		input.format,
-		Date.now(),
+		clock.now(),
 	);
 	if (!exported.ok) return declined(exported.refusals.map((r) => r.words).join(" "), 409);
 	const { people } = exported.run;
