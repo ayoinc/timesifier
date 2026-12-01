@@ -1143,6 +1143,16 @@ it("the security page says how long each thing is kept from the constant that ke
 	expect(source("../workers/scheduled.ts")).toContain(
 		"records: () => deleteExpiredRecords(env.DB, new Date(now)),",
 	);
+	// Payroll runs (TS-098f): the daily job deletes each by the tax year its month ends in.
+	expect(source("../workers/scheduled.ts")).toContain(
+		"payrollRuns: () => deleteExpiredPayrollRuns(env.DB, new Date(now)),",
+	);
+	expect(source("../app/payroll/payroll.server.ts")).toContain(
+		'.bind(payClassDeletableBy(dayOf(now.getTime(), "UTC")))',
+	);
+	expect(retention).toContain(
+		`Payroll exports Each is deleted, whole, on 5 April ${PAY_CLASS_KEEP_YEARS} years after the end of the tax year its month ends in, by a job that runs every day; never while it holds anybody whose records are held.`,
+	);
 	expect(retention).toContain(
 		`Contracts Each that has ended is deleted, with its changes, on 5 April ${PAY_CLASS_KEEP_YEARS} years after the end of the tax year in which it ended, by a job that runs every day. So are adjustments to leave, by their leave year.`,
 	);
@@ -1158,6 +1168,9 @@ it("the security page says how long each thing is kept from the constant that ke
 	);
 	expect(notice).toContain(
 		`A request for leave is deleted on 5 April ${PAY_CLASS_KEEP_YEARS} years after the end of the tax year of its last day, and a request for sick or parental leave ${ABSENCE_KEEP_YEARS} years after, as HMRC asks of absence records.`,
+	);
+	expect(notice).toContain(
+		`An export of a month's payroll is kept, whole, until 5 April ${PAY_CLASS_KEEP_YEARS} years after the end of the tax year its month ends in, as an employer's pay records must be, and then deleted by a job that runs every day.`,
 	);
 	const copies = `Timesifier keeps no other copy of the database, a receipt or a logo, besides the export of everything an owner asks for, which is deleted ${EXPORT_KEEP_DAYS} days after it is made.`;
 	expect(words(await page(SECURITY_PATH))).toContain(copies);

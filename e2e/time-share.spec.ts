@@ -565,9 +565,10 @@ async function expectRowsOfThree(page: Page, group: Locator, rows: number[]) {
 	expect(lines.map((top) => tops.filter((t) => t === top).length)).toEqual(rows);
 }
 
-// Between the compact window and the expanded one, the seven report tabs and
-// Team's five (Allocation made them five) lie in rows of three, as at 390px:
-// every tab whole and in view.
+// Between the compact window and the expanded one, the eight report tabs an
+// owner is shown (Payroll, TS-098f, made them eight) and Team's five
+// (Allocation made them five) lie in rows of three, as at 390px: every tab
+// whole and in view.
 for (const width of [390, 600, 720, 839]) {
 	test(`the report tabs and Team's tabs wrap into rows of three, ${width}px wide`, async ({
 		page,
@@ -579,7 +580,7 @@ for (const width of [390, 600, 720, 839]) {
 		await expectRowsOfThree(
 			page,
 			page.getByRole("main").getByRole("group", { name: "Report views" }),
-			[3, 3, 1],
+			[3, 3, 2],
 		);
 		if (SHOTS && width !== 390) {
 			mkdirSync(SHOTS, { recursive: true });

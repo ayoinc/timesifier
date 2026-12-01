@@ -42,6 +42,12 @@ export const REPORT_VIEWS = [
 		segment: "contractors",
 		file: "routes/app/contractors.tsx",
 	},
+	{
+		id: "payroll",
+		label: "Payroll",
+		segment: "payroll",
+		file: "routes/app/reports.payroll.tsx",
+	},
 	{ id: "saved", label: "Saved", segment: "saved", file: "routes/app/reports.saved.tsx" },
 ] as const;
 
@@ -52,7 +58,7 @@ export type ReportView = (typeof REPORT_VIEWS)[number]["id"];
  * (`maySeeRates`): owners, admins and Finance. Their routes answer anybody
  * else the organisation's 404.
  */
-export const MONEY_VIEWS: readonly ReportView[] = ["profitability", "contractors"];
+export const MONEY_VIEWS: readonly ReportView[] = ["profitability", "contractors", "payroll"];
 
 const reports = destination("reports").segment;
 

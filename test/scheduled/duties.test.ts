@@ -19,6 +19,7 @@ import { sendWaitingNotifications } from "~/notifications/mail.server";
 import { runReminders } from "~/notifications/reminders.server";
 import { sendWaitingInvitations } from "~/onboarding/onboarding.server";
 import { recheckDomains } from "~/organisations/domains.server";
+import { deleteExpiredPayrollRuns } from "~/payroll/payroll.server";
 import { sendWaitingMail } from "~/platform/mail.server";
 import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
 import worker from "../../workers/app";
@@ -38,6 +39,7 @@ vi.mock("~/notifications/mail.server", { spy: true });
 vi.mock("~/notifications/reminders.server", { spy: true });
 vi.mock("~/onboarding/onboarding.server", { spy: true });
 vi.mock("~/organisations/domains.server", { spy: true });
+vi.mock("~/payroll/payroll.server", { spy: true });
 vi.mock("~/platform/mail.server", { spy: true });
 vi.mock("~/setup-import/setup-import.server", { spy: true });
 
@@ -77,6 +79,7 @@ function stubbed(failing: string[]) {
 	stub("activity", deleteExpiredActivity);
 	stub("notifications", deleteExpiredNotifications);
 	stub("contracts", deleteExpiredContracts);
+	stub("payrollRuns", deleteExpiredPayrollRuns);
 	stub("records", deleteExpiredRecords);
 	stub("lapsedAssignments", deleteLapsedAssignments);
 	stub("toilExpiries", recordToilExpiries);
@@ -137,6 +140,7 @@ describe("the scheduled duties", () => {
 			"activity",
 			"notifications",
 			"contracts",
+			"payrollRuns",
 			"records",
 			"lapsedAssignments",
 			"toilExpiries",
@@ -152,6 +156,7 @@ describe("the scheduled duties", () => {
 			"activity",
 			"notifications",
 			"contracts",
+			"payrollRuns",
 			"records",
 			"lapsedAssignments",
 			"toilExpiries",
@@ -159,6 +164,27 @@ describe("the scheduled duties", () => {
 		]);
 		expect(error).toHaveBeenCalledWith("scheduled: contracts failed with Error");
 		expect(vi.mocked(deleteExpiredContracts)).toHaveBeenCalledWith(
+			env.DB,
+			new Date("2026-11-24T03:17:00Z"),
+		);
+	});
+
+	it("daily: the payroll runs' deletion is a duty of its own, whose failing is logged and stops nothing", async () => {
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const ran = stubbed(["payrollRuns"]);
+		await trigger(DAILY, Date.parse("2026-11-24T03:17:00Z"));
+		expect(ran).toEqual([
+			"activity",
+			"notifications",
+			"contracts",
+			"payrollRuns",
+			"records",
+			"lapsedAssignments",
+			"toilExpiries",
+			"domains",
+		]);
+		expect(error).toHaveBeenCalledWith("scheduled: payrollRuns failed with Error");
+		expect(vi.mocked(deleteExpiredPayrollRuns)).toHaveBeenCalledWith(
 			env.DB,
 			new Date("2026-11-24T03:17:00Z"),
 		);
@@ -172,6 +198,7 @@ describe("the scheduled duties", () => {
 			"activity",
 			"notifications",
 			"contracts",
+			"payrollRuns",
 			"records",
 			"lapsedAssignments",
 			"toilExpiries",
@@ -192,6 +219,7 @@ describe("the scheduled duties", () => {
 			"activity",
 			"notifications",
 			"contracts",
+			"payrollRuns",
 			"records",
 			"lapsedAssignments",
 			"toilExpiries",
@@ -212,6 +240,7 @@ describe("the scheduled duties", () => {
 			"activity",
 			"notifications",
 			"contracts",
+			"payrollRuns",
 			"records",
 			"lapsedAssignments",
 			"toilExpiries",

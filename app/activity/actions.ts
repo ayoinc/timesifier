@@ -163,6 +163,8 @@ export const ActivityAction = z.enum([
 	// TS-150: a hold on a person's records placed, with its reason, and lifted.
 	"record_hold.placed",
 	"record_hold.lifted",
+	// TS-098f: a month's payroll exported, with its month, format, people and the run it replaces.
+	"payroll.exported",
 ]);
 export type ActivityAction = z.infer<typeof ActivityAction>;
 
@@ -203,6 +205,7 @@ export const SubjectType = z.enum([
 	"leave_adjustment",
 	"toil",
 	"record_hold",
+	"payroll_run",
 ]);
 export type SubjectType = z.infer<typeof SubjectType>;
 

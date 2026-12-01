@@ -67,6 +67,7 @@ import { membershipContext, notFound, viewerOf } from "~/organisations/membershi
 import { declined, done } from "~/organisations/outcome.server";
 import { shownName } from "~/organisations/people";
 import { NOT_ALLOWED, type Outcome } from "~/organisations/problems";
+import { exportedWarning } from "~/payroll/payroll.server";
 import { organisationMoney } from "~/projects/money.server";
 import { type ScheduleWeek, versionOn } from "~/schedules/schedules";
 import { scheduleBookOf } from "~/schedules/schedules.server";
@@ -327,10 +328,14 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 			return declined(refusal({ change: "missing" }), 404);
 		}
 	}
-	const answer = (change: ContractChange, said: string) =>
-		change.change === "done"
-			? done(said)
-			: declined(refusal(change), change.change === "missing" ? 404 : 409);
+	// A contract given, changed or ended from a day a payroll run holds is allowed, and warned (TS-098f).
+	const answer = async (change: ContractChange, said: string, from: Day) => {
+		if (change.change !== "done") {
+			return declined(refusal(change), change.change === "missing" ? 404 : 409);
+		}
+		const warning = await exportedWarning(scope, organisation.timeZone, personId, from, null);
+		return done(warning ? `${said} ${warning}` : said);
+	};
 
 	switch (input.intent) {
 		case "give": {
@@ -343,7 +348,11 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 				today,
 				input.priorDays,
 			);
-			return answer(change, `The contract is given, from ${formatDayWithYear(input.startsOn)}.`);
+			return answer(
+				change,
+				`The contract is given, from ${formatDayWithYear(input.startsOn)}.`,
+				input.startsOn,
+			);
 		}
 		case "change": {
 			const change = await changeContract(
@@ -354,7 +363,11 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 				input,
 				today,
 			);
-			return answer(change, `The contract is changed, from ${formatDayWithYear(input.from)}.`);
+			return answer(
+				change,
+				`The contract is changed, from ${formatDayWithYear(input.from)}.`,
+				input.from,
+			);
 		}
 		case "end": {
 			const change = await endContract(
@@ -365,7 +378,12 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 				input.reason,
 				today,
 			);
-			return answer(change, `The contract ends on ${formatDayWithYear(input.lastDay)}.`);
+			return answer(
+				change,
+				`The contract ends on ${formatDayWithYear(input.lastDay)}.`,
+				// The last day itself: ending on 30 November changes November's leaver and leave owed.
+				input.lastDay,
+			);
 		}
 		case "adjust": {
 			// Only a member's balance is adjusted: a leaver's is no longer counted.

@@ -519,7 +519,10 @@ describe("a cell of the CSV", () => {
 	it.each([
 		['=HYPERLINK("http://x")', '"\'=HYPERLINK(""http://x"")"'],
 		["+1+1", "'+1+1"],
-		["-2", "'-2"],
+		["-2+3", "'-2+3"],
+		["-", "'-"],
+		["-2.5e3", "'-2.5e3"],
+		["-cmd|' /C calc'!A0", "'-cmd|' /C calc'!A0"],
 		["@SUM(A1)", "'@SUM(A1)"],
 		["\tcmd", "'\tcmd"],
 		["\rcmd", '"\'\rcmd"'],
@@ -532,6 +535,9 @@ describe("a cell of the CSV", () => {
 		["a, b", '"a, b"'],
 		['say "hi"', '"say ""hi"""'],
 		["two\nlines", '"two\nlines"'],
+		// A plain negative number is a number to a spreadsheet, and runs nothing (TS-098f).
+		["-2", "-2"],
+		["-2.500000", "-2.500000"],
 		["Zoë’s café", "Zoë’s café"],
 		["", ""],
 	])("%j is written %j", (value, written) => {

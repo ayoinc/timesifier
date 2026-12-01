@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { ActivitySource } from "~/activity/actions";
 import { recordStatement } from "~/activity/activity.server";
 import { among, type OrganisationScope, organisationScope, organisations } from "~/db";
+import { groupBy } from "~/lib/group";
 import { addDays, type Day, dayOf, daysFrom } from "~/time/calendar";
 import * as clock from "~/time/clock";
 import { formatDayWithYear } from "~/time/format";
@@ -532,21 +533,21 @@ export async function daysOverOf(
 			and(among(e.userId, ids), gte(e.spentOn, from), lte(e.spentOn, last)),
 		),
 	]);
+	const workOf = groupBy(work, (w) => w.userId);
+	const rowsOf = groupBy(rows, (row) => row.userId);
 	for (const period of periods) {
 		const calendar = {
 			...calendarOf(context, period.userId),
 			rules,
-			work: work.filter((w) => w.userId === period.userId),
+			work: workOf.get(period.userId) ?? [],
 		};
-		const entries: Timed[] = rows
-			.filter((row) => row.userId === period.userId)
-			.map((row) => ({
-				id: row.id,
-				startedAt: row.startedAt.getTime(),
-				endedAt: row.endedAt?.getTime() ?? null,
-				overtime: row.overtime,
-				day: row.spentOn,
-			}));
+		const entries: Timed[] = (rowsOf.get(period.userId) ?? []).map((row) => ({
+			id: row.id,
+			startedAt: row.startedAt.getTime(),
+			endedAt: row.endedAt?.getTime() ?? null,
+			overtime: row.overtime,
+			day: row.spentOn,
+		}));
 		const days = dayRules(calendar, daysFrom(period.startsOn, period.endsOn), (day) =>
 			trackedOn(entries, day, now),
 		).filter((day) => day.overMinutes > 0);

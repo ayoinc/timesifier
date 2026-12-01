@@ -238,3 +238,12 @@ export function mayChangeContractOf(access: Access, personId: string, others: nu
 export function mayAcceptForPayroll(access: Access, personId: string, others: number): boolean {
 	return maySeeRates(access.role) && (access.userId !== personId || others === 0);
 }
+
+/**
+ * Whether `role` runs payroll (TS-098f, contracts-model.md section 6): owners,
+ * admins and Finance preview a month and export it; anybody else is answered
+ * the organisation's 404 on Reports › Payroll.
+ */
+export function mayRunPayroll(role: Role): boolean {
+	return maySeeRates(role);
+}

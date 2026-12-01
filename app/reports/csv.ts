@@ -43,12 +43,20 @@ export const BYTE_ORDER_MARK = "\uFEFF";
 const FORMULA_START = /^[=+\-@\t\r]/;
 
 /**
- * One cell, safe to open in a spreadsheet: a value that could start a formula
- * is prefixed with `'`, which a spreadsheet shows as text; then a value with a
- * comma, a quote or a line break is quoted, its quotes doubled.
+ * A plain negative number, "-2.500000": a minus sign before digits alone,
+ * which a spreadsheet reads as a number and cannot run (TS-098f). Payroll's
+ * negative balances must arrive as numbers, not as text.
+ */
+const NEGATIVE_NUMBER = /^-\d+(\.\d+)?$/;
+
+/**
+ * One cell, safe to open in a spreadsheet: a value that could start a formula,
+ * other than a plain negative number, is prefixed with `'`, which a
+ * spreadsheet shows as text; then a value with a comma, a quote or a line
+ * break is quoted, its quotes doubled.
  */
 export function csvCell(value: string): string {
-	const text = FORMULA_START.test(value) ? `'${value}` : value;
+	const text = FORMULA_START.test(value) && !NEGATIVE_NUMBER.test(value) ? `'${value}` : value;
 	return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 

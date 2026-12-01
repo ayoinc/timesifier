@@ -227,6 +227,16 @@ export default function Privacy({
 				who placed it and when, and who lifted it and when.
 			</>
 		),
+		"Payroll exports": (
+			<>
+				Each export of a month's payroll that an owner, admin or Finance makes: the month, the
+				format, who made it and when, and for each person in it their name and works number as they
+				were, their contract, the pay it states, their hours, overtime, time off in lieu, leave by
+				kind with the days of sick leave, public holidays, leave left, expenses to pay back,
+				business miles, the flags on their month, and what changed since the export before. An
+				export is never changed.
+			</>
+		),
 		"Projects, tasks and budgets": (
 			<>
 				The organisation's projects, tasks and tags, how each project bills, and its budgets,
@@ -699,6 +709,11 @@ export default function Privacy({
 								{ABSENCE_KEEP_YEARS} years after, as HMRC asks of absence records. A request for
 								overtime, weekend or holiday work is deleted {PAY_CLASS_KEEP_YEARS} years after, as
 								leave is. Each by a job that runs every day.
+							</li>
+							<li>
+								An export of a month's payroll is kept, whole, until 5 April {PAY_CLASS_KEEP_YEARS}{" "}
+								years after the end of the tax year its month ends in, as an employer's pay records
+								must be, and then deleted by a job that runs every day.
 							</li>
 							<li>
 								An owner or admin can hold a person's records, saying why, for example while a

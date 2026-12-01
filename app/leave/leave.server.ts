@@ -6,6 +6,7 @@ import { leaveRefusersOf } from "~/approvals/refusals.server";
 import type { Contract } from "~/contracts/contracts";
 import { contractsOf } from "~/contracts/read.server";
 import { among, type OrganisationScope, type ScopedAccessor, users, uuidv7 } from "~/db";
+import { groupBy } from "~/lib/group";
 import type { LockReason } from "~/locks/locks";
 import { lockDateOf, lockReachFor, lockReasonsOn } from "~/locks/locks.server";
 import { notify, requestWaiting } from "~/notifications/notify.server";
@@ -182,6 +183,8 @@ export interface LeaveContext {
 	keptBy: Map<Day, ReadonlySet<string>>;
 	/** Approved requests of the people that touch the run. */
 	approved: LeaveRequest[];
+	/** The same, by person: one person's calendar is a lookup, not a scan of everyone's. */
+	approvedBy: Map<string, LeaveRequest[]>;
 }
 
 /** Everything the rules need about `userIds` from `first` to `last`. */
@@ -209,6 +212,7 @@ export async function leaveContext(
 	]);
 	const holidaysOn = kinds.find((k) => k.key === HOLIDAY_KIND)?.enabled ?? true;
 	const shown = holidaysOn ? holidays : [];
+	const approved = rows.map((row) => requestOf(row, kinds));
 	return {
 		kinds,
 		timetables,
@@ -216,7 +220,8 @@ export async function leaveContext(
 		keptBy: new Map(
 			shown.filter((h) => h.workedBy.length > 0).map((h) => [h.day, new Set(h.workedBy)]),
 		),
-		approved: rows.map((row) => requestOf(row, kinds)),
+		approved,
+		approvedBy: groupBy(approved, (r) => r.userId),
 	};
 }
 
@@ -230,7 +235,7 @@ export function calendarOf(context: LeaveContext, userId: string): LeaveCalendar
 	return {
 		timetable: context.timetables(userId),
 		holidays,
-		leave: context.approved.filter((r) => r.userId === userId),
+		leave: context.approvedBy.get(userId) ?? [],
 	};
 }
 

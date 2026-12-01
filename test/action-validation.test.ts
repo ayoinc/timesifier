@@ -215,6 +215,9 @@ const malformedInput: Record<string, () => Request | Promise<Request>> = {
 	// A hold on records (TS-150) needs a reason; this sends none.
 	"routes/app/records": () =>
 		formFromAMember("/app/acme/settings/records", "intent=place&userId=x&reason="),
+	// A month's payroll (TS-098f) is exported for a calendar month; month 13 is none.
+	"routes/app/reports.payroll": () =>
+		formFromAMember("/app/acme/reports/payroll", "intent=export&month=2026-13&format=generic"),
 	// The export of everything (TS-126) is asked for with the intent `export`; this asks for another.
 	"routes/app/export-everything": () =>
 		formFromAMember("/app/acme/settings/export", "intent=delete"),
