@@ -3,6 +3,7 @@ import type { Locator, Page, Route } from "@playwright/test";
 import { SIGNED_OUT } from "./auth-state";
 import { drawnContrast, problems } from "./axe";
 import { expect, test } from "./fixtures";
+import { layout } from "./layout";
 import { movement, watchForMovement } from "./motion";
 
 // The home page, as somebody who has never used Timesifier meets it. It runs in
@@ -212,27 +213,6 @@ test("every image has its size, a description, and comes from our own host", asy
 	// No two photographs are described in the same words.
 	expect(new Set(images.map((image) => image.alt)).size).toBe(images.length);
 });
-
-/**
- * Where every heading, figure and section starts in the layout, and how tall the
- * page is. A transform is not layout: the words that rise into place as the page
- * is scrolled (`rise` in public.css) are moved by one, as a layout shift is not
- * counted, so each top is read through `offsetTop`, which a transform leaves alone.
- */
-function layout(page: Page) {
-	return page.evaluate(() => ({
-		height: document.documentElement.scrollHeight,
-		tops: [...document.querySelectorAll<HTMLElement>("h1, h2, figure, section, footer")].map(
-			(element) => {
-				let top = 0;
-				for (let at: HTMLElement | null = element; at; at = at.offsetParent as HTMLElement | null) {
-					top += at.offsetTop;
-				}
-				return top;
-			},
-		),
-	}));
-}
 
 for (const viewport of [COMPACT, WIDE]) {
 	test.describe(`in a window ${viewport.width}px wide`, () => {

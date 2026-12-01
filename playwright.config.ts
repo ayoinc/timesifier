@@ -27,7 +27,7 @@ const IOS_ONLY = /(?:overlays-ios|react-aria-style)\.spec\.ts/;
 // that anybody may arrive on, in any browser. These are the tests that need no
 // session; see the project below.
 const IN_WEBKIT_TOO =
-	/[\\/](?:accessibility|components|design|field-label|reduced-motion|landing|documents|public-links|identity|react-aria-style)\.spec\.ts$/;
+	/[\\/](?:accessibility|components|design|field-label|reduced-motion|landing|fonts|documents|public-links|identity|react-aria-style)\.spec\.ts$/;
 // Signs one person up and saves their session; every Chromium test starts with it.
 const SETUP = /auth\.setup\.ts/;
 // These write to the local database with `wrangler d1 execute` while the server
