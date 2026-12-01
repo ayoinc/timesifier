@@ -143,7 +143,9 @@ function annualLeftOn(leave: ContractLeave, asOf: Day): number | null {
 			.filter((r) => r.status === "approved" && r.startsOn <= asOf)
 			.map((r) => (r.endsOn <= asOf ? r : { ...r, endsOn: asOf, endsHalf: false })),
 	};
-	return contractBalance(clipped, leaveYearOf(leave.settings.leaveYearStarts, asOf))?.left ?? null;
+	const left = contractBalance(clipped, leaveYearOf(leave.settings.leaveYearStarts, asOf))?.left;
+	// Exact until here, where a half day of an odd-minute day leaves half a minute: rounded once.
+	return left === undefined || left === null ? null : Math.round(left);
 }
 
 /** Leave of the month by kind, on working days its contracts cover. */
@@ -167,13 +169,18 @@ function leaveLines(
 				days: [],
 			};
 			line.halfDays += halves;
-			line.minutes += Math.round((calendar.timetable(day).minutes * halves) / 2);
+			// Exact: a half day of an odd-minute day is half a minute; the line rounds once below.
+			line.minutes += (calendar.timetable(day).minutes * halves) / 2;
 			line.days.push(day);
 			lines.set(request.kindKey, line);
 		}
 	}
 	return [...lines.values()]
-		.map((line) => ({ ...line, days: [...new Set(line.days)].sort() }))
+		.map((line) => ({
+			...line,
+			minutes: Math.round(line.minutes),
+			days: [...new Set(line.days)].sort(),
+		}))
 		.sort((a, b) => a.kind.localeCompare(b.kind));
 }
 
@@ -565,10 +572,11 @@ export async function payrollMonth(
 			? (() => {
 					const before = toilLedger(toil.earnings, toil.takings, addDays(first, -1));
 					return {
-						earned: toil.ledger.earned - before.earned,
-						taken: toil.ledger.taken - before.taken,
-						expired: toil.ledger.expired - before.expired,
-						balance: toil.ledger.balance,
+						// Each figure rounded once: a half day off an odd-minute day takes half a minute.
+						earned: Math.round(toil.ledger.earned - before.earned),
+						taken: Math.round(toil.ledger.taken - before.taken),
+						expired: Math.round(toil.ledger.expired - before.expired),
+						balance: Math.round(toil.ledger.balance),
 					};
 				})()
 			: null;
@@ -607,9 +615,9 @@ export async function payrollMonth(
 			},
 			pay: { basis: terms.payBasis, amountMinor: terms.payMinor, currency: terms.currency },
 			hours: {
-				expected: covered.reduce(
-					(total, day) => total + dayStatus(calendar, day).expectedMinutes,
-					0,
+				// Exact to the half minute of an odd-minute half day; the month's total is rounded once.
+				expected: Math.round(
+					covered.reduce((total, day) => total + dayStatus(calendar, day).expectedMinutes, 0),
 				),
 				regular: sum("regular"),
 				overtimeUnpaid: sum("overtime_unpaid"),

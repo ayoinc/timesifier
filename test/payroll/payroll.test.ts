@@ -10,6 +10,7 @@ import { freshDatabase } from "../db/database";
 import { seedMember, seedOrganisation } from "../organisations/harness";
 import { seedLeave } from "../pages/leave-seed";
 import { markOvertime, seedEntry, seedPeriod, seedProject } from "../pages/periods-seed";
+import { seedAssignment, seedSchedule } from "../pages/schedule-seed";
 
 // A month by hand (TS-098f, research/contracts-model.md section 4 and §9):
 // November 2026 at Acme, in UTC, worked out on paper and checked against
@@ -242,6 +243,82 @@ describe("a month by hand", () => {
 		expect(month.noContract).toEqual([
 			{ userId: eve, name: "Eve Nocontract", regularMinutes: 240, overtimeMinutes: 0 },
 		]);
+	});
+
+	/**
+	 * Bea on a 7h15 day (435 minutes, 08:30 to 16:15 less 30 minutes), Monday to
+	 * Friday, with approved half days of annual leave on `halfDays`: her row.
+	 */
+	async function onOddMinutes(halfDays: readonly string[]) {
+		const acme = await seedOrganisation();
+		const scope = organisationScope(env.DB, acme.id);
+		const { userId: ada } = await seedMember(acme.id, "owner", "ada@example.com");
+		const bea = await named(acme.id, "bea@example.com", "Bea Hartley");
+		const day = { start: 510, finish: 975, breakMinutes: 30 };
+		const schedule = await seedSchedule(acme.id, "Short day", [
+			day,
+			day,
+			day,
+			day,
+			day,
+			null,
+			null,
+		]);
+		await seedAssignment(acme.id, { kind: "person", id: bea }, schedule);
+		const given = await giveContract(
+			scope,
+			ada,
+			bea,
+			"2026-01-05",
+			ContractFields.parse({
+				kind: "permanent",
+				currency: "GBP",
+				leaveDays: "25",
+				payBasis: "hourly",
+				pay: "15.00",
+				overtimePay: "unpaid",
+				worksNumber: "W-001",
+			}),
+			"2026-11-16",
+		);
+		if (given.change !== "done") throw new Error(`not given: ${given.change}`);
+		for (const half of halfDays) {
+			await seedLeave(acme.id, bea, "annual", half, half, { startsHalf: true });
+		}
+		for (const week of WEEKS) await seedPeriod(acme.id, bea, week, "approved");
+		const month = await payrollMonth(
+			scope,
+			{ id: acme.id, timeZone: "UTC", weekStartsOn: 1 },
+			MONTH,
+			NOW,
+		);
+		const [row] = month.people;
+		if (!row) throw new Error("Bea is not in the month");
+		return row;
+	}
+
+	// 25 days a year from 5 January round up to 25 days, 50 half days; a half day of a
+	// 435-minute day is 217.5 minutes, so the year gives 50 x 217.5 = 10,875 minutes.
+
+	it("on a 7h15 day, one half day: exact sums, each figure rounded once at the end", async () => {
+		const { person, detail } = await onOddMinutes(["2026-11-04"]);
+		// 20 whole days and a half: 20 x 435 + 217.5 = 8,917.5, rounded half up once to 8,918.
+		expect(person.hours.expected).toBe(8918);
+		expect(person.leave).toMatchObject([{ kind: "annual", halfDays: 1, minutes: 218 }]);
+		// 10,875 - 217.5 = 10,657.5, rounded once to 10,658.
+		expect(person.annualLeftMinutes).toBe(10658);
+		expect(detail.filter((l) => l.kind === "leave")).toMatchObject([
+			{ day: "2026-11-04", of: "annual", minutes: 218 },
+		]);
+	});
+
+	it("on a 7h15 day, two half days: 435 minutes of leave exactly, not two rounded halves", async () => {
+		const { person } = await onOddMinutes(["2026-11-04", "2026-11-11"]);
+		// 19 x 435 + 2 x 217.5 = 8,700.
+		expect(person.hours.expected).toBe(8700);
+		expect(person.leave).toMatchObject([{ kind: "annual", halfDays: 2, minutes: 435 }]);
+		// 10,875 - 435 = 10,440: the file's leave and leave left agree.
+		expect(person.annualLeftMinutes).toBe(10440);
 	});
 });
 
