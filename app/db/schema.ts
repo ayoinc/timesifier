@@ -4132,3 +4132,101 @@ export const recordHolds = sqliteTable(
 		),
 	],
 );
+
+/**
+ * A month's payroll as it was exported (TS-098f, decision 90): each export is
+ * a run, kept with every figure, and never changed (a trigger refuses an
+ * UPDATE). A month exported again makes a new run naming the one it replaces;
+ * `replaces_run_id` is a plain reference, so the daily job may delete runs in
+ * any order. Kept with the pay class (`app/compliance/keeping.ts`).
+ */
+export const payrollRuns = sqliteTable(
+	"payroll_runs",
+	{
+		id: id(),
+		organisationId: text("organisation_id")
+			.notNull()
+			.references(() => organisations.id, { onDelete: "cascade" }),
+		/** The calendar month, `YYYY-MM`. */
+		month: text("month").notNull(),
+		/** `generic` (summary and detail CSVs in a ZIP) or `brightpay` (hourly payments). */
+		format: text("format").notNull(),
+		/** How many people it holds. */
+		people: integer("people").notNull(),
+		/** The month's run before this one, which it replaces; null for the month's first. */
+		replacesRunId: text("replaces_run_id"),
+		/** The names of the people of the run it replaces who are not in this one. */
+		leftOut: text("left_out", { mode: "json" }).$type<string[]>().notNull(),
+		createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+		/** Who exported it, as they were named then. */
+		createdByName: text("created_by_name").notNull(),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(table) => [
+		uniqueIndex("payroll_runs_organisation_id_id_unique").on(table.organisationId, table.id),
+		index("payroll_runs_organisation_id_month_index").on(
+			table.organisationId,
+			table.month,
+			table.createdAt,
+		),
+		check(
+			"payroll_runs_month_is_a_month",
+			sql`${table.month} GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]' AND date(${table.month} || '-01') IS ${table.month} || '-01'`,
+		),
+		check("payroll_runs_format_known", sql`${table.format} IN ('generic', 'brightpay')`),
+		check("payroll_runs_people_not_negative", sql`${table.people} >= 0`),
+	],
+);
+
+/**
+ * One person of a payroll run: every figure of their month as it was
+ * exported (`figures`, a `PersonMonth`; `detail`, its lines by day, kind and
+ * project), their name and works number as they were, and the figures that
+ * changed since the run it replaces. `user_id` and `contract_id` are plain
+ * references: the run outlives the account and the contract, and is never
+ * changed (a trigger refuses an UPDATE).
+ */
+export const payrollRunPeople = sqliteTable(
+	"payroll_run_people",
+	{
+		id: id(),
+		organisationId: text("organisation_id")
+			.notNull()
+			.references(() => organisations.id, { onDelete: "cascade" }),
+		runId: text("run_id").notNull(),
+		userId: text("user_id").notNull(),
+		contractId: text("contract_id"),
+		name: text("name").notNull(),
+		worksNumber: text("works_number"),
+		expectedMinutes: integer("expected_minutes").notNull(),
+		regularMinutes: integer("regular_minutes").notNull(),
+		overtimeMinutes: integer("overtime_minutes").notNull(),
+		leaveMinutes: integer("leave_minutes").notNull(),
+		/** The person's month, validated by `PersonMonth` (`app/payroll/payroll.ts`). */
+		figures: text("figures", { mode: "json" }).$type<unknown>().notNull(),
+		/** Their lines by day, kind and project, validated by `DetailLines`. */
+		detail: text("detail", { mode: "json" }).$type<unknown>().notNull(),
+		/** The names of the figures that changed since the run this one replaces; null where it replaces none or they are new to it. */
+		changes: text("changes", { mode: "json" }).$type<string[] | null>(),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(table) => [
+		uniqueIndex("payroll_run_people_organisation_id_id_unique").on(table.organisationId, table.id),
+		uniqueIndex("payroll_run_people_run_user_unique").on(
+			table.organisationId,
+			table.runId,
+			table.userId,
+		),
+		index("payroll_run_people_organisation_id_user_id_index").on(
+			table.organisationId,
+			table.userId,
+		),
+		foreignKey({
+			name: "payroll_run_people_run_fk",
+			columns: [table.organisationId, table.runId],
+			foreignColumns: [payrollRuns.organisationId, payrollRuns.id],
+		}).onDelete("cascade"),
+	],
+);

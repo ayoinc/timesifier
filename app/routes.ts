@@ -16,6 +16,7 @@ import {
 } from "./integrations/paths";
 import { BILLING_SEGMENTS, ESTIMATE_LINK_SEGMENT } from "./invoices/paths";
 import { NOTIFICATIONS_SEGMENT } from "./notifications/paths";
+import { PAYROLL_RUN_SEGMENT } from "./payroll/paths";
 import {
 	ACCOUNT_ID_PARAM,
 	ACCOUNTS_PATH,
@@ -103,6 +104,7 @@ const organisation = route(`:${ORGANISATION_PARAM}`, "routes/app/organisation.ts
 	route(`${destination("projects").segment}/:${PROJECT_PARAM}`, "routes/app/project.tsx"),
 	...REPORT_VIEW_ROUTES.map(({ path, file }) => route(path, file)),
 	route(LEAVE_EXPORT_SEGMENT, "routes/app/reports.leave.export.ts"),
+	route(PAYROLL_RUN_SEGMENT, "routes/app/reports.payroll-run.ts"),
 	// Invoices and Estimates (TS-073 to TS-078, TS-088): pages below the destinations.
 	route(BILLING_SEGMENTS.newInvoice, "routes/app/invoices.new.tsx"),
 	route(BILLING_SEGMENTS.uninvoiced, "routes/app/invoices.uninvoiced.tsx"),

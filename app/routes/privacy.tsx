@@ -227,6 +227,16 @@ export default function Privacy({
 				who placed it and when, and who lifted it and when.
 			</>
 		),
+		"Payroll exports": (
+			<>
+				Each export of a month's payroll that an owner, admin or Finance makes: the month, the
+				format, who made it and when, and for each person in it their name and works number as they
+				were, their contract, the pay it states, their hours, overtime, time off in lieu, leave by
+				kind with the days of sick leave, public holidays, leave left, expenses to pay back,
+				business miles, the flags on their month, and what changed since the export before. An
+				export is never changed.
+			</>
+		),
 		"Projects, tasks and budgets": (
 			<>
 				The organisation's projects, tasks and tags, how each project bills, and its budgets,

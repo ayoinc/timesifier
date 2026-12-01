@@ -64,6 +64,7 @@ export const PAY_CLASS_SUBJECTS = [
 	"payment",
 	"membership",
 	"record_hold",
+	"payroll_run",
 ] as const satisfies readonly SubjectType[];
 
 /**

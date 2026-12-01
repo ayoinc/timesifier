@@ -5,7 +5,7 @@ import { contractsOf } from "~/contracts/read.server";
 import { among, type OrganisationScope } from "~/db";
 import { formatMoney, type Money, totalsByCurrency } from "~/money/money";
 import { type Access, mayAcceptForPayroll, maySeePayOf, maySeeRates } from "~/organisations/access";
-import { addDays, type Day } from "~/time/calendar";
+import { type Day, monthDays } from "~/time/calendar";
 import { LOCALE } from "~/time/format";
 
 import { categoriesById } from "./categories.server";
@@ -26,14 +26,6 @@ import {
  * (TS-098f) reads a person's month through `expenseFlagsOf`, `mileageOf` and
  * `waitingForPayrollOf`; Approvals and Expenses read the same rules for a week.
  */
-
-/** The first and last days of the calendar month `month`, "2026-11". */
-export function monthDays(month: string): { first: Day; last: Day } {
-	const [year = 0, number = 1] = month.split("-").map(Number);
-	const next =
-		number === 12 ? `${year + 1}-01-01` : `${year}-${String(number + 1).padStart(2, "0")}-01`;
-	return { first: `${month}-01`, last: addDays(next, -1) };
-}
 
 /** The expenses of `userIds` dated `first` to `last`. */
 function expensesBetween(

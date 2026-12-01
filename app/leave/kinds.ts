@@ -24,6 +24,14 @@ export const KIND_KEYS = [
 export const KindKey = z.enum(KIND_KEYS);
 export type KindKey = z.infer<typeof KindKey>;
 
+/**
+ * How the payroll software pays a day of a kind (`leave_kinds.pay`, TS-098c):
+ * paid, unpaid, or statutory, paid by rules the payroll software applies.
+ */
+export const LEAVE_PAYS = ["paid", "unpaid", "statutory"] as const;
+export const LeavePay = z.enum(LEAVE_PAYS);
+export type LeavePay = z.infer<typeof LeavePay>;
+
 /** The kind whose days are the organisation's public holidays: nobody asks for it. */
 export const HOLIDAY_KIND: KindKey = "holiday";
 

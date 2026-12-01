@@ -65,6 +65,7 @@ export const STORED = [
 				tables: ["contracts", "contract_versions", "contract_expense_limits", "leave_adjustments"],
 			},
 			{ term: "Holds on records", tables: ["record_holds"] },
+			{ term: "Payroll exports", tables: ["payroll_runs", "payroll_run_people"] },
 			{
 				term: "Projects, tasks and budgets",
 				tables: [

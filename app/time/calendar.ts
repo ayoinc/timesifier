@@ -57,6 +57,14 @@ export function daysFrom(first: Day, last: Day): Day[] {
 	return days;
 }
 
+/** The first and last days of the calendar month `month`, "2026-11". */
+export function monthDays(month: string): { first: Day; last: Day } {
+	const [year = 0, number = 1] = month.split("-").map(Number);
+	const next =
+		number === 12 ? `${year + 1}-01-01` : `${year}-${String(number + 1).padStart(2, "0")}-01`;
+	return { first: `${month}-01`, last: addDays(next, -1) };
+}
+
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 /** One formatter per zone: making one is the slow part. */

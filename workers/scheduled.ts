@@ -12,6 +12,7 @@ import { sendWaitingNotifications } from "~/notifications/mail.server";
 import { runReminders } from "~/notifications/reminders.server";
 import { sendWaitingInvitations } from "~/onboarding/onboarding.server";
 import { recheckDomains } from "~/organisations/domains.server";
+import { deleteExpiredPayrollRuns } from "~/payroll/payroll.server";
 import { MAIL_BATCH } from "~/platform/limits";
 import { sendWaitingMail } from "~/platform/mail.server";
 import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
@@ -103,6 +104,7 @@ export async function scheduled(controller: ScheduledController, env: Env): Prom
 			signIns: () => platformData.deleteOldSignIns(env.DB, new Date(now)),
 			notifications: () => deleteExpiredNotifications(new Date(now)),
 			contracts: () => deleteExpiredContracts(env.DB, new Date(now)),
+			payrollRuns: () => deleteExpiredPayrollRuns(env.DB, new Date(now)),
 			records: () => deleteExpiredRecords(env.DB, new Date(now)),
 			lapsedAssignments: () => deleteLapsedAssignments(env.DB, new Date(now)),
 			toilExpiries: () => recordToilExpiries(env.DB, new Date(now)),

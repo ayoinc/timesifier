@@ -57,6 +57,8 @@ import {
 	organisationDomains,
 	organisationExports,
 	payments,
+	payrollRunPeople,
+	payrollRuns,
 	peopleImports,
 	periodEvents,
 	periodParts,
@@ -482,6 +484,8 @@ export const tenantTables = {
 	contractExpenseLimits,
 	leaveAdjustments,
 	recordHolds,
+	payrollRuns,
+	payrollRunPeople,
 } as const;
 
 type Accessors = {

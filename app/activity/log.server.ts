@@ -25,6 +25,7 @@ import { accessOf } from "~/organisations/access.server";
 import type { Membership } from "~/organisations/membership.server";
 import { nameOrEmail } from "~/organisations/people";
 import { SIGN_IN_POLICY_LABELS } from "~/organisations/sign-in-policy";
+import { FORMAT_LABELS, Month, monthWords } from "~/payroll/payroll";
 import { PROJECT_TRACKING_LABELS, TEAM_ROLE_LABELS } from "~/projects/teams";
 import { addDays, bounds, Day, dayOf, daysFrom } from "~/time/calendar";
 import { formatDayWithYear, formatDuration, formatRange, formatTime } from "~/time/format";
@@ -245,6 +246,7 @@ const STEPS: Record<string, string> = {
 	expired: "Expired",
 	placed: "Placed",
 	lifted: "Lifted",
+	exported: "Exported",
 };
 
 /** What each kind of thing an action names is called in a sentence. */
@@ -395,6 +397,11 @@ const FIELD_LABELS: Record<string, string> = {
 	mileage: "Mileage rate",
 	limits: "Expense limits",
 	acceptedForPayroll: "Accepted for payroll",
+	// A month's payroll exported (TS-098f).
+	month: "Month",
+	format: "Format",
+	people: "People",
+	replaces: "Replaces the export of",
 	// A set-up import's counts (TS-115d).
 	projects: "Projects",
 	workPackages: "Work packages",
@@ -418,6 +425,7 @@ const RULE_VALUES: Record<string, Record<string, string>> = {
 	overtimePay: OVERTIME_PAY_LABELS,
 	endReason: END_REASON_LABELS,
 	expenseCheck: EXPENSE_CHECK_LABELS,
+	format: FORMAT_LABELS,
 };
 
 /** The names a page shows for the ids its records hold. */
@@ -641,6 +649,12 @@ function whatOf(r: RecordRow, names: Names): string {
 		return step === "placed"
 			? `Placed a hold on the records of ${name}`
 			: `Lifted the hold on the records of ${name}`;
+	}
+	if (action === "payroll.exported") {
+		const month = r.summary.after?.month;
+		return typeof month === "string" && Month.safeParse(month).success
+			? `Exported the payroll of ${monthWords(month)}`
+			: "Exported the payroll";
 	}
 	if (prefix === "leave_adjustment" && r.ownerId) {
 		return `${verb} a change to the leave of ${names.people.get(r.ownerId) ?? "a former member"}`;
