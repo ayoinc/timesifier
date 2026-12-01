@@ -294,7 +294,7 @@ export async function action({ request, url, context }: Route.ActionArgs) {
 
 		case "end-opt-out": {
 			const membership = context.get(membershipContext);
-			const today = dayOf(Date.now(), await zoneOfMember(membership));
+			const today = dayOf(clock.now(), await zoneOfMember(membership));
 			const ending = await endOptOut(
 				organisationScope(env.DB, membership.organisation.id),
 				membership.user.id,
