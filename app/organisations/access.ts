@@ -238,3 +238,30 @@ export function mayChangeContractOf(access: Access, personId: string, others: nu
 export function mayAcceptForPayroll(access: Access, personId: string, others: number): boolean {
 	return maySeeRates(access.role) && (access.userId !== personId || others === 0);
 }
+
+/**
+ * Whether `access` may read `personId`'s working time (TS-152, compliance
+ * §5): their findings, averages and the days whose times were not recorded.
+ * Their own; everybody's, for owners and admins; the people of the teams they
+ * manage, for a manager. Finance as such never: it runs payroll without it.
+ */
+export function maySeeWorkingTimeOf(access: Access, personId: string): boolean {
+	return access.userId === personId || isAdministrator(access.role) || access.managed.has(personId);
+}
+
+/** Whose working time Team › Working time lists for `access`: everyone's, or the people of their teams. */
+export function workingTimeScopeOf(access: Access): TimeScope {
+	if (isAdministrator(access.role)) return { everyone: true };
+	return { everyone: false, people: [...access.managed] };
+}
+
+/**
+ * Whether `access` may explain or acknowledge `personId`'s finding (TS-152,
+ * compliance §5): owners and admins, and a manager for the people of their
+ * teams; never their own while `others` owners or admins could, as with a
+ * contract. A sole owner decides their own, and its record says so.
+ */
+export function mayDecideFindingOf(access: Access, personId: string, others: number): boolean {
+	const reaches = isAdministrator(access.role) || access.managed.has(personId);
+	return reaches && (access.userId !== personId || (others === 0 && isAdministrator(access.role)));
+}

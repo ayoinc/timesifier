@@ -52,6 +52,7 @@ import {
 	PEOPLE_IMPORT_SEGMENT,
 	SCHEDULES_SEGMENT,
 	SIGN_IN_SETTINGS_SEGMENT,
+	WORKING_TIME_SEGMENT,
 } from "./shell/destinations";
 import { MENU_SEGMENT } from "./shell/menu";
 import { PICKER_MONTH_SEGMENT, TRACK_DAY_SEGMENT } from "./timesheet/views";
@@ -80,6 +81,7 @@ const organisation = route(`:${ORGANISATION_PARAM}`, "routes/app/organisation.ts
 	route(MEMBERS_SEGMENT, "routes/app/members.tsx"),
 	route(INVITATIONS_SEGMENT, "routes/app/invitations.tsx"),
 	route(ALLOCATION_SEGMENT, "routes/app/allocation.tsx"),
+	route(WORKING_TIME_SEGMENT, "routes/app/working-time.tsx"),
 	route(PEOPLE_IMPORT_SEGMENT, "routes/app/invitations.import.tsx"),
 	route(CONTRACT_SEGMENT, "routes/app/contract.tsx"),
 	route(CONTRACT_PREVIEW_SEGMENT, "routes/app/contract.preview.ts"),

@@ -112,6 +112,18 @@ async function records(organisationId: string, userId: string, mark: string, day
 		payMinor: 3_200_000,
 		currency: "GBP",
 	});
+	// A working time finding acknowledged with a note (TS-152).
+	await scope.complianceFindings.insert({
+		userId,
+		check: "average_48",
+		openedOn: day,
+		windowStartsOn: day,
+		windowEndsOn: day,
+		figures: { averageMinutes: 3000, weeks: 17 },
+		status: "acknowledged",
+		note: `${mark} finding`,
+		raisedAt: new Date(`${day}T03:17:00Z`),
+	});
 }
 
 describe("a person's data", () => {
@@ -140,6 +152,7 @@ describe("a person's data", () => {
 			"expenses.csv",
 			"leave.csv",
 			"leave-adjustments.csv",
+			"working-time-findings.csv",
 			"contracts.csv",
 		]);
 
@@ -155,6 +168,7 @@ describe("a person's data", () => {
 			["expenses.csv", "expense"],
 			["leave.csv", "leave"],
 			["contracts.csv", "contract"],
+			["working-time-findings.csv", "finding"],
 		] as const) {
 			const text = files.get(file) ?? "";
 			expect(text).toContain(`Ada at Acme ${kind}`);

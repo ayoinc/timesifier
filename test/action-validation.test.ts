@@ -57,6 +57,9 @@ const malformedInput: Record<string, () => Request | Promise<Request>> = {
 	// A role is one of three words; this is none of them.
 	"routes/app/members": () =>
 		formFromAMember("/app/acme/team/members", "intent=role&memberId=m1&role=emperor"),
+	// A finding's decision is explain or acknowledge; this is neither (TS-152).
+	"routes/app/working-time": () =>
+		formFromAMember("/app/acme/team/working-time", "intent=forget&findingId=f1"),
 	// A team's change is one of six; this is none of them.
 	"routes/app/team": () => formFromAMember("/app/acme/team", "intent=dissolve&teamId=t1"),
 	// A decision is one of four; this is none of them.

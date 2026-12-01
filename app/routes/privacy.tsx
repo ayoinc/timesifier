@@ -227,6 +227,16 @@ export default function Privacy({
 				who placed it and when, and who lifted it and when.
 			</>
 		),
+		"Working time findings": (
+			<>
+				What the working time checks find in each person's hours, such as a 48-hour average over the
+				limit: the check, the days it held, the hours and counts it found, and whether an owner,
+				admin or the person's manager explained it with an exception and compensatory rest or
+				acknowledged it with a note, who did and when. A finding a correction ended is kept, marked
+				cleared. Owners, admins and the person's manager read them; the person reads their own on My
+				account. Finance does not.
+			</>
+		),
 		"Projects, tasks and budgets": (
 			<>
 				The organisation's projects, tasks and tags, how each project bills, and its budgets,
@@ -681,10 +691,11 @@ export default function Privacy({
 							<li>
 								When a person leaves an organisation or is removed from it, their time entries and
 								expenses stay with it, so that its totals still add up, and so do their contracts,
-								which are payroll records, and their requests for leave and for overtime, which are
-								holiday and pay records; owners and admins still read their leave in Reports. Their
-								places in teams, their saved reports and their calendar feeds are deleted with their
-								membership.
+								which are payroll records, their working time findings, which are the record the
+								Working Time Regulations ask for, and their requests for leave and for overtime,
+								which are holiday and pay records; owners and admins still read their leave in
+								Reports. Their places in teams, their saved reports and their calendar feeds are
+								deleted with their membership.
 							</li>
 							<li>
 								A contract that has ended is kept, with its changes, until 5 April{" "}

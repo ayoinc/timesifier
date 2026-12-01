@@ -524,6 +524,21 @@ export const reminderPass = sqliteTable("reminder_pass", {
 	leasedUntil: integer("leased_until").notNull().default(0),
 });
 
+/**
+ * Where the working time checks stand (TS-152, decision 88): one row,
+ * `checks`. Each UTC day a pass judges every organisation once, in the order
+ * of their ids. An hourly run goes on from `last_organisation` within its
+ * share of the invocation's queries, so no run's work grows with the number
+ * of organisations; `finished` is set when the day's pass reaches the last.
+ */
+export const workingTimePass = sqliteTable("working_time_pass", {
+	name: text("name").primaryKey(),
+	/** The UTC day the pass judges for. */
+	day: text("day").notNull(),
+	lastOrganisation: text("last_organisation"),
+	finished: integer("finished", { mode: "boolean" }).notNull().default(false),
+});
+
 // The tables of the features under the navigation's headings (TS-053). Each
 // carries an `organisation_id` and is reached through `organisationScope`.
 // A reference from one of them to another is a pair of columns, the
@@ -4152,5 +4167,98 @@ export const recordHolds = sqliteTable(
 			"record_holds_lifted_after_placed",
 			sql`${table.liftedAt} IS NULL OR ${table.liftedAt} >= ${table.placedAt}`,
 		),
+	],
+);
+
+/**
+ * What a finding's sentence shows (TS-152, compliance §2.6): minutes, counts
+ * and marks, under names its check gives them. Never free text.
+ */
+export type FindingFigures = Record<string, number | boolean>;
+
+/**
+ * One breach of a working time check (TS-152, compliance §2.6, decision 88):
+ * one occurrence for a rest check, one episode for an average. The daily job
+ * opens it on the first day it holds and closes it on the day it stops;
+ * `window_starts_on` to `window_ends_on` are the days it was judged on. A
+ * correction that makes it stop holding marks it `cleared`, and the row is
+ * kept, because its history is evidence. Owners and admins, and a manager for
+ * their teams' people, explain it with an exception (`explained`), with
+ * compensatory rest (`compensated`), or acknowledge it with a note. It refers
+ * to the person's account, not their membership, so it outlives the
+ * membership. The unique key lets the job run again without a second row.
+ */
+export const complianceFindings = sqliteTable(
+	"compliance_findings",
+	{
+		id: id(),
+		organisationId: text("organisation_id")
+			.notNull()
+			.references(() => organisations.id, { onDelete: "cascade" }),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		check: text("check").notNull(),
+		openedOn: text("opened_on").notNull(),
+		closedOn: text("closed_on"),
+		windowStartsOn: text("window_starts_on").notNull(),
+		windowEndsOn: text("window_ends_on").notNull(),
+		figures: text("figures", { mode: "json" }).$type<FindingFigures>().notNull(),
+		status: text("status").notNull().default("open"),
+		exception: text("exception"),
+		compensatoryMinutes: integer("compensatory_minutes"),
+		compensatedOn: text("compensated_on"),
+		note: text("note"),
+		decidedBy: text("decided_by").references(() => users.id, { onDelete: "set null" }),
+		decidedAt: integer("decided_at", { mode: "timestamp_ms" }),
+		raisedAt: integer("raised_at", { mode: "timestamp_ms" }).notNull(),
+		updatedAt: updatedAt(),
+	},
+	(table) => [
+		uniqueIndex("compliance_findings_organisation_id_id_unique").on(table.organisationId, table.id),
+		uniqueIndex("compliance_findings_person_check_opened_on_unique").on(
+			table.organisationId,
+			table.userId,
+			table.check,
+			table.openedOn,
+		),
+		check(
+			"compliance_findings_check_known",
+			sql`${table.check} IN ('average_48', 'night_average', 'night_hazard_8', 'rest_break', 'daily_rest', 'weekly_rest', 'young_day', 'young_week', 'young_restricted', 'young_break', 'young_daily_rest', 'young_weekly_rest', 'night_assessment')`,
+		),
+		check(
+			"compliance_findings_status_known",
+			sql`${table.status} IN ('open', 'explained', 'compensated', 'acknowledged', 'cleared')`,
+		),
+		check(
+			"compliance_findings_exception_known",
+			sql`${table.exception} IS NULL OR ${table.exception} IN ('shift_change', 'split_shift', 'special_case', 'agreement', 'emergency', 'unmeasured')`,
+		),
+		check(
+			"compliance_findings_explained_has_exception",
+			sql`${table.status} <> 'explained' OR ${table.exception} IS NOT NULL`,
+		),
+		check(
+			"compliance_findings_compensated_has_rest",
+			// `IS NOT NULL` first: a CHECK that comes to NULL passes, and `NULL > 0` is NULL.
+			sql`${table.status} <> 'compensated' OR (${table.compensatoryMinutes} IS NOT NULL AND ${table.compensatoryMinutes} > 0 AND ${table.compensatedOn} IS NOT NULL)`,
+		),
+		check(
+			"compliance_findings_note_length",
+			sql`${table.note} IS NULL OR length(${table.note}) <= 500`,
+		),
+		check(
+			"compliance_findings_days_are_days",
+			sql`date(${table.openedOn}) IS ${table.openedOn} AND date(${table.windowStartsOn}) IS ${table.windowStartsOn} AND date(${table.windowEndsOn}) IS ${table.windowEndsOn} AND ${table.windowStartsOn} <= ${table.windowEndsOn}`,
+		),
+		check(
+			"compliance_findings_closed_on_is_a_day",
+			sql`${table.closedOn} IS NULL OR (date(${table.closedOn}) IS ${table.closedOn} AND ${table.closedOn} >= ${table.openedOn})`,
+		),
+		check(
+			"compliance_findings_compensated_on_is_a_day",
+			sql`${table.compensatedOn} IS NULL OR date(${table.compensatedOn}) IS ${table.compensatedOn}`,
+		),
+		check("compliance_findings_figures_are_json", sql`json_valid(${table.figures})`),
 	],
 );

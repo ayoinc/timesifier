@@ -115,6 +115,7 @@ describe("Team pages: the tabs are under the heading and its sentence (W20)", ()
 		["Teams", `${ACME}/team?show=teams`],
 		["Members", `${ACME}/team/members`],
 		["Invitations", `${ACME}/team/invitations`],
+		["Working time", `${ACME}/team/working-time`],
 	] as const) {
 		it(page, async () => {
 			const html = await main(path);

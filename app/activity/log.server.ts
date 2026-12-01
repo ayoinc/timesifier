@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import * as z from "zod";
+import { EXCEPTION_LABELS, STATUS_LABELS } from "~/compliance/findings";
 import { END_REASON_LABELS, KIND_LABELS, OVERTIME_PAY_LABELS } from "~/contracts/contracts";
 import {
 	type ActivitySummary,
@@ -249,6 +250,9 @@ const STEPS: Record<string, string> = {
 	expired: "Expired",
 	placed: "Placed",
 	lifted: "Lifted",
+	explained: "Explained",
+	compensated: "Recorded compensatory rest for",
+	acknowledged: "Acknowledged",
 };
 
 /** What each kind of thing an action names is called in a sentence. */
@@ -289,6 +293,7 @@ const NOUNS: Record<string, string> = {
 	organisation_domain: "domain",
 	organisation_export: "an export of everything",
 	toil: "time off in lieu",
+	compliance_finding: "a working time finding",
 };
 
 /** How a changed field is named. Any other is shown by its own name. */
@@ -406,6 +411,11 @@ const FIELD_LABELS: Record<string, string> = {
 	assignments: "Assignments",
 	waiting: "Waiting for invited people to join",
 	skipped: "Rows skipped",
+	// A working time finding's decision (TS-152).
+	exception: "Exception",
+	compensatoryMinutes: "Compensatory rest",
+	compensatedOn: "Rest given on",
+	alone: "Decided by the person themselves, as nobody else here could",
 };
 
 /** The values of the timesheet rules, in words (TS-095). */
@@ -423,6 +433,9 @@ const RULE_VALUES: Record<string, Record<string, string>> = {
 	overtimePay: OVERTIME_PAY_LABELS,
 	endReason: END_REASON_LABELS,
 	expenseCheck: EXPENSE_CHECK_LABELS,
+	exception: EXCEPTION_LABELS,
+	// Only a finding's statuses are named here; a period's or leave's read as they are stored.
+	status: STATUS_LABELS,
 };
 
 /** The names a page shows for the ids its records hold. */
@@ -561,7 +574,10 @@ function valueText(key: string, value: ActivityValue | undefined, names: Names, 
 	}
 	if (typeof value === "string" && RULE_VALUES[key]?.[value]) return RULE_VALUES[key][value];
 	if (
-		(key.endsWith("Cap") || key === "weekMinutes" || key === "minutesPerDay") &&
+		(key.endsWith("Cap") ||
+			key === "weekMinutes" ||
+			key === "minutesPerDay" ||
+			key === "compensatoryMinutes") &&
 		typeof value === "number"
 	)
 		return formatDuration(value * 60);
@@ -649,6 +665,9 @@ function whatOf(r: RecordRow, names: Names): string {
 	}
 	if (prefix === "leave_adjustment" && r.ownerId) {
 		return `${verb} a change to the leave of ${names.people.get(r.ownerId) ?? "a former member"}`;
+	}
+	if (prefix === "compliance_finding" && r.ownerId) {
+		return `${verb} a working time finding of ${names.people.get(r.ownerId) ?? "a former member"}`;
 	}
 	return named && !noun.startsWith("a") ? `${verb} ${noun} ${named}` : `${verb} ${noun}`;
 }

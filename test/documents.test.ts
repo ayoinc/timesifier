@@ -111,7 +111,7 @@ it("the privacy notice names contracts and pay: what is stored, who sees it, and
 	);
 	// How long it is kept, and that it stays when the person leaves.
 	expect(notice).toContain(
-		"and so do their contracts, which are payroll records, and their requests for leave and for overtime, which are holiday and pay records; owners and admins still read their leave in Reports.",
+		"and so do their contracts, which are payroll records, their working time findings, which are the record the Working Time Regulations ask for, and their requests for leave and for overtime, which are holiday and pay records; owners and admins still read their leave in Reports.",
 	);
 	// TS-150: the pay class, seven years after the tax year.
 	expect(notice).toContain(

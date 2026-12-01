@@ -137,6 +137,8 @@ describe("the list of an organisation's routes", () => {
 				"/app/acme/team/members",
 				// Team › Allocation, which delivery and account managers open too (TS-116).
 				"/app/acme/team/allocation",
+				// Team › Working time: findings of the working time checks (TS-152).
+				"/app/acme/team/working-time",
 				// A person's contract, beside their Week (TS-098a).
 				"/app/acme/team/people/x/contract",
 				// The Give and Change sheets' balance preview, read beside it.
@@ -228,6 +230,7 @@ describe("the list of an organisation's routes", () => {
 			"routes/app/team",
 			"routes/app/time-off",
 			"routes/app/timesheet",
+			"routes/app/working-time",
 		]);
 	});
 });
@@ -288,6 +291,8 @@ describe("a member of one organisation asking for another organisation's address
 			finish1: "17:00",
 		},
 		"routes/app/members": { intent: "role", memberId: "m-ada", role: "member" },
+		// A finding's decision (TS-152): the id is no matter, the 404 comes first.
+		"routes/app/working-time": { intent: "acknowledge", findingId: "f-1", note: "Taken over" },
 		"routes/app/invitations": { intent: "invite", email: "mallory@example.com", role: "admin" },
 		"routes/app/account": { intent: "leave" },
 		"routes/app/projects": { intent: "create", name: "Taken over" },

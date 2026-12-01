@@ -15,6 +15,7 @@ import {
 	mayCancelLeaveOf,
 	mayChangeExpensesOf,
 	mayChangeTimeOf,
+	mayDecideFindingOf,
 	mayDecideLeaveOf,
 	mayDecidePeriodOf,
 	mayInvoice,
@@ -28,7 +29,9 @@ import {
 	maySeeLeaveKindOf,
 	maySeeRates,
 	maySeeTimeOf,
+	maySeeWorkingTimeOf,
 	timeScopeOf,
+	workingTimeScopeOf,
 } from "~/organisations/access";
 import type { Role } from "~/organisations/roles";
 import { saveReport } from "~/reports/saved.server";
@@ -37,6 +40,7 @@ import { contractPath, contractPreviewPath } from "~/shell/destinations";
 import { dayOf } from "~/time/calendar";
 import { captureEmail, type Mailbox } from "../auth/harness";
 import { png } from "../brand/files";
+import { seedFinding } from "../compliance/findings-seed";
 import { freshDatabase } from "../db/database";
 import {
 	createOrganisation,
@@ -93,6 +97,8 @@ interface World {
 	period: string;
 	/** Grace's request for annual leave, waiting. */
 	leave: string;
+	/** Grace's working time finding, open (TS-152). */
+	finding: string;
 	/** A client, Initech. */
 	client: string;
 	/** An expense category, Taxis. */
@@ -282,6 +288,7 @@ async function world(column: Column): Promise<World> {
 		project,
 		entry,
 		period: await seedPeriod(acme.id, grace.userId, "2026-10-05"),
+		finding: await seedFinding(acme.id, grace.userId),
 		leave: await seedLeave(acme.id, grace.userId, "annual", "2026-12-21", "2026-12-23", {
 			status: "pending",
 		}),
@@ -409,6 +416,18 @@ const ROLE_TABLE: Record<string, Row> = {
 	// Team › Allocation (TS-116): whoever is shown Team, and delivery and account
 	// managers; Finance, who leads no project here, gets the stranger's 404.
 	"routes/app/allocation": { page: by(200, 200, 404, 200, 404) },
+	// Team › Working time (TS-152): owners, admins and Grace's manager see and
+	// decide her finding; Finance and a member are not shown Team.
+	"routes/app/working-time": {
+		page: by(200, 200, 404, 200, 404),
+		form: {
+			fields: (w) => ({ intent: "acknowledge", findingId: w.finding, note: "Spoke to her" }),
+			made: async (w) =>
+				(await value<string>("select status from compliance_findings where id = ?", w.finding)) ===
+				"acknowledged",
+			post: by<Post>("done", "done", 404, "done", 404),
+		},
+	},
 	"routes/app/members": {
 		page: by(200, 200, 404, 200, 404),
 		form: {
@@ -1060,6 +1079,24 @@ describe("the rules inside the destinations", () => {
 		["sets the leave policy", (a) => mayManageLeavePolicy(a), of(T, T, F, F, F, F)],
 		["reports on everyone", (a) => timeScopeOf(a).everyone, of(T, T, T, T, F, F)],
 		["reads everyone's activity", (a) => activityScopeOf(a).everyone, of(T, T, T, T, F, F)],
+		// Working time (TS-152, compliance §5): Finance as such never; a manager, Finance or not, their teams'.
+		[
+			"sees a team member's working time",
+			(a) => maySeeWorkingTimeOf(a, TEAM),
+			of(T, T, F, T, T, F),
+		],
+		["sees anybody's working time", (a) => maySeeWorkingTimeOf(a, OUTSIDER), of(T, T, F, F, F, F)],
+		["sees their own working time", (a) => maySeeWorkingTimeOf(a, ME), of(T, T, T, T, T, T)],
+		["lists everyone's working time", (a) => workingTimeScopeOf(a).everyone, of(T, T, F, F, F, F)],
+		[
+			"decides a team member's finding",
+			(a) => mayDecideFindingOf(a, TEAM, 1),
+			of(T, T, F, T, T, F),
+		],
+		["decides anybody's finding", (a) => mayDecideFindingOf(a, OUTSIDER, 1), of(T, T, F, F, F, F)],
+		// Never their own while another owner or admin could; alone, an owner or admin may.
+		["decides their own finding", (a) => mayDecideFindingOf(a, ME, 1), of(F, F, F, F, F, F)],
+		["decides their own finding alone", (a) => mayDecideFindingOf(a, ME, 0), of(T, T, F, F, F, F)],
 	];
 
 	it.each(RULES)("who %s", (_, rule, expected) => {

@@ -11,6 +11,14 @@ export function timesFromOf(value: string): TimesFrom {
 	return (TIMES_FROM as readonly string[]).includes(value) ? (value as TimesFrom) : "unknown";
 }
 
+/** The values whose start and end are real instants, which the working time checks of instants read (TS-152). */
+export const REAL_TIMES = ["timer", "set"] as const satisfies readonly TimesFrom[];
+
+/** Whether an entry's times are real instants. */
+export function hasRealTimes(timesFrom: string): boolean {
+	return (REAL_TIMES as readonly string[]).includes(timesFrom);
+}
+
 /** How a change moved an entry's times. */
 export interface TimesChange {
 	/** Whether its start moved. */

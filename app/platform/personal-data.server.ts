@@ -3,6 +3,14 @@ import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import {
+	CHECK_LABELS,
+	EXCEPTION_LABELS,
+	type FindingCheck,
+	type FindingException,
+	type FindingStatus,
+	STATUS_LABELS,
+} from "~/compliance/findings";
+import {
 	END_REASON_LABELS,
 	KIND_LABELS,
 	MULTIPLIER_LABELS,
@@ -87,22 +95,29 @@ async function* personalFiles(userId: string, now: Date): AsyncGenerator<ZipEntr
 	const leave: string[][] = [];
 	const contracts: string[][] = [];
 	const adjustments: string[][] = [];
+	const findings: string[][] = [];
 	for (const organisation of account?.organisations ?? []) {
 		const scope = organisationScope(env.DB, organisation.id);
-		const [own, projects, spent, away, kinds, theirs, schedules, adjusted] = await Promise.all([
-			scope.timeEntries.select((e) => eq(e.userId, userId), { orderBy: (e) => [asc(e.startedAt)] }),
-			scope.projects.select(),
-			scope.expenses.select((e) => eq(e.userId, userId), { orderBy: (e) => [asc(e.spentOn)] }),
-			scope.leaveRequests.select((l) => eq(l.userId, userId), {
-				orderBy: (l) => [asc(l.startsOn)],
-			}),
-			scope.leaveKinds.select(),
-			contractsOf(scope, [userId]),
-			scope.workSchedules.select(),
-			scope.leaveAdjustments.select((a) => eq(a.userId, userId), {
-				orderBy: (a) => [asc(a.leaveYear), asc(a.createdAt)],
-			}),
-		]);
+		const [own, projects, spent, away, kinds, theirs, schedules, adjusted, found] =
+			await Promise.all([
+				scope.timeEntries.select((e) => eq(e.userId, userId), {
+					orderBy: (e) => [asc(e.startedAt)],
+				}),
+				scope.projects.select(),
+				scope.expenses.select((e) => eq(e.userId, userId), { orderBy: (e) => [asc(e.spentOn)] }),
+				scope.leaveRequests.select((l) => eq(l.userId, userId), {
+					orderBy: (l) => [asc(l.startsOn)],
+				}),
+				scope.leaveKinds.select(),
+				contractsOf(scope, [userId]),
+				scope.workSchedules.select(),
+				scope.leaveAdjustments.select((a) => eq(a.userId, userId), {
+					orderBy: (a) => [asc(a.leaveYear), asc(a.createdAt)],
+				}),
+				scope.complianceFindings.select((f) => eq(f.userId, userId), {
+					orderBy: (f) => [asc(f.openedOn), asc(f.check)],
+				}),
+			]);
 		const projectOf = new Map(projects.map((p) => [p.id, p.name]));
 		const kindOf = new Map(kinds.map((k) => [k.id, k.name]));
 		const scheduleOf = new Map(schedules.map((s) => [s.id, s.name]));
@@ -187,6 +202,24 @@ async function* personalFiles(userId: string, now: Date): AsyncGenerator<ZipEntr
 				isoInstant(a.createdAt.getTime()),
 			]);
 		}
+		// What the working time checks found in their hours (TS-152), and what was decided.
+		for (const f of found) {
+			findings.push([
+				organisation.name,
+				CHECK_LABELS[f.check as FindingCheck] ?? f.check,
+				f.openedOn,
+				f.closedOn ?? "",
+				f.windowStartsOn,
+				f.windowEndsOn,
+				JSON.stringify(f.figures),
+				STATUS_LABELS[f.status as FindingStatus] ?? f.status,
+				f.exception ? (EXCEPTION_LABELS[f.exception as FindingException] ?? f.exception) : "",
+				f.compensatoryMinutes === null ? "" : String(f.compensatoryMinutes),
+				f.compensatedOn ?? "",
+				f.note ?? "",
+				f.decidedAt ? isoInstant(f.decidedAt.getTime()) : "",
+			]);
+		}
 	}
 	yield file(
 		"time-entries.csv",
@@ -217,6 +250,28 @@ async function* personalFiles(userId: string, now: Date): AsyncGenerator<ZipEntr
 	yield file(
 		"leave-adjustments.csv",
 		csv(["Organisation", "Kind", "Leave year", "Minutes", "Reason", "Made (UTC)"], adjustments),
+		now,
+	);
+	yield file(
+		"working-time-findings.csv",
+		csv(
+			[
+				"Organisation",
+				"Check",
+				"First day",
+				"Stopped on",
+				"Judged from",
+				"Judged to",
+				"Figures",
+				"Status",
+				"Exception",
+				"Compensatory rest (minutes)",
+				"Rest given on",
+				"Note",
+				"Decided (UTC)",
+			],
+			findings,
+		),
 		now,
 	);
 	yield file(

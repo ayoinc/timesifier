@@ -29,7 +29,7 @@ import { zoneIsTheBrowsers } from "./timesheet";
 //    from the report tabs by the keyboard.
 //
 // Every page is operated with the keyboard and scanned by axe, which finds
-// nothing. The seven report tabs and Team's five are also measured at 390px
+// nothing. The seven report tabs and Team's six are also measured at 390px
 // and between 600px and 840px, where they wrap into rows of three. The rules are tested
 // through the Worker. With TS116_SHOTS set to a folder, each page is
 // photographed into it.
@@ -566,7 +566,7 @@ async function expectRowsOfThree(page: Page, group: Locator, rows: number[]) {
 }
 
 // Between the compact window and the expanded one, the seven report tabs and
-// Team's five (Allocation made them five) lie in rows of three, as at 390px:
+// Team's six (Allocation and Working time made them six) lie in rows of three, as at 390px:
 // every tab whole and in view.
 for (const width of [390, 600, 720, 839]) {
 	test(`the report tabs and Team's tabs wrap into rows of three, ${width}px wide`, async ({
@@ -589,7 +589,7 @@ for (const width of [390, 600, 720, 839]) {
 		await expectRowsOfThree(
 			page,
 			page.getByRole("main").getByRole("group", { name: "Team pages" }),
-			[3, 2],
+			[3, 3],
 		);
 		if (SHOTS) {
 			mkdirSync(SHOTS, { recursive: true });

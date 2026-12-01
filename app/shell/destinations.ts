@@ -305,6 +305,18 @@ export function allocationPath(slug: string): string {
 	return `${organisationPath(slug)}/${ALLOCATION_SEGMENT}`;
 }
 
+/**
+ * What follows the organisation in the address of Team › Working time
+ * (TS-152): owners and admins, and a manager for their teams' people. A
+ * person reads their own findings on My account.
+ */
+export const WORKING_TIME_SEGMENT = `${destination("team").segment}/working-time`;
+
+/** The address of Team › Working time of the organisation with this slug. */
+export function workingTimePath(slug: string): string {
+	return `${organisationPath(slug)}/${WORKING_TIME_SEGMENT}`;
+}
+
 /** What follows the organisation in the address of its work schedules (TS-097): a page of Workspace settings, for owners and admins. */
 export const SCHEDULES_SEGMENT = `${destination("settings").segment}/schedules`;
 
