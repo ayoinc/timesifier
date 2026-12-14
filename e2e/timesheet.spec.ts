@@ -103,6 +103,12 @@ async function tabTo(page: Page, target: Locator, most = 60) {
 	throw new Error("Tab never reached the control.");
 }
 
+/** Presses Enter on `target` once Tab has brought the focus to it. */
+async function press(page: Page, target: Locator) {
+	await tabTo(page, target);
+	await page.keyboard.press("Enter");
+}
+
 test("a new person signs in, creates an organisation and a project, starts the timer and finds it in the week, in under two minutes", {
 	tag: "@clock",
 }, async ({ page }) => {
@@ -759,12 +765,6 @@ test.describe("the reason for a correction", () => {
 		});
 	}
 
-	/** Presses Enter on `target` once Tab has brought the focus to it. */
-	async function press(page: Page, target: Locator) {
-		await tabTo(page, target);
-		await page.keyboard.press("Enter");
-	}
-
 	for (const viewport of [COMPACT, MEDIUM]) {
 		for (const scheme of ["light", "dark"] as const) {
 			test.describe(`at ${viewport.width}px in the ${scheme} scheme`, () => {
@@ -911,5 +911,101 @@ test.describe("the reason for a correction", () => {
 				});
 			});
 		}
+	}
+});
+
+// Moving an entry into a week that was submitted asks why (TS-151, decision
+// 87), as moving one out of it does: the server asks a reason of both days.
+// The week before is submitted and withdrawn, open again; an entry of a week
+// never submitted has no reason field until its date is moved into that week,
+// and loses it when moved back. Keyboard alone, with axe at each width.
+test.describe("moving an entry into a submitted week", () => {
+	/**
+	 * Types `day` into the focused date field, from its first part, the parts in
+	 * the order the browser's locale shows them.
+	 */
+	async function typeDate(page: Page, day: string) {
+		const [year, month, date] = day.split("-") as [string, string, string];
+		const order = await page.evaluate(() =>
+			new Intl.DateTimeFormat()
+				.formatToParts(new Date())
+				.map((part) => part.type)
+				.filter((type) => type === "year" || type === "month" || type === "day"),
+		);
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("ArrowLeft");
+		for (const part of order) {
+			await page.keyboard.type(part === "year" ? year : part === "month" ? month : date);
+		}
+	}
+
+	for (const viewport of [COMPACT, MEDIUM]) {
+		test(`asks for a reason once the date is in it, at ${viewport.width}px`, async ({ page }) => {
+			test.setTimeout(240_000);
+			await page.setViewportSize(viewport);
+			await signIn(page, newPerson().email);
+			const { slug } = await createOrganisation(page);
+			await createProject(page, slug, "Site");
+			await zoneIsTheBrowsers(page, slug);
+			const day = await pastWeekday(page);
+			const weekBefore = new Date(`${day}T00:00:00Z`);
+			weekBefore.setUTCDate(weekBefore.getUTCDate() - 7);
+			const earlier = weekBefore.toISOString().slice(0, 10);
+
+			// The week before is submitted, then withdrawn: open again, and submitted once.
+			await openShell(page, `${organisationPath(slug)}?view=week&start=${mondayOf(earlier)}`);
+			await press(page, page.getByRole("button", { name: "Submit week" }));
+			const confirm = page.getByRole("dialog", { name: "Submit this week?" });
+			await press(page, confirm.getByRole("button", { name: "Submit week" }));
+			await expect(confirm).toBeHidden();
+			await press(page, page.getByRole("button", { name: "Withdraw submission" }));
+			await expect(page.getByRole("button", { name: "Submit week" })).toBeVisible();
+
+			// Two hours on a day of a week never submitted, tracked through "Track time".
+			const dayView = (on: string) => `${organisationPath(slug)}?view=day&day=${on}`;
+			await openShell(page, dayView(day));
+			await press(page, page.getByRole("button", { name: "Track time", exact: true }));
+			const track = trackSheet(page);
+			const hours = track.getByRole("textbox", { name: "Hours" });
+			await tabTo(page, hours);
+			await page.keyboard.type("2");
+			await press(page, track.getByRole("button", { name: "Save entry" }));
+			await expect(track).toBeHidden();
+			const actions = page.getByRole("button", { name: /^Actions for / });
+			await expect(actions).toHaveCount(1);
+
+			// Its edit sheet asks no reason, until the date is moved into the withdrawn week.
+			await press(page, actions);
+			await page.keyboard.press("Enter");
+			const sheet = page.getByRole("dialog", { name: "Edit entry" });
+			const reason = sheet.getByRole("textbox", { name: "Reason" });
+			const date = sheet.getByRole("textbox", { name: "Date" });
+			await expect(sheet).toBeVisible();
+			await expect(reason).toHaveCount(0);
+			await tabTo(page, date);
+			await typeDate(page, earlier);
+			await expect(date).toHaveValue(earlier);
+			await expect(reason).toBeVisible();
+			expect(
+				await problems(page, [UNDER_AN_OVERLAY, OVER_SEVERAL_ELEMENTS, EMPTY_INPUT]),
+				"problems in the edit sheet with its reason",
+			).toEqual([]);
+			// Back on its own day, it needs none again.
+			await tabTo(page, date);
+			await typeDate(page, day);
+			await expect(date).toHaveValue(day);
+			await expect(reason).toHaveCount(0);
+
+			// Moved with a reason, the entry is on the earlier day.
+			await tabTo(page, date);
+			await typeDate(page, earlier);
+			await tabTo(page, reason);
+			await page.keyboard.type("Logged on the wrong week.");
+			await press(page, sheet.getByRole("button", { name: "Save" }));
+			await expect(sheet).toBeHidden();
+			await expect(actions).toHaveCount(0);
+			await openShell(page, dayView(earlier));
+			await expect(actions).toHaveCount(1);
+		});
 	}
 });

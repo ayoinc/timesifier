@@ -145,6 +145,63 @@ describe("a correction on the Timesheet", () => {
 		expect(page).toContain(`Reason: ${REASON}`);
 	});
 
+	it("an entry moved out of a returned week is among that week's changes", async () => {
+		const { member, owner } = roles.people;
+		const lastMonday = "2026-11-02";
+		const thursday = "2026-11-05";
+		const moved = "It was Monday's work.";
+		// A full day, 7:30, the most a day takes here as regular time.
+		expect(
+			(
+				await post(
+					sheet,
+					{ intent: "track", projectId: site, day: thursday, hours: "7.5" },
+					member,
+				)
+			).status,
+		).toBe(200);
+		expect((await post(sheet, { intent: "submit", startsOn: lastMonday }, member)).status).toBe(
+			200,
+		);
+		const period = await value<string>("select id from periods where user_id = ?", member.user.id);
+		expect(
+			(
+				await post(
+					approvals,
+					{ intent: "return", periodId: period as string, comment: "Check Thursday" },
+					owner,
+				)
+			).status,
+		).toBe(200);
+		const id = (await value<string>(
+			"select id from time_entries where user_id = ?",
+			member.user.id,
+		)) as string;
+
+		// The 7:30 moves from Thursday 5 November to Monday 9 November, in the week after.
+		expect(
+			(
+				await post(
+					sheet,
+					{ ...edit(id, moved), date: MONDAY, start: "09:00", end: "16:30" },
+					member,
+				)
+			).status,
+		).toBe(200);
+		expect(await value("select spent_on from time_entries where id = ?", id)).toBe(MONDAY);
+
+		// Submitted again, the week of 2 November shows that Thursday lost it, with why.
+		expect((await post(sheet, { intent: "submit", startsOn: lastMonday }, member)).status).toBe(
+			200,
+		);
+		const page = textOf(
+			await (await open(`${approvals}?week=${lastMonday}&status=pending`, owner)).text(),
+		);
+		expect(page).not.toContain("Not changed since it was returned.");
+		expect(page).toContain("Changed since it was returned:");
+		expect(page).toContain(`Reason: ${moved}`);
+	});
+
 	it("a week never submitted asks for none", async () => {
 		const { member } = roles.people;
 		expect(
