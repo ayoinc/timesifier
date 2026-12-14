@@ -482,6 +482,9 @@ function EmptyDay({
  * a form saved unchanged keeps the entry's start, and its stored day with it
  * (TS-111), even when the person's zone has changed since it was tracked. An
  * end at or before the start is the next day's, and says "+1 day" (TR-14).
+ * The reason (TS-151) is asked for while the entry's day or the date chosen
+ * is in a week that was submitted, as the server asks it of both: moving an
+ * entry into such a week needs one as much as moving it out.
  */
 export function EntryFields({
 	data,
@@ -504,6 +507,7 @@ export function EntryFields({
 	const [end, setEnd] = useState(() => (entry.endedAt ? clock(entry.endedAt) : ""));
 	const endsNextDay = start !== "" && end !== "" && end <= start;
 	const [projectId, setProjectId] = useState<string | null>(entry.projectId);
+	const [date, setDate] = useState(entry.day);
 	const project = offered.find((p) => p.id === projectId);
 	const closed = project ? closedPartOf(data.heldWeeks, entry.day, project.id) : null;
 	const refused =
@@ -521,7 +525,14 @@ export function EntryFields({
 				onProjectChange={setProjectId}
 			/>
 			{refused && <p className="text-body-medium text-error">{refused}</p>}
-			<TextField label="Date" name="date" type="date" defaultValue={entry.day} isRequired />
+			<TextField
+				label="Date"
+				name="date"
+				type="date"
+				defaultValue={entry.day}
+				onChange={setDate}
+				isRequired
+			/>
 			<div className="grid grid-cols-2 gap-4">
 				<TextField
 					label="Start"
@@ -547,7 +558,7 @@ export function EntryFields({
 				defaultValue={entry.description ?? ""}
 				maxLength={ENTRY_DESCRIPTION_MAX_LENGTH}
 			/>
-			{data.reasonDays.includes(entry.day) && <ReasonField />}
+			{(data.reasonDays.includes(entry.day) || data.reasonDays.includes(date)) && <ReasonField />}
 		</>
 	);
 }

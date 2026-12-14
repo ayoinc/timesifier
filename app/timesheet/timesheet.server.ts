@@ -29,7 +29,7 @@ import { lineKey } from "~/projects/work-packages";
 import { packageRules } from "~/projects/work-packages.server";
 import { hoursLabel } from "~/schedules/schedules";
 import { addDays, type Day, dayOf, daysFrom } from "~/time/calendar";
-import { everSubmittedDays } from "~/time/corrections.server";
+import { everSubmittedDays, reopenedDays } from "~/time/corrections.server";
 import { runningEntry } from "~/time/entries.server";
 import { zoneOfMember } from "~/time/zones.server";
 
@@ -272,7 +272,11 @@ export interface DayData extends TimesheetBase {
 	lockReasons: LockReasons;
 	/** The period, when it is returned and held in parts, with the parts not back with the person (TS-117b). */
 	heldWeeks: HeldWeek[];
-	/** The open days of the period in a week that was ever submitted: a change there needs a reason (TS-151). */
+	/**
+	 * The person's open days in a week that was ever submitted, the period's
+	 * and every other's, its locked days left out: a change there, or a move
+	 * there in the edit sheet, needs a reason (TS-151).
+	 */
 	reasonDays: Day[];
 	/** The organisation's lock date and its reason, or null when it has none (TS-065). */
 	lockDate: LockNotice | null;
@@ -373,7 +377,11 @@ export interface CalendarData extends TimesheetBase {
 	lockReasons: LockReasons;
 	/** The returned weeks held in parts among the days shown, with the parts not back with the person (TS-117b). */
 	heldWeeks: HeldWeek[];
-	/** The open days shown in a week that was ever submitted: a change there needs a reason (TS-151). */
+	/**
+	 * The person's open days in a week that was ever submitted, those shown and
+	 * every other's, its locked days left out: a change there, or a move there
+	 * in the edit sheet, needs a reason (TS-151).
+	 */
 	reasonDays: Day[];
 	/** The days shown as leave sees them (TS-061), which Track time reads as the Day view does. */
 	away: WeekAway;
@@ -437,12 +445,12 @@ export async function timesheetData(
 			const { days, month } = calendarDays(chosen.scale, date, organisation.weekStartsOn);
 			const first = days[0] as Day;
 			const last = days.at(-1) as Day;
-			const [entries, reasons, away, heldWeeks, submitted] = await Promise.all([
+			const [entries, reasons, away, heldWeeks, reopened] = await Promise.all([
 				entriesOn(scope, user.id, addDays(first, -1), last),
 				lockReasonsOn(scope, user.id, days),
 				weekAway(scope, user.id, { startsOn: first, endsOn: last }),
 				heldWeeksOn(scope, user.id, days, zone),
-				everSubmittedDays(scope, user.id, days),
+				reopenedDays(scope, user.id),
 			]);
 			const period = month === null ? { startsOn: first, endsOn: last } : null;
 			const [rules, row] = await Promise.all([
@@ -461,7 +469,7 @@ export async function timesheetData(
 				lockedDays: days.filter((day) => reasons.has(day)),
 				lockReasons: Object.fromEntries(reasons),
 				heldWeeks,
-				reasonDays: days.filter((day) => submitted.has(day) && !reasons.has(day)),
+				reasonDays: reopened.filter((day) => !reasons.has(day)),
 				away,
 				statuses: Object.fromEntries(
 					away.days.flatMap(({ day, label, expectedMinutes }) =>
@@ -546,11 +554,7 @@ async function dayData(
 		submission.state === "returned"
 			? await heldWeeksOn(scope, userId, daysFrom(period.startsOn, period.endsOn), zone)
 			: [];
-	const submitted = await everSubmittedDays(
-		scope,
-		userId,
-		daysFrom(period.startsOn, period.endsOn),
-	);
+	const reopened = await reopenedDays(scope, userId);
 	const { days, total } = weekSheet(ofPeriod, daysFrom(period.startsOn, period.endsOn), now);
 	const rule = rules.find((r) => r.day === day);
 	const fits =
@@ -576,7 +580,7 @@ async function dayData(
 		lockReason: reasons.get(day) ?? null,
 		lockReasons: Object.fromEntries(reasons),
 		heldWeeks,
-		reasonDays: [...submitted].filter((each) => !reasons.has(each)),
+		reasonDays: reopened.filter((each) => !reasons.has(each)),
 		lockDate,
 		week: { days, total },
 		submission,
