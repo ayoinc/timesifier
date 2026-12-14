@@ -1,10 +1,12 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { noticeEndsOn } from "~/contracts/contracts";
 import { giveContract } from "~/contracts/contracts.server";
 import { ContractFields } from "~/contracts/forms";
 import { organisationScope } from "~/db";
 import { contractPath } from "~/shell/destinations";
+import { formatDayWithYear } from "~/time/format";
 
 import { captureEmail, type Mailbox } from "../auth/harness";
 import { seedFinding } from "../compliance/findings-seed";
@@ -158,6 +160,21 @@ describe("by role", () => {
 				TODAY,
 			),
 		).toBe(1);
+	});
+
+	it("notice that runs past the contract's end is recorded, and My account says when it ends", async () => {
+		const { admin } = roles.people;
+		// Grace's contract becomes a fixed term that ends in ten days: her month's notice outlasts it.
+		await env.DB.prepare(
+			"update contracts set kind = 'fixed_term', ends_on = date(?, '+10 days') where user_id = ?",
+		)
+			.bind(TODAY, admin.user.id)
+			.run();
+		const ended = await post(`/app/${roles.acme.slug}/account`, { intent: "end-opt-out" }, admin);
+		expect(ended.status).toBe(200);
+		expect(ended.text).toContain(
+			`Your notice is given. Your opt-out ends on ${formatDayWithYear(noticeEndsOn(TODAY, "1m"))}; until then it stands.`,
+		);
 	});
 });
 

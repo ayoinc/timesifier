@@ -5,12 +5,15 @@ import { type AveragePerson, averageBreaches, averageOn } from "~/compliance/ave
 import { AVERAGE_48 } from "~/compliance/average.server";
 import { judgeOrganisation } from "~/compliance/findings.server";
 import type { CheckOf } from "~/compliance/judge";
+import { endOptOut } from "~/contracts/contracts.server";
 import { organisationScope } from "~/db";
 import { addDays, type Day, daysFrom, isoWeekday } from "~/time/calendar";
 
 import { freshDatabase } from "../db/database";
 import { seedMember, seedOrganisation, value } from "../organisations/harness";
+import { seedLeave } from "../pages/leave-seed";
 import { seedProject } from "../pages/periods-seed";
+import { seedAssignment, seedSchedule } from "../pages/schedule-seed";
 
 // The 48-hour average to regulation 4 (TS-153, compliance §3.2, decision 89):
 // (A + B) ÷ C, with excluded days, B estimated until worked, a new starter's
@@ -110,6 +113,28 @@ describe("the average, (A + B) ÷ C", () => {
 		expect(averageOn(bea, addDays(END, -1), END)?.windowStartsOn).toBe(addDays(START, -1));
 	});
 
+	it("a new starter's C is a week at least: 8:00 weekdays from 2 November is no finding, 60 hours in the first week is", () => {
+		const startsOn = "2026-11-02";
+		const eights = new Map(
+			daysFrom(startsOn, "2026-11-30")
+				.filter(weekday)
+				.map((d) => [d, 480]),
+		);
+		expect(
+			averageBreaches(personOf({ startsOn, minutes: eights }), startsOn, "2026-11-30"),
+		).toEqual([]);
+
+		// 12:00 a weekday: 48:00 by Thursday is not over; Friday's 60:00 over one week is.
+		const twelves = new Map(
+			daysFrom(startsOn, "2026-11-06")
+				.filter(weekday)
+				.map((d) => [d, 720]),
+		);
+		expect(
+			averageBreaches(personOf({ startsOn, minutes: twelves }), startsOn, "2026-11-30"),
+		).toMatchObject([{ openedOn: "2026-11-06", closedOn: "2026-11-10" }]);
+	});
+
 	it("reference periods: 26 weeks, and fixed periods from a day", () => {
 		const minutes = tenHourDays("2025-06-01", END);
 		const special = personOf({ minutes, periodOn: () => ({ weeks: 26, from: null }) });
@@ -170,10 +195,16 @@ describe("the daily pass with the average", () => {
 		site = await seedProject(acme.id, "Site");
 	}, 60_000);
 
-	/** `minutes` a weekday from `first` to `last` for `userId`, one entry a day. */
-	async function work(userId: string, first: Day, last: Day, minutes: number) {
+	/** `minutes` each day of `on` (weekdays unless said) from `first` to `last` for `userId`, one entry a day. */
+	async function work(
+		userId: string,
+		first: Day,
+		last: Day,
+		minutes: number,
+		on: (day: Day) => boolean = weekday,
+	) {
 		const scope = organisationScope(env.DB, acme.id);
-		for (const day of daysFrom(first, last).filter(weekday)) {
+		for (const day of daysFrom(first, last).filter(on)) {
 			const startedAt = new Date(`${day}T08:00:00Z`);
 			await scope.timeEntries.insert({
 				userId,
@@ -273,5 +304,53 @@ describe("the daily pass with the average", () => {
 		await work(una.userId, "2026-05-04", "2026-09-07", 720);
 		await judgeOrganisation(organisationScope(env.DB, acme.id), "2026-09-07", NOW, CHECKS);
 		expect(await value("select count(*) from compliance_findings")).toBe(0);
+	});
+
+	it("leave is excluded on the person's own working days: Sat to Wed at 9:48, on leave 3 to 14 October, is 49:00", async () => {
+		const fay = await seedMember(acme.id, "member", "fay@example.com");
+		// Monday to Wednesday, then Saturday and Sunday: 49:00 a week.
+		const rota = await seedSchedule(acme.id, "Sat to Wed", [588, 588, 588, 0, 0, 588, 588]);
+		await seedAssignment(acme.id, { kind: "person", id: fay.userId }, rota);
+		const leave = daysFrom("2026-10-03", "2026-10-14");
+		const satToWed = (d: Day) => ![4, 5].includes(isoWeekday(d)) && !leave.includes(d);
+		await work(fay.userId, "2026-05-02", "2026-10-14", 588, satToWed);
+		await seedLeave(acme.id, fay.userId, "annual", "2026-10-03", "2026-10-14");
+		const scope = organisationScope(env.DB, acme.id);
+
+		await judgeOrganisation(scope, "2026-10-14", new Date("2026-10-15T03:17:00Z"), CHECKS);
+
+		// Ten of her days excluded, not the eight weekdays: (75 + 10) × 588 ÷ 17 = 2,940, over.
+		const rows = await scope.complianceFindings.select();
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({ closedOn: null, windowEndsOn: "2026-10-14" });
+		expect(rows[0]?.figures).toMatchObject({
+			averageMinutes: 2940,
+			aMinutes: 75 * 588,
+			bMinutes: 10 * 588,
+			excludedDays: 10,
+		});
+	});
+
+	it("an opt-out withdrawn holds on no later version: a pay rise from 1 January keeps the limit", async () => {
+		const eve = await seedMember(acme.id, "member", "eve@example.com");
+		const optedOut = { optedOutOf48On: "2026-03-02", optOutNotice: "7d" };
+		await contract(eve.userId, "2026-03-02", [
+			optedOut,
+			{ ...optedOut, effectiveFrom: "2027-01-01", payMinor: 3_300_000 },
+		]);
+		await work(eve.userId, "2026-09-01", "2027-01-31", 720);
+		const scope = organisationScope(env.DB, acme.id);
+
+		// Seven days' notice given on 1 December ends it on 8 December.
+		expect(await endOptOut(scope, eve.userId, eve.userId, "2026-12-01", "2026-12-01")).toEqual({
+			ended: "done",
+			on: "2026-12-08",
+		});
+		await judgeOrganisation(scope, "2027-01-31", new Date("2027-02-01T03:17:00Z"), CHECKS);
+
+		// Over from 8 December, and still over through January: no opt-out returns on 1 January.
+		const rows = await scope.complianceFindings.select();
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({ openedOn: "2026-12-08", closedOn: null });
 	});
 });

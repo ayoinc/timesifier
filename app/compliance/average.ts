@@ -1,3 +1,4 @@
+import { daysBetween } from "~/invoices/status";
 import { addDays, type Day, daysFrom } from "~/time/calendar";
 
 import type { Breach } from "./judge";
@@ -10,13 +11,17 @@ import type { Breach } from "./judge";
 // - B, the minutes worked after the period over as many working days as the
 //   period had excluded days, estimated at A's average per day worked until
 //   they have been worked, which makes the average provisional;
-// - C, the period's weeks, or for a new starter the weeks since they started.
+// - C, the period's weeks, or for a new starter the weeks since they started,
+//   never less than one: a first day's hours are not a week's.
 //
 // Excluded days are whole days of annual, holiday, sick or parental leave,
 // public holidays not worked, and days under an opt-out, each by the contract
 // version in force that day. A period is any 17 weeks, rolling by day, or the
 // version's or the organisation's 26 or 52; or successive fixed periods from
 // the organisation's `wt_reference_from`.
+//
+// A run judges each day's window from running totals of the person's days,
+// so a window's sums are the difference of two totals, not a walk of its days.
 
 /** The limit: 48 hours a week, in minutes. */
 export const LIMIT_MINUTES = 48 * 60;
@@ -60,24 +65,35 @@ export interface Average {
 	windowEndsOn: Day;
 }
 
-/** The days from `first` to `last`, both included; 0 when `last` is before `first`. */
-function span(first: Day, last: Day): number {
-	return last < first ? 0 : daysFrom(first, last).length;
+/** The days of a window: its reference period, from a new starter's first day. */
+interface Window {
+	windowStartsOn: Day;
+	windowEndsOn: Day;
 }
 
 /**
- * The average of `person`'s reference period that ends on `day`, read with
- * days known up to `known` (the last day judged); null where the average does
- * not hold them that day, or they had opted out.
+ * A person's days from `first` on as running totals, each counted before the
+ * day at that index: so a window's count is the difference of two.
  */
-export function averageOn(person: AveragePerson, day: Day, known: Day): Average | null {
+interface Totals {
+	first: Day;
+	/** Excluded days before each day. */
+	excluded: number[];
+	/** Days worked (not excluded, some minutes) before each day. */
+	worked: number[];
+	/** The minutes of the first n days worked, for each n. */
+	minutes: number[];
+}
+
+/** The window whose average `day` is judged on; null where the average does not hold them that day, or they had opted out. */
+function windowOf(person: AveragePerson, day: Day): Window | null {
 	if (!person.heldOn(day) || person.optedOutOn(day) || day < person.startsOn) return null;
 	const rule = person.periodOn(day);
 	const length = rule.weeks * WEEK;
 	let windowStartsOn: Day;
 	let windowEndsOn: Day;
 	if (rule.from !== null && day >= rule.from) {
-		const index = Math.floor((span(rule.from, day) - 1) / length);
+		const index = Math.floor(daysBetween(rule.from, day) / length);
 		windowStartsOn = addDays(rule.from, index * length);
 		windowEndsOn = addDays(windowStartsOn, length - 1);
 	} else {
@@ -86,27 +102,49 @@ export function averageOn(person: AveragePerson, day: Day, known: Day): Average 
 	}
 	// A new starter's period is the time since they started (regulation 4(4)).
 	if (person.startsOn > windowStartsOn) windowStartsOn = person.startsOn;
-	const seenTo = windowEndsOn < known ? windowEndsOn : known;
+	return { windowStartsOn, windowEndsOn };
+}
 
-	let aMinutes = 0;
+/** `person`'s running totals from `first` to `last`. */
+function totalsOf(person: AveragePerson, first: Day, last: Day): Totals {
+	const totals: Totals = { first, excluded: [0], worked: [0], minutes: [0] };
+	let excluded = 0;
 	let worked = 0;
-	let excludedDays = 0;
-	for (const each of daysFrom(windowStartsOn, seenTo)) {
-		if (person.excluded.has(each)) {
-			excludedDays += 1;
-			continue;
+	let minutes = 0;
+	for (const day of daysFrom(first, last)) {
+		const own = person.minutes.get(day) ?? 0;
+		if (person.excluded.has(day)) excluded += 1;
+		else if (own > 0) {
+			worked += 1;
+			minutes += own;
+			totals.minutes.push(minutes);
 		}
-		const minutes = person.minutes.get(each) ?? 0;
-		aMinutes += minutes;
-		if (minutes > 0) worked += 1;
+		totals.excluded.push(excluded);
+		totals.worked.push(worked);
 	}
+	return totals;
+}
+
+/** The average of `window`, read with days known up to `known`, from `totals` that cover it to `known`. */
+function averageIn(window: Window, known: Day, totals: Totals): Average {
+	const { windowStartsOn, windowEndsOn } = window;
+	const seenTo = windowEndsOn < known ? windowEndsOn : known;
+	const start = daysBetween(totals.first, windowStartsOn);
+	// The index after the last day seen; the start itself when none is.
+	const after = Math.max(daysBetween(totals.first, seenTo) + 1, start);
+	const at = (counts: readonly number[], index: number) => counts[index] ?? 0;
+
+	const excludedDays = at(totals.excluded, after) - at(totals.excluded, start);
+	const workedBefore = at(totals.worked, start);
+	const worked = at(totals.worked, after) - workedBefore;
+	let aMinutes = at(totals.minutes, workedBefore + worked) - at(totals.minutes, workedBefore);
 	const perDayWorked = worked === 0 ? 0 : aMinutes / worked;
 	let provisional = false;
 
 	// A fixed period not yet over: its days still to come at A's average per day so far.
-	const unseen = span(addDays(seenTo, 1), windowEndsOn);
+	const unseen = daysBetween(seenTo, windowEndsOn);
 	if (unseen > 0) {
-		const seen = span(windowStartsOn, seenTo) - excludedDays;
+		const seen = after - start - excludedDays;
 		aMinutes += seen === 0 ? 0 : (aMinutes / seen) * unseen;
 		provisional = true;
 	}
@@ -115,22 +153,17 @@ export function averageOn(person: AveragePerson, day: Day, known: Day): Average 
 	let bMinutes = 0;
 	let found = 0;
 	if (excludedDays > 0 && windowEndsOn < known) {
-		for (const each of daysFrom(addDays(windowEndsOn, 1), known)) {
-			if (found === excludedDays) break;
-			if (person.excluded.has(each)) continue;
-			const minutes = person.minutes.get(each) ?? 0;
-			if (minutes === 0) continue;
-			bMinutes += minutes;
-			found += 1;
-		}
+		const next = at(totals.worked, daysBetween(totals.first, windowEndsOn) + 1);
+		const available = at(totals.worked, daysBetween(totals.first, known) + 1) - next;
+		found = Math.min(excludedDays, available);
+		bMinutes = at(totals.minutes, next + found) - at(totals.minutes, next);
 	}
 	if (found < excludedDays) {
 		bMinutes += (excludedDays - found) * perDayWorked;
 		provisional = true;
 	}
 
-	const cDays = span(windowStartsOn, windowEndsOn);
-	const weeks = cDays / WEEK;
+	const weeks = Math.max(daysBetween(windowStartsOn, windowEndsOn) + 1, WEEK) / WEEK;
 	return {
 		averageMinutes: Math.round((aMinutes + bMinutes) / weeks),
 		weeks: Math.round(weeks * 10) / 10,
@@ -144,15 +177,36 @@ export function averageOn(person: AveragePerson, day: Day, known: Day): Average 
 }
 
 /**
+ * The average of `person`'s reference period that ends on `day`, read with
+ * days known up to `known` (the last day judged); null where the average does
+ * not hold them that day, or they had opted out.
+ */
+export function averageOn(person: AveragePerson, day: Day, known: Day): Average | null {
+	const window = windowOf(person, day);
+	if (!window) return null;
+	const last = known < window.windowStartsOn ? window.windowStartsOn : known;
+	return averageIn(window, known, totalsOf(person, window.windowStartsOn, last));
+}
+
+/**
  * The episodes over the limit among the windows that end from `from` to
  * `to`: one breach for each run of days whose average is over 48 hours, with
  * the figures of its latest window, and closed on the first day back under.
+ * The days are totalled once, from the earliest window's first day.
  */
 export function averageBreaches(person: AveragePerson, from: Day, to: Day): Breach[] {
+	const days = daysFrom(from, to).map((day) => ({ day, window: windowOf(person, day) }));
+	let first: Day | null = null;
+	for (const { window } of days) {
+		if (window && (first === null || window.windowStartsOn < first)) first = window.windowStartsOn;
+	}
+	if (first === null) return [];
+	const totals = totalsOf(person, first, to);
+
 	const breaches: Breach[] = [];
 	let open: Breach | null = null;
-	for (const day of daysFrom(from, to)) {
-		const average = averageOn(person, day, to);
+	for (const { day, window } of days) {
+		const average = window ? averageIn(window, to, totals) : null;
 		if (average && average.averageMinutes > LIMIT_MINUTES) {
 			const figures = {
 				averageMinutes: average.averageMinutes,

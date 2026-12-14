@@ -6,7 +6,8 @@ import { spanOn } from "~/contracts/spans";
 import { among, type OrganisationScope } from "~/db";
 import { publicHolidaysOf } from "~/leave/leave.server";
 import { versionOn } from "~/schedules/schedules";
-import { addDays, type Day, dayOf, daysFrom, isoWeekday } from "~/time/calendar";
+import { timetablesOf } from "~/schedules/schedules.server";
+import { addDays, type Day, dayOf, daysFrom } from "~/time/calendar";
 
 import { type AveragePerson, averageBreaches, type PeriodRule } from "./average";
 import type { CheckOf, ReadContext } from "./judge";
@@ -14,10 +15,11 @@ import { dayTotalsOf } from "./sources.server";
 
 // Where the 48-hour average reads a person's days from (TS-153, compliance
 // §3.1 and §3.2, decision 89): their daily minutes, every entry counted; their
-// approved whole days of annual, holiday, sick or parental leave; public
-// holidays they did not work; their contract versions, day by day, for an
-// opt-out, an exemption or their own reference period; and the
-// organisation's dated reference period.
+// approved whole days of annual, holiday, sick or parental leave, on the days
+// their own schedule works, as leave itself counts them; public holidays they
+// did not work; their contract versions, day by day, for an opt-out, an
+// exemption or their own reference period; and the organisation's dated
+// reference period.
 
 /** The kinds of leave whose whole days are excluded days (regulation 4(7)). */
 const EXCLUDED_KINDS: readonly string[] = ["annual", "holiday", "sick", "parental"];
@@ -72,7 +74,7 @@ export async function averagePeopleOf(
 	const ids = people.map((p) => p.userId);
 	const result = new Map<string, AveragePerson>();
 	if (ids.length === 0) return result;
-	const [totals, contracts, leave, kinds, holidays, working, memberships, periods] =
+	const [totals, contracts, leave, kinds, holidays, timetables, memberships, periods] =
 		await Promise.all([
 			dayTotalsOf(scope, ids, first, last),
 			contractsOf(scope, ids),
@@ -86,18 +88,17 @@ export async function averagePeopleOf(
 			),
 			scope.leaveKinds.select(),
 			publicHolidaysOf(scope, { first, last }),
-			scope.workingDays.select(),
+			timetablesOf(scope, ids),
 			scope.memberships.select((m) => among(m.userId, ids)),
 			organisationPeriodsOf(scope),
 		]);
 	const keyOf = new Map(kinds.map((k) => [k.id, k.key]));
-	const workingWeekdays = new Set(working.filter((d) => d.minutes > 0).map((d) => d.weekday));
-	const isWorkingWeekday = (day: Day) =>
-		workingWeekdays.size === 0 ? isoWeekday(day) <= 5 : workingWeekdays.has(isoWeekday(day));
 	const joinedOf = new Map(memberships.map((m) => [m.userId, m]));
 
 	for (const person of people) {
 		const theirs = contracts.get(person.userId) ?? [];
+		// Their working days are their own schedule's, day by day (TS-097).
+		const timetable = timetables(person.userId);
 		const minutes = new Map(
 			[...(totals.get(person.userId) ?? new Map()).entries()].map(([day, total]) => [
 				day,
@@ -110,7 +111,7 @@ export async function averagePeopleOf(
 			if (request.userId !== person.userId) continue;
 			if (!EXCLUDED_KINDS.includes(keyOf.get(request.kindId) ?? "")) continue;
 			for (const day of daysFrom(request.startsOn, request.endsOn)) {
-				if (day < first || day > last || !isWorkingWeekday(day)) continue;
+				if (day < first || day > last || timetable(day).minutes === 0) continue;
 				if (day === request.startsOn && request.startsHalf) continue;
 				if (day === request.endsOn && request.endsHalf) continue;
 				excluded.add(day);
@@ -118,7 +119,7 @@ export async function averagePeopleOf(
 		}
 		// A public holiday on a working day they did not work is treated as annual leave (regulation 13A).
 		for (const holiday of holidays) {
-			if (!isWorkingWeekday(holiday.day)) continue;
+			if (timetable(holiday.day).minutes === 0) continue;
 			if (holiday.workedBy.includes(person.userId) || (minutes.get(holiday.day) ?? 0) > 0) continue;
 			excluded.add(holiday.day);
 		}
