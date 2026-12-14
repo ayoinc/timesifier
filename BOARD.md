@@ -73,6 +73,19 @@ Builder: an AI session on branch `ts-124-test-clock`, pull request "TS-124 · Te
 - [x] The time-sensitive browser tests are tagged `@clock`; `scripts/time-matrix.sh` runs any instants and zones locally; the `time-matrix` jobs of `ci.yml` run all of them nightly and on `workflow_dispatch`, never on a pull request or a push.
 - [ ] typecheck, lint, tests and the browser tests pass in the pipeline; the `time-matrix` run dispatched on the branch passes.
 
+### TS-124b · The time matrix stays current
+
+Builder: an AI session on branch `ts-124b-time-matrix`, pull request "TS-124b · The time matrix stays current, and the New Year passes". Decision 91, which amends 81. No migration. Entry 81's instants were dates in 2026, four of them already past, and a passed instant breaks what runs on the real clock, Better Auth's expiries among them. The matrix now takes its instants from the day it runs, Better Auth's stamps and their reads stay on the real clock, the tests that broke at a passed instant or at the year's turn are fixed at their cause, and the nightly schedule comes back.
+
+- [x] The instants are the next of each kind after the day the matrix runs, London's clock changes found from `Intl`, an instant chosen twice run once (`scripts/time-matrix-instants.ts`). Test: `scripts/time-matrix-instants.test.ts` ("on the Saturday before London's clocks go back, are TS-124's own …", "after the year has turned, are next year's …", "once the half hour before a change has passed, take the next year's change …", "are each after now and each what it stands for, every day of a year", "are printed one a line …").
+- [x] An invitation's expiry and the sender's uses of the 24-hour cap are stamped on the real clock, and every read of an invitation's or a session's expiry (`knownOf`, `setupKnownOf`, `platformAccount`, `pendingInvitation`) compares with it. Test: `test/time/clock.test.ts` ("stamps an invitation's expiry and the sender's use of the cap on the real clock, which Better Auth and the cap read: one sent with TEST_NOW a month past is still taken").
+- [x] Fixed at their cause: `e2e/contractors.spec.ts` ("time tracked on the Timesheet is on the Contractors report, unrounded, with its missing rate", its entry in the week before the latest past weekday, not on 7 October 2026); `e2e/expenses.spec.ts` ("an expense is recorded with its receipt, submitted with the week, and reported", HMRC's rate in force on its own today); `test/pages/contracts.test.ts` ("the first answer keeps this leave year's balance; the second counts nothing before the contract", the days around the record's own, found at 2027-01-01T00:30Z); `e2e/leave.spec.ts` ("an owner whom nobody else can decide for is told so, and their leave is approved as it is sent", notice counted from the browser's today).
+- [x] Found by the dispatched matrix and fixed: `e2e/calendar.spec.ts` ("with the keyboard alone: arrows move between days, Enter opens a day, a slot and an entry", Home pressed in the frame before React Aria gave the focus back to the slot, at 2027-01-01T00:30Z in Europe/London and 2027-10-31T00:30Z in America/Los_Angeles); a browser cell keeps both passes' traces (`scripts/time-matrix.sh`, `test-results/first` and `test-results/seeded`).
+- [x] `scripts/time-matrix.sh` prints the instants it chose and takes given ones; a dispatch of `ci.yml` takes them as `-f instants="…"`; the unit cells run four at a time.
+- [ ] The `time-matrix` run dispatched on the branch passes in every cell.
+- [ ] The nightly schedule (cron "17 3 * * *") is back in `ci.yml`, and a scheduled run starts the matrix's jobs alone.
+- [ ] typecheck, lint, tests and the browser tests pass in the pipeline.
+
 ## Review (limit 2; a card waiting only on the owner is not counted)
 
 ### TS-150 · Records kept as long as the law asks
