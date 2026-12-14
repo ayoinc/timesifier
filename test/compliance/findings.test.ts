@@ -2,7 +2,11 @@ import { env } from "cloudflare:workers";
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { judgeOrganisation, runWorkingTimeChecks } from "~/compliance/findings.server";
+import {
+	decideFinding,
+	judgeOrganisation,
+	runWorkingTimeChecks,
+} from "~/compliance/findings.server";
 import { type Breach, type CheckOf, reconcile, type StoredFinding } from "~/compliance/judge";
 import { type DayTotal, dayTotalsOf } from "~/compliance/sources.server";
 import { organisationScope } from "~/db";
@@ -169,6 +173,68 @@ describe("the daily job", () => {
 		await work("2026-11-03", 11);
 		await judgeOrganisation(scope, "2026-11-03", NOW, CHECKS);
 		expect(await findings()).toMatchObject([{ status: "acknowledged", note: "Spoke to Bea" }]);
+	});
+
+	it("keeps a decided finding's decision when a correction ends the breach, and when another brings it back", async () => {
+		const ada = await seedMember(acme.id, "admin", "ada@example.com");
+		const monday = await work(MONDAY, 11);
+		const scope = organisationScope(env.DB, acme.id);
+		await judgeOrganisation(scope, SUNDAY, NOW, CHECKS);
+		const [opened] = await findings();
+		if (!opened) throw new Error("no finding");
+		const explained = {
+			status: "explained",
+			exception: "emergency",
+			note: "cover for sick colleague",
+			decidedBy: ada.userId,
+			decidedAt: new Date("2026-11-10T10:00:00Z"),
+		};
+
+		// 10 November: Ada explains it.
+		const decided = await decideFinding(
+			scope,
+			ada.userId,
+			opened,
+			{ kind: "explain", exception: "emergency", rest: null, note: "cover for sick colleague" },
+			false,
+			explained.decidedAt,
+		);
+		expect(decided).toBe(true);
+
+		// 12 November: Monday's entry is deleted, so the breach no longer holds.
+		await scope.timeEntries.delete((e) => eq(e.id, monday));
+		const twelfth = await judgeOrganisation(
+			scope,
+			SUNDAY,
+			new Date("2026-11-12T03:17:00Z"),
+			CHECKS,
+		);
+		expect(twelfth).toEqual({ opened: 0, changed: 1, cleared: 0 });
+		// It keeps its decision; it only closes, on the day it opened, as it held on none.
+		expect(await findings()).toMatchObject([{ id: opened.id, closedOn: MONDAY, ...explained }]);
+		// A second run writes nothing more.
+		expect(
+			await judgeOrganisation(scope, SUNDAY, new Date("2026-11-12T04:17:00Z"), CHECKS),
+		).toEqual({ opened: 0, changed: 0, cleared: 0 });
+
+		// 13 November: the deletion is undone, and the breach holds again.
+		await work(MONDAY, 11);
+		await judgeOrganisation(scope, SUNDAY, new Date("2026-11-13T03:17:00Z"), CHECKS);
+		expect(await findings()).toMatchObject([
+			{ id: opened.id, closedOn: "2026-11-03", ...explained },
+		]);
+		// Still decided, it is not offered to be decided again, so the first note stands.
+		expect(
+			await decideFinding(
+				scope,
+				ada.userId,
+				opened,
+				{ kind: "acknowledge", note: "Spoke to Bea" },
+				false,
+				new Date("2026-11-13T10:00:00Z"),
+			),
+		).toBe(false);
+		expect(await findings()).toMatchObject([{ id: opened.id, ...explained }]);
 	});
 
 	it("does not check a contractor", async () => {

@@ -2,12 +2,13 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { organisationScope } from "~/db";
+import { membersPath } from "~/shell/destinations";
 import type { TimesFrom } from "~/time/times-from";
 
 import { captureEmail, type Mailbox } from "../auth/harness";
 import { seedFinding } from "../compliance/findings-seed";
 import { freshDatabase } from "../db/database";
-import { createOrganisation, row, seedMembership, value } from "../organisations/harness";
+import { createOrganisation, row, seedMembership, seedTeam, value } from "../organisations/harness";
 import { open, openData, type Person, person, submit, textOf } from "./harness";
 import { seedProject } from "./periods-seed";
 import { KINDS, type Kind, type Roles, seedRoles } from "./roles-seed";
@@ -117,6 +118,59 @@ describe("Team › Working time by role", () => {
 		expect(finance).not.toContain("Linus");
 		const owner = textOf(await (await open(account, roles.people.owner)).text());
 		expect(owner).toContain("The working time checks found nothing in your hours this past year.");
+	});
+
+	it("lists a leaver for a week they left findings or hours in, by the name their account keeps", async () => {
+		const { owner, manager } = roles.people;
+		// Ann works nights, in a team Hedy manages; her finding opened on Monday 2 November.
+		const ann = await person(mailbox, "ann@example.com");
+		await seedMembership(roles.acme.id, ann.user.id, "member");
+		await env.DB.prepare("update users set name = 'Ann Nights' where id = ?")
+			.bind(ann.user.id)
+			.run();
+		await seedTeam(roles.acme.id, "Nights", {
+			members: [ann.user.id],
+			managers: [manager.user.id],
+		});
+		await seedFinding(roles.acme.id, ann.user.id, "2026-11-02");
+		const site = await seedProject(roles.acme.id, "Site");
+		const startedAt = new Date("2026-11-24T21:00:00Z");
+		await organisationScope(env.DB, roles.acme.id).timeEntries.insert({
+			userId: ann.user.id,
+			projectId: site,
+			startedAt,
+			endedAt: new Date(startedAt.getTime() + 9 * 3_600_000),
+			spentOn: "2026-11-24",
+			timesFrom: "timer",
+		});
+		const week = `${page}?week=2026-11-23`;
+		const before = textOf(await (await open(week, manager)).text());
+		expect(before).toContain("Ann Nights has averaged 50:00");
+
+		// Friday 27 November: the owner removes her.
+		const membership = await value<string>(
+			"select id from memberships where organisation_id = ? and user_id = ?",
+			roles.acme.id,
+			ann.user.id,
+		);
+		const removed = await submit(
+			membersPath(roles.acme.slug),
+			{ intent: "remove", memberId: membership ?? "" },
+			owner,
+			{ byScript: true },
+		);
+		expect(removed.status).toBe(200);
+		expect(await value("select count(*) from memberships where user_id = ?", ann.user.id)).toBe(0);
+
+		// The owner still reads her finding and her hours for the week of 23 November.
+		const text = textOf(await (await open(week, owner)).text());
+		expect(text).toContain(
+			"Ann Nights has averaged 50:00 a week over 17 weeks, and has not opted out of the 48-hour week.",
+		);
+		expect(text).toMatch(/Ann Nights[^:]*9:00/);
+		// A manager reads only the people of their teams, which she no longer is.
+		const managers = textOf(await (await open(week, manager)).text());
+		expect(managers).not.toContain("Ann Nights");
 	});
 });
 

@@ -2,10 +2,9 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { Link } from "react-router";
 
-import { logRows, subjectRecords } from "~/activity/log.server";
+import { logReadersOf, logRows, subjectRecords } from "~/activity/log.server";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { organisationScope } from "~/db";
-import { activityScopeOf } from "~/organisations/access";
 import { accessOf } from "~/organisations/access.server";
 import { membershipContext, notFound } from "~/organisations/membership.server";
 import { ACTION_LINK } from "~/shell/links";
@@ -38,9 +37,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		zoneOfMember(membership),
 		scope.timeEntries.select((e) => eq(e.id, entryId), { limit: 1 }),
 	]);
-	const visible = activityScopeOf(access);
+	const readers = logReadersOf(access);
+	const { visible } = readers;
 	if (entry && !visible.everyone && !visible.people.includes(entry.userId)) throw notFound();
-	const records = await subjectRecords(scope, visible, { type: "time_entry", id: entryId });
+	const records = await subjectRecords(scope, readers, { type: "time_entry", id: entryId });
 	if (records.length === 0) throw notFound();
 	const rows = await logRows(scope, records, zone);
 	const [project] = entry

@@ -278,21 +278,22 @@ function viewOf(row: FindingRow): FindingView & { decidedBy: string | null } {
 }
 
 /**
- * The findings of `people` a page shows for the days `first` to `last`:
- * every one still open, whenever it began, and every other that held on one
- * of those days. Newest first.
+ * The findings of `people`, or everyone's of the organisation when null,
+ * leavers' too, a page shows for the days `first` to `last`: every one still
+ * open, whenever it began, and every other that held on one of those days.
+ * Newest first.
  */
 export async function findingsOf(
 	scope: OrganisationScope,
-	people: readonly string[],
+	people: readonly string[] | null,
 	first: Day,
 	last: Day,
 ) {
-	if (people.length === 0) return [];
+	if (people?.length === 0) return [];
 	const rows = await scope.complianceFindings.select(
 		(f) =>
 			and(
-				among(f.userId, people),
+				people === null ? undefined : among(f.userId, people),
 				or(
 					eq(f.status, "open"),
 					and(lte(f.openedOn, last), or(isNull(f.closedOn), gte(f.closedOn, first))),

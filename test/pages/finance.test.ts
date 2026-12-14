@@ -31,6 +31,7 @@ import {
 	maySeeTimeOf,
 	maySeeWorkingTimeOf,
 	timeScopeOf,
+	workingTimeReadOf,
 	workingTimeScopeOf,
 } from "~/organisations/access";
 import type { Role } from "~/organisations/roles";
@@ -1097,6 +1098,22 @@ describe("the rules inside the destinations", () => {
 		// Never their own while another owner or admin could; alone, an owner or admin may.
 		["decides their own finding", (a) => mayDecideFindingOf(a, ME, 1), of(F, F, F, F, F, F)],
 		["decides their own finding alone", (a) => mayDecideFindingOf(a, ME, 0), of(T, T, F, F, F, F)],
+		// Working time records in the activity log are read as working time is (compliance §5).
+		[
+			"reads everyone's working time records in the log",
+			(a) => workingTimeReadOf(a).everyone,
+			of(T, T, F, F, F, F),
+		],
+		...[ME, TEAM, OUTSIDER].map((id): (typeof RULES)[number] => [
+			`reads ${id}'s working time records in the log, as they may see ${id}'s working time`,
+			(a) => {
+				const read = workingTimeReadOf(a);
+				return read.everyone || read.people.includes(id);
+			},
+			Object.fromEntries(
+				Object.entries(KINDS).map(([kind, a]) => [kind, maySeeWorkingTimeOf(a, id)]),
+			) as Record<Kind, boolean>,
+		]),
 	];
 
 	it.each(RULES)("who %s", (_, rule, expected) => {
@@ -1425,6 +1442,43 @@ describe("Finance on the Activity log", () => {
 		// A member who manages no team is not shown it.
 		expect(await statusOf(open(ACTIVITY, grace))).toBe(404);
 	});
+
+	it.each([
+		["managing no team, reads its own alone", false],
+		["managing Design, reads its own and Grace's", true],
+	])(
+		"on working time findings, %s: in the log, by its kind filter and in its export",
+		async (_, managesDesign) => {
+			const { acme, katherine, ada, grace } = await financeWorld({ managesDesign });
+			const graces = await seedFinding(acme.id, grace.user.id);
+			const own = await seedFinding(acme.id, katherine.user.id, "2026-10-12");
+			for (const findingId of [graces, own]) {
+				const decided = await post(
+					"/app/acme/team/working-time",
+					{ intent: "acknowledge", findingId, note: "Spoke to them" },
+					ada,
+				);
+				expect(decided).toBe(200);
+			}
+			const GRACES = "Acknowledged a working time finding of grace@example.com";
+			const OWN = "Acknowledged a working time finding of katherine@example.com";
+			const kind = "?kind=compliance_finding";
+
+			for (const address of [ACTIVITY, `${ACTIVITY}${kind}`]) {
+				const text = textOf(await pageBody(await open(address, katherine)));
+				expect(text, address).toContain(OWN);
+				expect(text.includes(GRACES), address).toBe(managesDesign);
+			}
+			const csv = await (await open(`${ACTIVITY}/export${kind}`, katherine)).text();
+			expect(csv).toContain(own);
+			expect(csv.includes(graces)).toBe(managesDesign);
+
+			// An owner reads both.
+			const owners = await (await open(`${ACTIVITY}/export${kind}`, ada)).text();
+			expect(owners).toContain(own);
+			expect(owners).toContain(graces);
+		},
+	);
 });
 
 describe("Finance in Bill and Review", () => {

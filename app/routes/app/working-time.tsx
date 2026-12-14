@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { useState } from "react";
 import * as z from "zod";
+import { namesOf } from "~/approvals/refusals.server";
 import {
 	CHECK_ORDER,
 	decisionLine,
@@ -45,7 +46,7 @@ import { peopleOf } from "~/teams/people.server";
 import { TeamTabs } from "~/teams/TeamTabs";
 import { viewedPeriod } from "~/teams/viewed-period.server";
 import { periodLabel, WEEK_PARAM } from "~/teams/words";
-import { Day } from "~/time/calendar";
+import { Day, daysFrom } from "~/time/calendar";
 import * as clock from "~/time/clock";
 import { formatDayWithYear, formatDuration } from "~/time/format";
 
@@ -61,7 +62,10 @@ import { useOrganisation } from "./useOrganisation";
 // their own findings on My account. Owners, admins and managers explain a
 // finding with an exception and any compensatory rest, or acknowledge it with
 // a note; never their own while another owner or admin could. Each decision
-// is logged. A contractor is not checked, so is not listed.
+// is logged. A contractor is not checked, so is not listed. A person is
+// listed for a week they were held to the checks on some day of, or left a
+// finding in; for owners and admins, also anyone who has left and tracked
+// time that week, by the name their account keeps (decision 88).
 
 const { label } = destination("team");
 const TITLE = "Working time";
@@ -86,13 +90,28 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		heldPeopleOf(scope),
 		otherAdministrators(scope, access.userId),
 	]);
-	const heldToday = new Set(held.filter((p) => p.heldOn(viewed.today)).map((p) => p.userId));
-	const listed = people.filter((p) => heldToday.has(p.id));
-	const ids = listed.map((p) => p.id);
+	const week = daysFrom(startsOn, endsOn);
+	const heldInWeek = new Set(
+		held.filter((p) => week.some((day) => p.heldOn(day))).map((p) => p.userId),
+	);
+	// Owners and admins read everyone's, leavers' too; a manager their teams' people's alone.
+	const whose = scoped.everyone ? null : scoped.people;
 	const [totals, findings] = await Promise.all([
-		dayTotalsOf(scope, ids, startsOn, endsOn),
-		findingsOf(scope, ids, startsOn, endsOn),
+		dayTotalsOf(scope, whose, startsOn, endsOn),
+		findingsOf(scope, whose, startsOn, endsOn),
 	]);
+	const members = new Set(people.map((p) => p.id));
+	const leavers = [
+		...new Set(
+			[...findings.map((f) => f.userId), ...totals.keys()].filter((id) => !members.has(id)),
+		),
+	];
+	const withFindings = new Set(findings.map((f) => f.userId));
+	const leaversNamed = await namesOf(leavers);
+	const listed = [
+		...people.filter((p) => heldInWeek.has(p.id) || withFindings.has(p.id)),
+		...leavers.map((id) => ({ id, name: leaversNamed.get(id) ?? "A former member", email: "" })),
+	].sort((a, b) => a.name.localeCompare(b.name, "en") || a.email.localeCompare(b.email));
 	const nameOf = new Map(listed.map((p) => [p.id, p.name]));
 	const order = (check: string) => CHECK_ORDER.indexOf(check as (typeof CHECK_ORDER)[number]);
 	const thisWeek = viewed.period.startsOn === viewed.current.startsOn;

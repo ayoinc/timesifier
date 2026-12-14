@@ -25,9 +25,14 @@ export interface Interval {
 type Entries = OrganisationScope["timeEntries"];
 type EntryTable = Parameters<NonNullable<Parameters<Entries["select"]>[0]>>[0];
 
-/** The finished entries of `people` from `from` to `to`. */
-const finishedOf = (people: readonly string[], from: Day, to: Day) => (e: EntryTable) =>
-	and(among(e.userId, people), gte(e.spentOn, from), lte(e.spentOn, to), isNotNull(e.endedAt));
+/** The finished entries of `people`, or of everyone when null, from `from` to `to`. */
+const finishedOf = (people: readonly string[] | null, from: Day, to: Day) => (e: EntryTable) =>
+	and(
+		people === null ? undefined : among(e.userId, people),
+		gte(e.spentOn, from),
+		lte(e.spentOn, to),
+		isNotNull(e.endedAt),
+	);
 
 /** One person's day: the minutes they worked, and whether its times were recorded. */
 export interface DayTotal {
@@ -37,18 +42,19 @@ export interface DayTotal {
 }
 
 /**
- * Each of `people`'s days from `from` to `to` that holds finished time:
+ * Each of `people`'s days from `from` to `to` that holds finished time, or
+ * everyone's of the organisation when `people` is null, leavers' too:
  * minutes worked, every entry counted, and whether the times were recorded.
  * One statement, whatever the number of days.
  */
 export async function dayTotalsOf(
 	scope: OrganisationScope,
-	people: readonly string[],
+	people: readonly string[] | null,
 	from: Day,
 	to: Day,
 ): Promise<Map<string, Map<Day, DayTotal>>> {
 	const result = new Map<string, Map<Day, DayTotal>>();
-	if (people.length === 0 || from > to) return result;
+	if (people?.length === 0 || from > to) return result;
 	const lines = await scope.timeEntries.sums(
 		(e) => ({ userId: e.userId, spentOn: e.spentOn }),
 		(e) => ({

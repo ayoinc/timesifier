@@ -63,7 +63,10 @@ function differences(stored: Breach, judged: Breach): Partial<Breach> {
  * - A breach that starts on `from` continues a finding opened before it and
  *   not yet closed; one opened before `from` that is not judged to continue
  *   closed on `from` at the latest.
- * - A finding of these days no breach holds any longer is `cleared`, and kept.
+ * - An `open` finding of these days no breach holds any longer is `cleared`,
+ *   and kept. A decided one (explained, compensated or acknowledged) keeps
+ *   its decision, its note and who made it: it is only closed, on the day it
+ *   opened, as it now holds on none (compliance §3.11, decision 88).
  * - `untouchable` is a finding the run may neither change nor clear: one
  *   reaching a day whose times were not recorded, for a check of instants
  *   (compliance §3.1, owner's answer C6).
@@ -106,7 +109,10 @@ export function reconcile(
 		if (matched.has(finding.id) || finding.status === "cleared") continue;
 		if (finding.openedOn < from || finding.openedOn > to) continue;
 		if (untouchable(finding)) continue;
-		result.cleared.push(finding.id);
+		if (finding.status === "open") result.cleared.push(finding.id);
+		else if (finding.closedOn !== finding.openedOn) {
+			result.changed.push({ id: finding.id, changes: { closedOn: finding.openedOn } });
+		}
 	}
 	return result;
 }

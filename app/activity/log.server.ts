@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, or, type SQLWrapper, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import * as z from "zod";
 import { EXCEPTION_LABELS, STATUS_LABELS } from "~/compliance/findings";
@@ -8,6 +8,7 @@ import {
 	type ActivitySummary,
 	type ActivityValue,
 	among,
+	notAmong,
 	type OrganisationScope,
 	users,
 } from "~/db";
@@ -21,7 +22,12 @@ import {
 	WorkKind,
 } from "~/leave/rules";
 import { WEEKDAY_NAMES } from "~/leave/words";
-import { activityScopeOf, type TimeScope } from "~/organisations/access";
+import {
+	type Access,
+	activityScopeOf,
+	type TimeScope,
+	workingTimeReadOf,
+} from "~/organisations/access";
 import { accessOf } from "~/organisations/access.server";
 import type { Membership } from "~/organisations/membership.server";
 import { nameOrEmail } from "~/organisations/people";
@@ -32,7 +38,7 @@ import { formatDayWithYear, formatDuration, formatRange, formatTime } from "~/ti
 import { zoneOfMember } from "~/time/zones.server";
 import { WORK_MODEL_LABELS } from "~/workspace/work-model";
 
-import { ActivityAction, ActivitySource, SubjectType } from "./actions";
+import { ActivityAction, ActivitySource, SubjectType, WORKING_TIME_SUBJECT_TYPES } from "./actions";
 import { REDACTED } from "./activity.server";
 import { SYSTEM } from "./log";
 
@@ -43,7 +49,10 @@ import { SYSTEM } from "./log";
  * owner, admin or Finance every record; a team manager the records about
  * their own and their teams' people; anyone else their own. Records about the
  * organisation's own things, which are nobody's, are read by those who read
- * everything. The query takes the scope to SQL; nothing is filtered after.
+ * everything. Records about a person's working time (`WORKING_TIME_SUBJECT_TYPES`)
+ * are read only by those who may read that person's working time
+ * (`workingTimeReadOf`): Finance as such reads its own alone. The query takes
+ * the scope to SQL; nothing is filtered after.
  */
 
 /** The longest range one page or one export covers. */
@@ -93,11 +102,40 @@ export interface LogRow {
 	subjectId: string;
 }
 
-/** What a log is read for. */
-export interface LogRequest {
-	scope: OrganisationScope;
-	/** Whose records the viewer reads. */
+/**
+ * Whose records a viewer reads: `visible`, by `activityScopeOf`; of those,
+ * the records about working time (`WORKING_TIME_SUBJECT_TYPES`) only of
+ * `workingTime`, by `workingTimeReadOf` (compliance §5).
+ */
+export interface LogReaders {
 	visible: TimeScope;
+	workingTime: TimeScope;
+}
+
+/** Whose records `access` reads. */
+export function logReadersOf(access: Access): LogReaders {
+	return { visible: activityScopeOf(access), workingTime: workingTimeReadOf(access) };
+}
+
+/** The records `readers` may read, as SQL; none of `r` is filtered after. */
+function readable(
+	r: { ownerId: SQLWrapper; subjectType: SQLWrapper },
+	{ visible, workingTime }: LogReaders,
+) {
+	return and(
+		visible.everyone ? undefined : among(r.ownerId, visible.people),
+		workingTime.everyone
+			? undefined
+			: or(
+					notAmong(r.subjectType, WORKING_TIME_SUBJECT_TYPES),
+					among(r.ownerId, workingTime.people),
+				),
+	);
+}
+
+/** What a log is read for. */
+export interface LogRequest extends LogReaders {
+	scope: OrganisationScope;
 	zone: string;
 	first: Day;
 	last: Day;
@@ -120,7 +158,7 @@ export async function logRequest(
 	const last = query.to ?? today;
 	const first = query.from ?? addDays(last, -29);
 	if (first > last || daysFrom(first, last).length > LONGEST_LOG_DAYS) return null;
-	return { scope, visible: activityScopeOf(access), zone, first, last, query };
+	return { scope, ...logReadersOf(access), zone, first, last, query };
 }
 
 /** Where a page of records ends: the last record it held, so the next starts after it. */
@@ -131,7 +169,7 @@ export interface LogCursor {
 
 /** The records of a request, newest first: `limit` of them, those after `after` when it is given. */
 export async function logRecords(log: LogRequest, limit: number, after?: LogCursor) {
-	const { scope, visible, zone, first, last, query } = log;
+	const { scope, zone, first, last, query } = log;
 	const { from, to } = bounds(first, last, zone);
 	return scope.activityRecords.select(
 		(r) =>
@@ -141,7 +179,7 @@ export async function logRecords(log: LogRequest, limit: number, after?: LogCurs
 				after === undefined
 					? undefined
 					: or(lt(r.createdAt, after.at), and(eq(r.createdAt, after.at), lt(r.id, after.id))),
-				visible.everyone ? undefined : among(r.ownerId, visible.people),
+				readable(r, log),
 				query.kind === undefined ? undefined : eq(r.subjectType, query.kind),
 				query.actor === undefined
 					? undefined
@@ -161,19 +199,14 @@ export async function logRecords(log: LogRequest, limit: number, after?: LogCurs
 	);
 }
 
-/** The records of one subject that `visible` may read, oldest first: an entry's history. */
+/** The records of one subject that `readers` may read, oldest first: an entry's history. */
 export function subjectRecords(
 	scope: OrganisationScope,
-	visible: TimeScope,
+	readers: LogReaders,
 	subject: { type: SubjectType; id: string },
 ) {
 	return scope.activityRecords.select(
-		(r) =>
-			and(
-				eq(r.subjectType, subject.type),
-				eq(r.subjectId, subject.id),
-				visible.everyone ? undefined : among(r.ownerId, visible.people),
-			),
+		(r) => and(eq(r.subjectType, subject.type), eq(r.subjectId, subject.id), readable(r, readers)),
 		{ orderBy: (r) => [r.createdAt, r.id] },
 	);
 }

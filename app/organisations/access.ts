@@ -256,6 +256,17 @@ export function workingTimeScopeOf(access: Access): TimeScope {
 }
 
 /**
+ * Whose working time `access` may read, as `maySeeWorkingTimeOf` says, for a
+ * query to take to SQL: everyone's for owners and admins; their own and their
+ * teams' people's for anyone else. The activity log reads working time records
+ * by it (`WORKING_TIME_SUBJECT_TYPES`), so Finance as such reads only its own.
+ */
+export function workingTimeReadOf(access: Access): TimeScope {
+	if (isAdministrator(access.role)) return { everyone: true };
+	return { everyone: false, people: [...new Set([access.userId, ...access.managed])] };
+}
+
+/**
  * Whether `access` may explain or acknowledge `personId`'s finding (TS-152,
  * compliance §5): owners and admins, and a manager for the people of their
  * teams; never their own while `others` owners or admins could, as with a

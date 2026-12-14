@@ -212,6 +212,15 @@ export const SubjectType = z.enum([
 ]);
 export type SubjectType = z.infer<typeof SubjectType>;
 
+/**
+ * The kinds of record about a person's working time (compliance §5): read in
+ * the activity log, its kind filter and its export only by those who may read
+ * that person's working time (`workingTimeReadOf`), never by Finance as such.
+ */
+export const WORKING_TIME_SUBJECT_TYPES = [
+	"compliance_finding",
+] as const satisfies readonly SubjectType[];
+
 /** Through which door an action came: a page, the API, an import, or the system on its own. */
 export const ActivitySource = z.enum(["web", "api", "import", "system"]);
 export type ActivitySource = z.infer<typeof ActivitySource>;
