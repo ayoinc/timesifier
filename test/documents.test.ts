@@ -12,7 +12,8 @@ import {
 	SECURITY_PATH,
 	TERMS_PATH,
 } from "~/landing/Site";
-import { NOTICE_DAYS, PLAN_DETAILS, PLANS, priceInWords } from "~/plans/plans";
+import { LIABILITY_CAP, TERMS_VERSION } from "~/landing/trust";
+import { NOTICE_DAYS, PLAN_DETAILS, PLANS, pounds, priceInWords } from "~/plans/plans";
 
 import { ORIGIN, setBinding } from "./auth/harness";
 
@@ -142,6 +143,114 @@ it("the terms' Price section says what the pricing page says, from the same pric
 	expect(pricing).toContain("exclude VAT");
 	for (const text of [terms, pricing]) {
 		expect(text).toContain(`told at least ${NOTICE_DAYS} days before its first charge`);
+	}
+
+	// How a change of price is told (TS-162): to whom, how, how far ahead, from
+	// the constant of the first charge's notice, and never inside a paid period.
+	const price = await termsSection("price");
+	expect(price).toContain(
+		`Before a price changes, every owner of an organisation that pays it is told in writing, by email, at least ${NOTICE_DAYS} days ahead.`,
+	);
+	expect(price).toContain(
+		"The new price applies from the organisation's next renewal after those days, and never inside a period already paid for.",
+	);
+	expect(price).toContain("An owner who does not want the new price may cancel before it applies.");
+	// One number of days is stated for a notice about money, and it is the constant's.
+	expect(price.match(/at least \d+ days/g)).toEqual([
+		`at least ${NOTICE_DAYS} days`,
+		`at least ${NOTICE_DAYS} days`,
+	]);
+});
+
+/** The words of one part of the terms, as a person reads them. */
+async function termsSection(id: string): Promise<string> {
+	const html = await page(TERMS_PATH);
+	const section = html.match(new RegExp(`<section id="${id}"[\\s\\S]*?</section>`))?.[0];
+	expect(section, `${TERMS_PATH}#${id}`).toBeDefined();
+	return (section ?? "")
+		.replace(/<!--.*?-->/gs, "")
+		.replace(/<[^>]+>/g, " ")
+		.replace(/&#x27;/g, "'")
+		.replace(/\s+/g, " ");
+}
+
+it("the terms' version is TERMS_VERSION, shown under the title beside the date of the first version", async () => {
+	const html = await page(TERMS_PATH);
+	const dates = [...html.matchAll(/<time dateTime="(\d{4}-\d{2}-\d{2})">([^<]+)<\/time>/gi)].map(
+		([, date, inWords]) => ({ date, inWords }),
+	);
+	expect(dates).toEqual([
+		{ date: TERMS_VERSION.date, inWords: TERMS_VERSION.inWords },
+		{ date: "2026-11-11", inWords: "11 November 2026" },
+	]);
+	// The version that adds the clauses on money is later than the one payment opened with.
+	expect(TERMS_VERSION.date > "2026-12-25").toBe(true);
+	expect(wordsOf(html, "main")).toContain(
+		`This version ${TERMS_VERSION.inWords} ; first version 11 November 2026`,
+	);
+});
+
+it("the terms say they are for organisations in business, and not for consumers", async () => {
+	const business = await termsSection("business");
+	expect(business).toContain(
+		"Timesifier is for organisations that use it in the course of a business, a trade, a profession or a charity.",
+	);
+	expect(business).toContain("It is not offered to consumers");
+	expect(business).toContain(
+		"confirms that they do so for a business and that they may accept these terms for it",
+	);
+});
+
+it("the terms limit liability, and say what is never limited", async () => {
+	const liability = await termsSection("liability");
+
+	// What is never limited comes first, and the rest is subject to it.
+	const never =
+		"Nothing in these terms limits or excludes the company's liability for death or personal injury caused by its negligence, for fraud or fraudulent misrepresentation, or for anything else the law does not allow a company to limit or exclude.";
+	expect(liability).toContain(never);
+	expect(liability).toContain("Everything else in this section is subject to that.");
+	expect(liability.indexOf(never)).toBeLessThan(liability.indexOf("is limited to"));
+
+	// The cap the owner chose: what was paid in the twelve months before, and £100 where nothing was.
+	expect(LIABILITY_CAP).toEqual({ months: 12, monthsInWords: "twelve", leastPence: 10_000 });
+	expect(liability).toContain(
+		`is limited to what the organisation paid for Timesifier in the ${LIABILITY_CAP.monthsInWords} months before the claim arose.`,
+	);
+	expect(liability).toContain(
+		`For an organisation that paid nothing in those months, it is limited to ${pounds(LIABILITY_CAP.leastPence)}.`,
+	);
+	// The exclusions the owner chose.
+	expect(liability).toContain(
+		"The company is not liable for loss of profit, for loss of business, or for any indirect or consequential loss.",
+	);
+	// No other amount is named.
+	expect(liability.match(/£\d[\d,]*(?:\.\d+)?/g)).toEqual([pounds(LIABILITY_CAP.leastPence)]);
+});
+
+it("the terms name the law and the courts of England and Wales", async () => {
+	const law = await termsSection("law");
+	expect(law).toContain("The law of England and Wales governs these terms");
+	expect(law).toContain("The courts of England and Wales alone decide such a dispute.");
+	// No other country's law or courts are named anywhere in the terms.
+	const terms = wordsOf(await page(TERMS_PATH), "main");
+	expect(terms.match(/(?:law|courts) of [A-Z][a-z]+(?: and [A-Z][a-z]+)?/g)).toEqual([
+		"law of England and Wales",
+		"courts of England and Wales",
+	]);
+});
+
+it("the terms say when a paid plan is refunded: not after cancelling, by the day where the company ends or fails to provide the service, and in full for an error", async () => {
+	const refunds = await termsSection("refunds");
+	for (const sentence of [
+		"An owner may cancel a paid plan at any time.",
+		"Cancelling takes effect at the end of the period already paid for, whether a month or a year: the plan runs until then and is not charged again.",
+		"Nothing is refunded for the period already paid for, or for any part of it that is left.",
+		"If the company stops providing Timesifier, or ends an organisation's plan when the organisation has not broken these terms, the company refunds the part of the period paid for that is left, worked out by the day.",
+		"If the company materially fails to provide Timesifier, the organisation may end its plan by telling the company in writing, and the company refunds the part of the period paid for that is left, worked out by the day.",
+		"A charge made in error is refunded in full.",
+		"No other refund is given, except where the law requires one.",
+	]) {
+		expect(refunds).toContain(sentence);
 	}
 });
 
