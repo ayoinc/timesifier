@@ -8,7 +8,13 @@ allowBuilds:
 # drizzle-kit loads its config through @esbuild-kit, which is deprecated and
 # pins esbuild 0.18, the subject of advisory GHSA-67mh-4wv8-2f99 (its dev
 # server). This gives that one path the esbuild drizzle-kit itself already uses.
+#
+# Miniflare, under Wrangler and the Cloudflare plugins, pins ws 8.21 and 8.22,
+# the subject of advisory GHSA-37g9-w4hg-h9qr. It runs on a developer's machine
+# and in the tests only, never in the Worker. Remove this once Miniflare asks
+# for 8.23 itself.
 overrides:
   "@esbuild-kit/core-utils>esbuild": "0.25.12"
+  "ws@>=8.0.0 <8.23.0": "^8.23.0"
 patchedDependencies:
   react-router@8.5.1: patches/react-router@8.5.1.patch
