@@ -13,12 +13,20 @@ import { E2E_NOW } from "./clock";
 const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 
 /**
- * Turnstile's API as RobotCheck calls it, standing in for Cloudflare's script
- * while E2E_NOW fixes the page's clock. Cloudflare's widget gives no token to a
- * page whose clock is not now, so nobody could sign in at another instant.
+ * Whether the tests run Cloudflare's own widget: only with E2E_TURNSTILE=real
+ * and without E2E_NOW. Cloudflare answers some runners 403 for the widget's
+ * frame, and then nobody in the run can sign in, so a run does not depend on
+ * it unless it is asked to.
+ */
+const REAL_TURNSTILE = process.env.E2E_TURNSTILE === "real" && E2E_NOW === undefined;
+
+/**
+ * Turnstile's API as RobotCheck calls it, standing in for Cloudflare's script.
  * Each check passes at once with the dummy token Cloudflare's test site keys
- * give, which the server's test secret accepts. Without E2E_NOW the tests run
- * Cloudflare's own widget.
+ * give, which the server's test secret accepts. The page still asks for the
+ * script at Cloudflare's address, so the policy that lets it in is still held
+ * to. Cloudflare's widget gives no token to a page whose clock is not now, so
+ * under E2E_NOW there is no other way to sign in.
  * https://developers.cloudflare.com/turnstile/troubleshooting/testing/
  */
 const TURNSTILE_STAND_IN = `{
@@ -36,13 +44,14 @@ const TURNSTILE_STAND_IN = `{
 	};
 }`;
 
-/** With E2E_NOW, sets `context`'s clock at that instant and stands in for Turnstile there. */
+/** Stands in for Turnstile in `context` and, with E2E_NOW, sets its clock at that instant. */
 async function atTestNow(context: BrowserContext) {
-	if (E2E_NOW === undefined) return;
-	await context.route(TURNSTILE_SCRIPT, (route) =>
-		route.fulfill({ contentType: "text/javascript", body: TURNSTILE_STAND_IN }),
-	);
-	await context.clock.setFixedTime(E2E_NOW);
+	if (!REAL_TURNSTILE) {
+		await context.route(TURNSTILE_SCRIPT, (route) =>
+			route.fulfill({ contentType: "text/javascript", body: TURNSTILE_STAND_IN }),
+		);
+	}
+	if (E2E_NOW !== undefined) await context.clock.setFixedTime(E2E_NOW);
 }
 
 type PolicyViolation = { directive: string; blocked: string; sample: string };
@@ -82,8 +91,10 @@ export type Thrown = readonly string[];
  * (e2e/clock.ts): the page a test is given and every page of a context a test
  * makes itself with `browser.newContext`. `setFixedTime` fixes `Date` and
  * leaves the page's timers running; a test that moves time itself calls
- * `page.clock.install` with `testNow()`, which takes over from it. Turnstile is
- * stood in for then (`TURNSTILE_STAND_IN`).
+ * `page.clock.install` with `testNow()`, which takes over from it.
+ *
+ * Turnstile is stood in for (`TURNSTILE_STAND_IN`) in every such page and
+ * context, with or without E2E_NOW, unless E2E_TURNSTILE=real.
  */
 export const test = base.extend<
 	{
@@ -96,17 +107,15 @@ export const test = base.extend<
 	},
 	{ clockedContexts: undefined }
 >({
-	// Every context made in this worker, by a fixture or by a test, starts at E2E_NOW.
+	// Every context made in this worker, by a fixture or by a test, starts as `atTestNow` leaves it.
 	clockedContexts: [
 		async ({ browser }, use) => {
-			if (E2E_NOW !== undefined) {
-				const newContext = browser.newContext.bind(browser);
-				browser.newContext = async (options) => {
-					const context = await newContext(options);
-					await atTestNow(context);
-					return context;
-				};
-			}
+			const newContext = browser.newContext.bind(browser);
+			browser.newContext = async (options) => {
+				const context = await newContext(options);
+				await atTestNow(context);
+				return context;
+			};
 			await use(undefined);
 		},
 		{ scope: "worker", auto: true },
