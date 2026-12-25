@@ -1458,17 +1458,107 @@ Not Ready. One decision is open, and it is the owner's: whether `style` attribut
 
 ### TS-039 · Month and year views
 
-Depends on: TS-013.
+Refined on 2026-12-25 to meet the Definition of Ready (`docs/ways-of-working.md`), with its goldfish review answered below.
 
-No routes or tables are written here yet. When this card comes up it gets them, a role table and a goldfish review (`docs/ways-of-working.md`), like the cards in Ready.
+**What it adds.** Two things to a person's own Timesheet: under the month calendar, a sheet of that month's totals by project; and a year view, one calendar year with a total for each month, each project and the year. The owner asked for advanced calendar features in the product's own look and never a generic one. That look is "the departure sheet", the name `docs/design-direction.md` gives the design direction: ink rules on paper, tabular figures, rows like a departure board.
 
-TS-062 builds the month as Timesheet's calendar: each day's total, each week's (the Week view's, so a week that crosses the end of the month shows its whole total and the weeks do not add up to the month) and the month's (its own days only). What stays here is the year, and the month's totals by project.
+**What is already there.** TS-062 built the month as Timesheet's calendar. It shows each day's total, each week's and the month's. A week's total is the Week view's, the whole week, so a week that crosses the end of the month is counted whole in its row; the month's total counts the month's own days only.
 
-- [ ] The month's totals by project, in the person's time zone, and the month's (test).
-- [ ] The year view shows one calendar year: a total for each month, each project, and one for the year (test).
-- [ ] For random sets of entries, the month's total equals the sum of its day totals and the sum of its project totals; the year's total equals the sum of its month totals and the sum of its project totals; and a month's total in the year view equals the month view's total for that month (property test).
-- [ ] An entry belongs whole to the local day it starts in (decision 26): one from 23:30 on the last day of a month to 00:30 is counted in the first month only (test).
-- [ ] With two members in one organisation, neither view shows the other's entries or counts them in a total (test).
+**Before it is pulled.** Every card under "Depends on" is Done, and the owner has said that the screen under "Reference for the screen" is the one wanted. Silence is not a yes. Nothing else is open.
+
+**Depends on:** TS-013 (the Day and Week views), TS-062 (the calendar this card extends) and TS-161 (the drag on the month, which changed `CalendarMonth.tsx`). All three are merged (#34, TS-062's pull request and #154). TS-161's criteria are ticked; TS-013 and TS-062 wait only for the owner to accept their screenshots.
+
+**Reference for the screen:** the month calendar as built by TS-062, and `docs/design-direction.md`, "For the product screens". From that section this card uses `Ledger` (`app/components/Ledger.tsx`: one 2px ink frame; a heading line with what the sheet is at the left and one word at the right; rows of a title, at most one quieter line under it in `body-medium`, and a figure at the row's end; at most one total line), "Totals and figures" (a figure a person might compare is tabular and condensed), "Empty states", and "The amber band, and where it is allowed", whose rule 3 keeps amber for today's column. Below, "sheet" means one `Ledger` on the screen. Nothing here is a new pattern.
+
+- _The month, by project._ Under the month's grid, 40px below it, one sheet. Its heading line reads "By project" at the left and the number of projects at the right: "3 projects", "1 project", "No projects". A row's title is the project as `ProjectName` names it, its code first, an archived one still named; its figure is the project's total on the month's own days. A project has a row if it has an entry on those days, whatever the total. The rows run from the most time to the least; two equal totals keep the order of `projects` in `TimesheetBase`, which is by name. The total line reads "Month total". It is added up in the browser from the entries the month already has and the same `now` its header uses, so the two "Month total" figures are one number, with a timer running too.
+- _The year._ The calendar's header row as the month has it: the title is the year ("2026") and the total reads "Year total" with its figure. Under it two sheets, 40px apart.
+  - "Months": the heading line reads "Months" at the left and the year at the right. Twelve rows, January to December, always all twelve. A row's title is the month's name without the year ("January"), its figure the month's total, 0:00 where it has none or is still to come. The whole row is a link to that month's calendar, named "January 2026, 12:30". The month that holds today has the row's one quieter line, "This month", and `aria-current="date"`; it is not amber. The total line reads "Year total".
+  - "By project": as the month's, over the year's days, with the total line "Year total".
+- _Empty._ A month or a year with no entry keeps its "By project" sheet: the heading line with "No projects", then one sentence where the rows would be, "The projects you track time to in November 2026 are listed here, each with its total." (for a year, "in 2026"), then the total line at 0:00. The sentence is the same for a month past, present or to come. It has no button: the calendar above it and the navigation's Track time are how the first row is made. A month with a running entry is not empty.
+- _Figures._ Each total is added up from the entries' own lengths in milliseconds (`totalOf`) and written once by `formatDuration` (`app/time/format.ts`), hours not capped at a day ("1204:30"), as every view of Timesheet does. A total counts regular time and overtime together, as the month's total does. The year's figures are those of the server's last answer; they do not tick, and the page reads them again on focus and every 30 seconds, as every page does (`app/timesheet/live.ts`).
+- _The zoom._ The control that today runs Month, Week, Week in detail, Day gains "Year" as its farthest level (`ZOOM_LABELS`). At the year its step out is unavailable, exactly as its step in is at the Day view today.
+
+**Owns:**
+
+- `app/timesheet/views.ts`: `CALENDAR_SCALES` gains `"year"`.
+- `app/timesheet/views.server.ts`: `chosenView` reads `scale=year`.
+- `app/timesheet/calendar-sheets.ts`: `calendarDays` for a year, and `ZOOM_LEVELS`, `ZOOM_LABELS`, `zoomLevel` and `zoomPath` with the year.
+- `app/timesheet/aim.ts`, which works out in the browser the range an address aims at and its Previous and Next before the server answers: the year's.
+- `app/timesheet/timesheet.server.ts`: the calendar's case of `timesheetData`, and the type `CalendarData`.
+- `app/timesheet/CalendarView.tsx` and `app/timesheet/CalendarMonth.tsx`: the year's place in the view, and the month's sheet.
+- New: `app/timesheet/CalendarYear.tsx`; `app/timesheet/year-sheet.ts` (the arithmetic, no DOM); `test/timesheet/year-sheet.test.ts`.
+- `test/timesheet/calendar.test.ts`, `test/pages/timesheet.test.ts`, `e2e/calendar.spec.ts`.
+- In the documents: the Timesheet row of `docs/navigation.md`, and the row "Day, week, month and year" of `docs/product.md`.
+
+It changes no file under `app/teams/`, `app/leave/`, `app/routes/` or `app/shell/`.
+
+**Interfaces:** takes `entriesOn` and `ProjectName` from `app/timesheet/timesheet.server.ts`; `SheetEntry`, `durationOf` and `totalOf` from `app/timesheet/sheets.ts`; `monthSheet`, `monthOf`, `monthAfter`, `calendarDays`, `zoomStep` and `zoomPath` from `app/timesheet/calendar-sheets.ts`; `calendarPath` from `app/timesheet/views.ts`; `Ledger`; `formatDuration`. It gives, from `app/timesheet/year-sheet.ts`, two functions in which `now` is the instant a running entry is counted up to:
+
+- `projectTotals(entries, first, last, now)`: each project's total over the entries whose stored day is from `first` to `last`, most first.
+- `yearSheet(entries, year, now)`: the twelve months with their totals, the projects' totals and the year's.
+
+`ZOOM_LEVELS` gains `"year"` as its first level. Its only readers are `zoomStep`, `zoomLevel` and `zoomPath`, called from `CalendarView.tsx`; none reads it by position. `ZOOMS`, the values `zoom=` takes, is another list and does not change, so `zoom=year` stays a 400. TS-041, the team calendar, takes nothing from this card and gives it nothing.
+
+**Routes:** no new route and no new module. Both views are addresses of Timesheet itself, `/app/:organisation`, module `routes/app/timesheet.tsx`, read by its loader. Its action gains no intent.
+
+| Level          | Address after `/app/<slug>`                           |
+| -------------- | ----------------------------------------------------- |
+| Year           | `?view=calendar&scale=year&date=YYYY-MM-DD`           |
+| Month          | `?view=calendar&scale=month&date=YYYY-MM-DD`, as now  |
+| Week           | `?view=calendar&date=YYYY-MM-DD&zoom=compact`, as now |
+| Week in detail | `?view=calendar&date=YYYY-MM-DD`, as now              |
+| Day view       | `?day=YYYY-MM-DD`, as now                             |
+
+- The year is the calendar year, 1 January to 31 December, that holds `date`, or the one that holds today in the person's zone when `date` is left out. The year view takes `view`, `scale` and `date` and no other field: `zoom` beside `scale=year` answers 400, as it does beside `scale=month`, and so does any other field, `person=` among them. A `date` that is not a day the calendar has (`2026-02-30`, `x`) answers 400 through `Day`, as it does for the month. `scale=year` answers 400 today (`test/pages/timesheet.test.ts`, "answers an address it cannot read with 400"); that line of the test changes with this card.
+- The zoom's control and the keys `-` and `+` step between the levels. Out from the month is the year that holds its `date`, with `date` kept; in from the year is the month that holds its `date`. Previous and Next step one year, with no limit, and write `date` as that year's 1 January, so in from there is January; they are named as `aim.ts` names the month's, with "year". Today leaves `date` out. A month's row leads to `calendarPath(slug, { scale: "month", date })` with the month's first day.
+
+**Tables:** none, and no migration. Both views read `time_entries` alone, through `entriesOn`: the person's rows whose stored day is in the month or the year, one statement answered from the index `time_entries_organisation_id_user_id_spent_on_idx`; and the projects' names, which every view of Timesheet already reads. The stored day, `spent_on`, is the day in the person's zone on which the entry started, written when it was tracked (TS-111; decision 26 in `docs/decisions.md`). It alone decides which month and year an entry is in, here as on the month calendar, so the views cannot disagree if a person later changes zone. Every entry has a project (`project_id` is never null) and no project is ever deleted (TS-011a), so the totals by project always add up to the whole. For the year the loader sends the browser the totals only, never the entries; it reads no locks, day rules, leave or submitted weeks. Nothing is stored: every figure is added up on each request.
+
+**Who may**
+
+The roles are those of `docs/security.md`, "Organisations and roles"; a manager is a person of any role who manages a team. Timesheet is every member's and is always the person's own, so the columns are alike; the table is here because every feature card has one and a test reads each cell. Another person's time is read on Team and Reports, which this card does not change.
+
+| Action                                                            | owner | admin | Finance | manager | member |
+| ----------------------------------------------------------------- | ----- | ----- | ------- | ------- | ------ |
+| See their own month's totals by project                           | yes   | yes   | yes     | yes     | yes    |
+| See their own year: each month, each project and the year         | yes   | yes   | yes     | yes     | yes    |
+| See another person's month by project or year at these addresses  | no    | no    | no      | no      | no     |
+| Have another person's entries counted in any total on these views | no    | no    | no      | no      | no     |
+| Change anything from the year view's own content                  | no    | no    | no      | no      | no     |
+
+**Acceptance criteria**
+
+Page tests set the clock with `clockAt` (TS-124), so each request has one `now`. "Both schemes" is light and dark. "Every week start" is each weekday an organisation may start its week on.
+
+- [ ] The month's totals by project, in the person's time zone, and their sum, which is the month's (test). Test: `test/pages/timesheet.test.ts`, "shows the month's totals by project under the month, most time first, an archived project named, and their total the month's", with a person in Auckland whose entry late on the last day of the month by London's clock is in the next month.
+- [ ] The year view shows one calendar year: a total for each month, each project, and one for the year (test). Test: `test/pages/timesheet.test.ts`, "shows a calendar year: twelve months each with its total, each project's total, and the year's".
+- [ ] For random sets of entries, the month's total equals the sum of its day totals and the sum of its project totals; the year's total equals the sum of its month totals and the sum of its project totals; and a month's total in the year view equals the month view's total for that month (property test). Test: `test/timesheet/year-sheet.test.ts`, "for random sets of entries, every total is the sum of its parts", on the lengths in milliseconds before they are written, in London and Auckland, for every week start, with a running entry among them, against `monthSheet` and `totalOf` at the same `now`.
+- [ ] An entry belongs whole to the local day it starts in (decision 26): one from 23:30 on the last day of a month to 00:30 is counted in the first month only (test). Test: `test/timesheet/year-sheet.test.ts`, "counts an entry across midnight on 31 January in January alone, and one across midnight on 31 December in the first year alone, a running one too", and "follows the stored day where it differs from the start in the person's zone now".
+- [ ] With two members in one organisation, neither view shows the other's entries or counts them in a total (test). Test: `test/pages/timesheet.test.ts`, "neither the month by project nor the year shows or counts another member's entries".
+- [ ] Every cell of this card's role table. Test: `test/pages/timesheet.test.ts`, "the month by project and the year are %s's own" over owner, admin, Finance, a manager and a member: each opens both addresses with status 200 and reads their own figures and none of a colleague's; an address with `person=` naming a colleague answers 400 to each; and the year's `main` holds no form.
+- [ ] The address: `scale=year` with and without `date` is read; `scale=year&zoom=compact`, `zoom=year`, `scale=decade`, `scale=year&date=2026-02-30` and `scale=year&person=x` answer 400. Test: `test/pages/timesheet.test.ts`, "answers an address it cannot read with 400", changed; `test/timesheet/calendar.test.ts`, "is the calendar year of the day on the year's scale".
+- [ ] The year and "This month" are the person's own: at 11:30 UTC on 31 December a person in Auckland, with no `date`, is shown the new year with January marked, and a person in London the old one with December marked; a year that does not hold today marks no month. Test: `test/pages/timesheet.test.ts`, "opens on the year of the person's today, and marks this month in that year alone".
+- [ ] The zoom, the steps and the links; the steps between month, week, week in detail and the Day view are as they were. Browser test: `e2e/calendar.spec.ts`, "zooms out from the month to the year and back by its control and by - and +; Previous, Next and Today step by year; a month's row opens that month", and the existing "zooms from the week in detail out to the week and the month, and in to the Day view…" still passes.
+- [ ] A month and a year with no entry say what will be listed, in the words of the Reference, with "No projects" and a total of 0:00, and the year still lists twelve months. Test: `test/pages/timesheet.test.ts`, "says what a month and a year with no time will list".
+- [ ] A year of 5,000 entries is answered with its totals, and the answer holds no entry: no description and no entry id. Test: `test/pages/timesheet.test.ts`, "answers a year of 5,000 entries with totals alone".
+- [ ] With the keyboard alone a person reaches the year from the month, moves through the months with Tab and opens one with Enter; axe with WCAG 2.2 AA finds nothing on the month with its sheet and on the year, at 390px and 1280px in both schemes, and nothing overflows the window at 390px. Browser tests: `e2e/calendar.spec.ts`, "with the keyboard alone: out to the year, to a month and into it", and "axe finds nothing on the month by project and on the year; nothing overflows the window" for each width and scheme.
+- [ ] Every new route joins the cross-organisation 404 test of TS-009: there is none, and "the list of an organisation's routes" in `test/pages/isolation.test.ts` passes unchanged.
+- [ ] No migration: `git diff --stat origin/main...HEAD -- migrations app/db` prints nothing.
+- [ ] `docs/navigation.md` (the Timesheet row) describes the year and the month's sheet, and `docs/product.md` no longer says the month and the year are only on the board.
+- [ ] typecheck, lint, the tests and the browser tests pass in the pipeline.
+
+Screenshots of the month with its sheet and of the year, at 390px and 1280px in both schemes, go to the owner before merge.
+
+**Not in this card:** another person's month or year (Team and Reports); a bar or chart of the months; a table of projects by months; totals by client, task or work package; overtime set apart in the totals by project; a CSV of either view (Reports exports); a year other than the calendar year; events from an outside calendar (TS-016).
+
+**Goldfish review (2026-12-25).** Four reviewers who had this card and nothing else each read it through one lens. What they found, and the answer, which is now in the text above:
+
+- _More than was asked._ Cut: the bar of each month's share of the busiest month, which nobody asked for and which left its place, size and empty case to the builder. Kept, with the reason: the year as a level of the zoom, because the zoom is the calendar's one way between its scales; a month's row as a link, as a day and a week already open theirs; the count on the heading line, which is `Ledger`'s own; the role table, which the Definition of Ready asks for; "This month", as every calendar marks today. The criterion that the route tests pass unchanged became the one line the rules ask of a feature card.
+- _Built without deciding design._ Settled: every entry has a project; the count's three wordings; the order of equal totals; which projects have a row; where "This month" sits; the months' names and the link's name; the "Months" sheet's heading and total; the empty sheet line by line; the zoom's word and its end; a bad date; that the month's sheet is added up beside its header so the two never differ, and that the year does not tick.
+- _What breaks._ Fixed: "no form or button that writes" was false of the month, which has the drag, and now reads the year's `main` alone. The stored day alone decides the month and the year, with a test where it differs from the zone. `ZOOM_LEVELS` has no reader by position and `zoom=year` stays 400. Totals are compared before they are written, so rounding cannot fail the property. The clock is fixed in page tests, with the new-year case in Auckland. The year sends totals only, with a test at 5,000 entries. The no-migration command compares with the branch's own base.
+- _A newcomer can follow it._ The card now opens with what it adds and what must be true before it is pulled; "the departure sheet", `Ledger`, rule 3, the stored day, `aim.ts`, `now`, the schemes and TS-041 are each said in a clause; the levels of the zoom have a table of addresses.
+
+**Open decisions (owner):** one, and it does not change what is built: the owner's yes to the screen under "Reference for the screen" before the card is pulled. It is made only of patterns `docs/design-direction.md` already holds.
 
 ### TS-020 · Audit log
 
@@ -1524,17 +1614,146 @@ The owner, 2026-11-11: a focus rhythm in the Pomodoro manner, stretches of work 
 
 ### TS-041 · The team calendar
 
-Depends on: TS-061 and TS-013. It does not need TS-016: events read from an outside calendar are that card's.
+Refined on 2026-12-25 to meet the Definition of Ready (`docs/ways-of-working.md`), with its goldfish review answered below.
 
-No routes or tables are written here yet. When this card comes up it gets them, a role table and a goldfish review (`docs/ways-of-working.md`), like the cards in Ready. TS-062 builds a person's own calendar of tracked entries, by week and by month, with a place on each day for a status such as leave; this card adds the leave and the team's calendar.
+**What it adds.** A sixth tab on Team, "Calendar": the people a viewer may see as rows, the days of a week or a month as columns, and in each cell that person's tracked time and what the day is for them: approved leave, a public holiday or a day they do not work. The owner asked for advanced calendar features in the product's own look and never a generic one. That look is "the departure sheet", the name `docs/design-direction.md` gives the design direction: ink rules on paper, tabular figures, rows like a departure board.
+
+**What is already there.** TS-062 built a person's own calendar on Timesheet, by week and by month, with a place on each day for a status, and since TS-061 merged that place is filled from leave. So the first criterion below, about a person's own calendar, is met by code already on `main`. This card builds nothing for it and adds the tests that prove it.
+
+**Before it is pulled.** Every card under "Depends on" is Done, and the owner has said that the screen under "Reference for the screen" is the one wanted. Silence is not a yes. Nothing else is open.
 
 Settled by the owner on 2026-11-11, on TS-061: everyone may be told that a colleague is on leave; the person, the managers of their teams, owners and admins see the kind.
 
-- [ ] A person's calendar shows, for a chosen week or month in their time zone, their tracked entries and their approved leave, each on the local day it belongs to (test).
-- [ ] A team's calendar shows the same for every member of the team, to a manager of that team and to an owner or admin (a test for every cell of this card's role table).
-- [ ] A manager's calendar shows nobody from a team they do not manage (test with two teams).
-- [ ] The hours shown for a person's day on the calendar equal that day's total in their week view (property test).
-- [ ] The calendar can be moved through with the keyboard alone, and axe with WCAG 2.2 AA tags reports no violations (browser test).
+**Depends on:** six cards, all merged. This card is pulled only when each is Done.
+
+| Card   | What this card needs from it                             | Where it stands                                             |
+| ------ | -------------------------------------------------------- | ----------------------------------------------------------- |
+| TS-061 | Leave, public holidays and the days a person works       | Review: its criteria are not yet ticked on the board        |
+| TS-013 | The Week view, whose day totals the calendar must equal  | Merged (#34); waits for the owner to accept its screenshots |
+| TS-038 | Teams and their managers                                 | Review: two criteria left, neither read here                |
+| TS-045 | Team's tabs, and a person's week to read                 | Review: one criterion left, expected hours, not read here   |
+| TS-062 | A person's calendar, and the one-stop focus of its grids | Review: waits for the owner to accept its screenshots       |
+| TS-113 | People listed 50 a page                                  | Done (`docs/board-done.md`)                                 |
+
+It does not need TS-016: events read from an outside calendar are that card's. It does not need TS-141: shifts and the rota are that card's, and nothing here plans a day.
+
+**Reference for the screen:** four things already built, and `docs/design-direction.md`, "For the product screens" ("Headings", "Totals and figures", "Empty states", and "The amber band, and where it is allowed", whose rule 3 keeps amber for today's column).
+
+1. The Week view's grid of TS-013: rows of names, a column for each day, a total at each row's end, the names staying in view while the days scroll. This table is that grid with people where it has projects, to read and not to type into.
+2. The day statuses of a person's calendar (TS-062, TS-061): how a day nothing is expected on is muted.
+3. The hatching of leave on the meter of Team > This week (`app/teams/CapacityMeter.tsx`).
+4. The header of Timesheet's calendar: its range, and its Previous, Today and Next.
+
+The places named here: Team is the destination; its tabs today are This week, Allocation, Teams, Members and Invitations; Time off and Approvals are other destinations. "Both schemes" is light and dark.
+
+- _The page._ Team's heading and sentence, then the tabs in this order: This week, Calendar, Allocation, Teams, Members, Invitations. Under them one header row. At the left the range, "9–15 November 2026" or "November 2026" (`formatRange`, `formatMonth`). At the right, in this order: the Team field; the scale, two links "Week" and "Month" drawn as Timesheet draws its Day, Week and Calendar links, the current one with `aria-current="page"`; then Previous, Today and Next, the same controls with the same names as Timesheet's calendar has, Today always shown. Under 600px the right-hand controls wrap below the range in that order. There is no filled button on the page.
+- _The Team field._ A `Select` labelled "Team". Its first choice is "All teams", which is `team` left out; then the teams the viewer may see, by name. It applies as it is changed, as the Sort field of This week does. It is shown only where the viewer may see more than one team.
+- _The table._ One 2px ink frame with 8px corners, paper inside, no shadow. A row for each person, in the order This week lists them, one row a person however many teams they share with the viewer. The first column is headed "Person" and holds the name as plain text, nothing beside it; it is sized, fixed in view and cut short as the Week view's grid does its project names. Then the days. On the week's scale they are the seven days from the organisation's week start, headed "Mon 9", sharing the width left and never narrower than 44px. On the month's they are the month's own days, the 1st to the last, each 44px wide, headed by the weekday's letter above the day of the month, with the whole day ("Monday 9 November") as the heading's accessible name. The last column is headed "Total" and holds the person's total for the range, "0:00" where there is none; it scrolls with the days. There is no row of totals at the foot.
+- _A cell._ Every day cell is a link, an empty one too, to that person's week on Team, the week that holds the day, which is read-only; the viewer's own cells lead to their own week there, read-only like any other. The cell shows the person's total for that day in tabular figures (`formatDuration`); a day with no time shows no figure. The figure is that of the server's answer and does not tick; the page reads again on focus and every 30 seconds, as every page does.
+- _What the day is._ One thing a day, in the order leave's own `dayStatus` gives it: a public holiday first, then a day the person's schedule does not work, then approved leave. A public holiday or a day not worked mutes the cell, as on a person's calendar. Approved leave hatches it as the meter of This week hatches leave: the whole cell for a whole day, its lower half for a half day, whichever half of the day it is. The figure, where there is time on such a day, is drawn over the hatching in the meter's colours. On the week's scale from 840px the cell also shows the status in words under the figure, wrapping inside the cell: the kind of leave ("Annual leave", "Annual leave (half day)"), the holiday's name, or "Not a working day". Under 840px and on the month's scale it shows no words. Under the table one line always says what the marks are: "Hatched: on leave. Muted: a public holiday or not a working day."
+- _The kind of leave._ Everyone listed is someone whose kind of leave the viewer may see: an owner or admin sees everyone's, a manager their teams' people's. The words still come from `leaveOfPeople`, which writes "On leave" for anyone whose kind the viewer may not see, so the rule is not worked out a second time here.
+- _Today._ Today's column is the viewer's today, in their zone, marked as the week calendar marks today's on the week's scale and as the month calendar marks today on the month's. A range without today has no amber. A colleague far ahead of the viewer may show time in the column after today's: that is their day, and it is left so.
+- _Scrolling._ At 390px nothing overflows the window: the days scroll sideways inside the frame beside the fixed names. On opening, a script puts today's column first after the names, as far as the scroll allows; a range without today, or a page before its script has run, opens at its first day. A cell that takes the focus is scrolled clear of the fixed names.
+- _Pages._ 50 people a page with This week's pager, under the line about the marks. `page` is read as This week reads it (`pageNumberOf`, `pageOf`): anything that is not a whole number from 1 is the first page, and a page past the last is the last.
+- _Empty._ One case: `team=` names a team with nobody in it, which only an owner or admin can reach. The header row stays; in place of the table the frame holds "Nobody is in this team yet. Add people on Teams.", with "Teams" a link to that tab, and the line about the marks is not shown. A range in which nobody tracked time or is away still lists the people, with empty cells.
+
+**Owns:**
+
+- New: `app/routes/app/team.calendar.tsx`; `app/teams/calendar.server.ts` (what it reads); `app/teams/calendar.ts` (the arithmetic and the reading of the query, no DOM); `app/teams/TeamCalendar.tsx`.
+- `app/teams/TeamTabs.tsx`: the sixth tab.
+- `app/shell/destinations.ts`: `TEAM_CALENDAR_SEGMENT` and `teamCalendarPath`, beside `ALLOCATION_SEGMENT`. `app/routes.ts`: one line.
+- New tests: `test/teams/calendar.test.ts`, `test/pages/team-calendar.test.ts`, `test/pages/calendar-leave.test.ts`, `e2e/team-calendar.spec.ts`.
+- `test/pages/isolation.test.ts` and `test/pages/finance.test.ts` (the new route's row in each), `test/pages/team.test.ts` ("links the tabs").
+- In the documents: the Team row of `docs/navigation.md`; in `docs/security.md`, "Whose time", the sentence that lists the pages showing another person's leave; the row "The calendar" of `docs/product.md`.
+
+It changes no file under `app/timesheet/` or `app/leave/`. If a test of the first criterion shows a defect there, the defect is written on this card as its blocker and fixed first, in a pull request of its own from a branch named `fix-…`, by whoever the integrator names (`docs/ways-of-working.md`, "New cards"); the card does not close without that criterion.
+
+**Interfaces:** it imports the following and changes none.
+
+- Who is listed: `accessOf` (`app/organisations/access.server.ts`), which reads the viewer's role and whom they manage on every request; `isAdministrator` (`app/organisations/access.ts`); `teamPeopleOf` and `Person` (`app/teams/people.server.ts`), the current members the viewer sees on Team, each once; `managedTeams` and `teamsWithMembers` (`app/teams/teams.server.ts`), for the Team field and `team=`.
+- Leave: `leaveOfPeople` and `PersonLeave` (`app/leave/leave.server.ts`), each person's `DayStatus` for each day, from approved requests alone.
+- Time: `toSheetEntry` (`app/timesheet/timesheet.server.ts`) and `totalOf` (`app/timesheet/sheets.ts`), so a day's figure is added exactly as the Week view adds it; `among` (`~/db`), which passes a list of ids to the database as one value.
+- The range: `calendarDays`, `monthOf` and `monthAfter` (`app/timesheet/calendar-sheets.ts`); `Day` (`app/time/calendar.ts`), which refuses a date the calendar does not have.
+- The screen: `useRovingFocus` and `focusItem` (`app/timesheet/calendar-focus.ts`); `personWeekPath` (`app/teams/PersonTabs.tsx`); `PAGE_SIZE`, `pageNumberOf` and `pageOf` (`app/lib/paging.ts`); `formatDuration`, `formatRange`, `formatMonth`, `formatWeekday` and `formatDayOfMonth` (`app/time/format.ts`).
+- In its tests alone: `weekSheet` (`app/timesheet/sheets.ts`), the Week view's own sums.
+
+It gives `teamCalendarPath(slug, { scale, date, team })`, which leaves a default out so each view has one address, and from `app/teams/calendar.ts` `dayTotals(entries, days, now)`: each person's total on each day, `now` being the instant a running entry is counted up to. TS-039, the month's totals by project and the year view on Timesheet, takes nothing from this card and gives it nothing.
+
+**Routes:** one, with a loader and no action: `/app/:organisation/team/calendar`, module `routes/app/team.calendar.tsx`. It is below Team, so the organisation's layout answers 404, before the loader reads anything, to whoever is not shown Team; a member who sends a bad query gets that 404 and never a 400.
+
+| Field   | Takes                                | Left out                         | Otherwise                                                                                       |
+| ------- | ------------------------------------ | -------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `scale` | `week`, `month`                      | the week                         | 400                                                                                             |
+| `date`  | `YYYY-MM-DD`, a day the calendar has | today in the viewer's zone       | 400 (`2026-02-30`, `tomorrow`)                                                                  |
+| `team`  | the id of a team the viewer may see  | everyone the viewer sees on Team | empty: 400. Another organisation's, one that does not exist, one a manager does not manage: 404 |
+| `page`  | a whole number from 1                | the first page                   | read as the first page; past the last, the last                                                 |
+| other   | nothing                              |                                  | 400                                                                                             |
+
+The 404 for a team is the one another organisation's address gets. What each control writes, a default always left out:
+
+| Control        | `scale`        | `date`                                                 | `team`                                     | `page`          |
+| -------------- | -------------- | ------------------------------------------------------ | ------------------------------------------ | --------------- |
+| Previous, Next | kept           | the first day of the week or the month before or after | kept                                       | dropped         |
+| Today          | kept           | dropped                                                | kept                                       | dropped         |
+| Week, Month    | the one chosen | kept                                                   | kept                                       | dropped         |
+| The Team field | kept           | kept                                                   | the one chosen, or dropped for "All teams" | dropped         |
+| The pager      | kept           | kept                                                   | kept                                       | the page chosen |
+
+So `/app/acme/team/calendar?scale=month&date=2026-11-01&team=<id>` is November for one team; Next from it is `date=2026-12-01`; Week from it is the week that holds 1 November.
+
+**Tables:** none, and no migration; no index is added. The loader reads, through `organisationScope`, the one way to an organisation's rows: `team_members` and `teams` (whom the viewer may see, and the Team field); `memberships` and `users` (names and zones); `time_entries`, in one statement, the rows of the page's people whose stored day is in the range, the people passed with `among`, answered from the index `time_entries_organisation_id_user_id_spent_on_idx`; and what `leaveOfPeople` reads in one go for all of them, `leave_requests`, `leave_kinds`, `public_holidays` and the work schedules. The stored day, `spent_on`, is the day in the person's own zone on which the entry started, written when it was tracked; it decides the cell. A page is at most 50 people over at most 31 days. Who is listed is who is a member now: a person who has left the organisation or the team is not listed for a past range, and their time stays in Reports. Nothing is stored.
+
+**Who may**
+
+The roles are those of `docs/security.md`, "Organisations and roles". A manager is a person of any role who manages a team; a Finance person who manages one is shown Team as a manager is (`canSee`, `docs/security.md`, "Destinations by role") and is a manager here, for their teams alone. In a cell, "yes" is allowed and shown, "no" is not offered and refused, and "404" is the status of the page and of its data, the `.data` address React Router reads the loader by.
+
+| Action                                                              | owner    | admin    | Finance | manager                            | member |
+| ------------------------------------------------------------------- | -------- | -------- | ------- | ---------------------------------- | ------ |
+| Open Team > Calendar                                                | yes      | yes      | 404     | yes                                | 404    |
+| Who is listed with `team` left out                                  | everyone | everyone | nobody  | their teams' people                | nobody |
+| See a person who is in no team the viewer manages                   | yes      | yes      | no      | no                                 | no     |
+| Narrow to a team with `team=`                                       | any team | any team | 404     | a team they manage; another is 404 | 404    |
+| See each listed person's time by day, and the kind of their leave   | yes      | yes      | no      | yes                                | no     |
+| Open a listed person's week from a cell, to read                    | yes      | yes      | no      | yes                                | no     |
+| Change an entry, a request for leave or anything else from the page | no       | no       | no      | no                                 | no     |
+| See their own entries and approved leave on Timesheet's calendar    | yes      | yes      | yes     | yes                                | yes    |
+
+The last row is the first criterion, proved and not built.
+
+**Acceptance criteria**
+
+Page tests set the clock with `clockAt` (TS-124), so each request has one `now`.
+
+- [ ] Proof only, of what TS-062 and TS-061 built: a person's calendar shows, for a chosen week or month in their time zone, their tracked entries and their approved leave, each on the local day it belongs to (test). Test: `test/pages/calendar-leave.test.ts`, "a person's week and month calendars show their entries and their approved leave on its days, a half day said, in Auckland as in London", and "a request that is pending, refused, withdrawn or cancelled is not on the calendar".
+- [ ] A team's calendar shows the same for every member of the team, to a manager of that team and to an owner or admin (a test for every cell of this card's role table). Test: `test/pages/team-calendar.test.ts`, "shows %s what the role table says", over six viewers: owner, admin, Finance, a Finance person who manages a team (who reads the manager's column), a manager and a member. For each: the status of the page and of its data; who is listed; the kind of leave named; a cell's link to the person's week answering 200, the viewer's own among them; and no form in the page's `main`. And `test/pages/finance.test.ts` gains the row `"routes/app/team.calendar": { page: by(200, 200, 404, 200, 404) }`, whose five places are owner, admin, Finance, manager and member.
+- [ ] A manager's calendar shows nobody from a team they do not manage (test with two teams). Test: `test/pages/team-calendar.test.ts`, "shows a manager of one team nobody of the other, with `team=` or without, and answers 404 for the other team's id"; and "lists a person once who is in two of the viewer's teams".
+- [ ] The hours shown for a person's day on the calendar equal that day's total in their week view (property test). Test: `test/teams/calendar.test.ts`, "for random sets of entries, each person's day is their Week view's day and each row's total the sum of its days", against `weekSheet`, on the lengths before they are written, in London and Auckland, for every weekday a week may start on, with a running entry counted up to the same `now` and an entry across midnight whole on the day it starts.
+- [ ] The calendar can be moved through with the keyboard alone, and axe with WCAG 2.2 AA tags reports no violations (browser test). The table takes one stop of Tab, on today's cell of the first person, or their first day where the range has no today. The arrow keys move between the day cells alone, across a person's days and between people, and stop at the edges; Home and End go to the first and the last day of the row; Enter opens the person's week. A focused cell is never under the fixed names. Each cell's name says the person, the day, the total and the status where there is one: "Grace Hopper, Monday 9 November, 7:30, Annual leave (half day)", "Grace Hopper, Tuesday 10 November, 0:00". Browser tests: `e2e/team-calendar.spec.ts`, "with the keyboard alone: into the table, along a person's days to the last, to another person, and into their week, the focused cell always clear of the names", and "axe finds nothing on the week and on the month; nothing overflows the window" at 390px and 1280px in both schemes.
+- [ ] The address is read as the table under "Routes" says. Test: `test/pages/team-calendar.test.ts`, "answers an address it cannot read with 400, and a team it may not show with 404": `scale=year`, `date=tomorrow`, `date=2026-02-30`, `team=` empty and `colour=red` each 400 to an owner; another organisation's team and an unknown id each 404; `scale=year` from a member 404; `page=0` the first page and `page=9` of two the last.
+- [ ] A day is the person's own: an entry is on the day stored with it, in its person's zone, whatever the viewer's; today's column is the viewer's today. Test: `test/pages/team-calendar.test.ts`, "puts an Auckland colleague's Monday entry on Monday for a viewer in London, and marks the viewer's today either side of their midnight".
+- [ ] What a day is, is drawn and said, one thing a day: approved leave on its days, a half day said; a public holiday; a day not worked; a holiday before leave where both fall on a day; a request that is pending, refused, withdrawn or cancelled not shown; leave never added to a total. Test: `test/pages/team-calendar.test.ts`, "marks approved leave, a half day, a public holiday and a day not worked, a holiday first, and nothing that is not approved".
+- [ ] On the week's scale at 1280px a day of leave shows its kind in words, and at 390px and on the month's scale it does not, the kind staying in the cell's name. Browser test: `e2e/team-calendar.spec.ts`, "says the kind of leave in the cell on the week at 1280px, and in its name alone at 390px and on the month".
+- [ ] The Team field lists the teams the viewer may see, "All teams" first, and appears only where there is more than one; 51 people are two pages; each control writes what the table under "Routes" says. Tests: `test/pages/team-calendar.test.ts`, "offers a manager their teams and an owner every team", "lists 50 people a page, a page past the last the last"; `test/teams/calendar.test.ts`, "each control's address keeps and drops what it should"; browser test: `e2e/team-calendar.spec.ts`, "steps by week and by month, switches the scale, and narrows to a team".
+- [ ] What a team gave is gone on the next request. Test: `test/pages/team-calendar.test.ts`, "a manager of one team gets 404 once it is taken from them; a manager of two loses that team's rows and its `team=`; a person taken out of a team is no longer in its rows".
+- [ ] A team with nobody in it says so, in the words of the Reference. Test: `test/pages/team-calendar.test.ts`, "says a team has nobody yet, with the way to Teams".
+- [ ] The new route joins the cross-organisation 404 test of TS-009: `/app/acme/team/calendar` is in the list of `test/pages/isolation.test.ts`, whose "the page … is 404" and "the data of … is 404" then cover it; Team's tabs name it (`test/pages/team.test.ts`, "links the tabs", changed).
+- [ ] At 390px today's column is first after the names when the table opens, on the week and on the month, and the names stay in view while the days scroll. Browser test: `e2e/team-calendar.spec.ts`, "at 390px the week and the month open at today and the names stay beside the days".
+- [ ] No migration: `git diff --stat origin/main...HEAD -- migrations app/db` prints nothing.
+- [ ] `docs/navigation.md` (the Team row) describes the tab, `docs/security.md` ("Whose time") names it among the pages that show another person's leave, and `docs/product.md` says the calendar is built.
+- [ ] typecheck, lint, the tests and the browser tests pass in the pipeline.
+
+Screenshots of the week and the month, at 390px and 1280px in both schemes, go to the owner before merge.
+
+**Not in this card:** events from an outside calendar (TS-016); shifts, a rota or any planned day (TS-141); asking for, deciding or cancelling leave from the calendar (Time off and Approvals); the entries themselves as blocks on an hour axis for more than one person; a row of totals by day; people who have left; a calendar of colleagues for a member (Time off already lists their team's leave to come, TS-090); a feed or an export of the calendar.
+
+**Goldfish review (2026-12-25).** Four reviewers who had this card and nothing else each read it through one lens. What they found, and the answer, which is now in the text above:
+
+- _More than was asked._ Kept, each with its reason. Public holidays and days not worked: `leaveOfPeople` gives them with the leave, and a person's own calendar shows them, which is "the same" the second criterion asks for. Everyone the viewer sees as the default and `team=` to narrow: the tab then matches This week beside it, and one team is one choice away. A cell as a link: it is where "tracked entries" are, one press away, and it gives the keyboard something to open. Pages of 50 and a query read strictly: both are how every list of people and every view already behave (TS-113, TS-013), and the card now says they are inherited. The two widths and two schemes, and the corrected documents, are the Definition of Done. Changed: the words in a cell are tied to the scale and the 840px breakpoint, which a test can decide, and no longer to a width in pixels.
+- _Built without deciding design._ Settled: the Team field's label, first choice, order and how it applies; the scale's two links; the order and wrapping of the header's controls; the two tables of what the address takes and what each control writes; the pager's place and a page past the last; the headings "Person" and "Total", the month's day headings and the columns' widths; the half day's hatching, time on a day of leave, and one status a day in `dayStatus`'s order; the cell's name with and without a status; the row total at 0:00; that nothing ticks; where the Tab stop lands and where the arrows stop; where the table opens with and without today, and before its script runs; the one empty case and what stays around it; the tabs in full.
+- _What breaks._ Fixed: who is listed is who is a member now, each once, and the card says where a leaver's time is; a Finance person who manages a team is a sixth viewer of the role test; the viewer's own cell has a destination; the viewer's today against a colleague's later day is stated and tested; the layout's 404 comes before any 400; a focused cell is kept clear of the fixed names, which axe would not catch, and the keyboard test asserts it; the no-migration command compares with the branch's own base; the index the read relies on is named; the criterion about a team taken away now says what a manager of one team and of two each lose; a defect found by the first criterion is a blocker fixed first, and the card does not close without it.
+- _A newcomer can follow it._ The card now opens with what it adds, what is already there and what must be true before it is pulled; the dependencies are a table with where each stands; the role table says what "yes", "no" and "404" mean, and its rows no longer read from a manager's seat; the order of `by`'s five places is given; the places on the screen and the tabs are listed; each import has its purpose, `weekSheet` is named, and `periodContaining`, which nothing used, is gone.
+
+**Open decisions (owner):** two, and neither changes what is built. First, the owner's yes to the screen under "Reference for the screen" before the card is pulled; it is made of things already built and of `docs/design-direction.md`. Second, who else opens it: the card keeps to its criteria and to `docs/security.md`, "Destinations by role", so a member, and Finance who manage no team, get 404. A calendar of who is away for every member would be a new card.
 
 ### TS-065 · B22 · Deadline and lock date
 
