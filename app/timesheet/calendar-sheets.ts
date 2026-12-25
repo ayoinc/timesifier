@@ -40,11 +40,25 @@ export function monthAfter(month: Day, step: number): Day {
 	return new Date(Date.UTC(year, number - 1 + step, 1)).toISOString().slice(0, 10);
 }
 
+/** The first day of the calendar year `day` is in. */
+export function yearOf(day: Day): Day {
+	return `${day.slice(0, 4)}-01-01`;
+}
+
+/** The first day of the year `step` years after the one starting on `year`, or before it when `step` is negative. */
+export function yearAfter(year: Day, step: number): Day {
+	return `${String(Number(year.slice(0, 4)) + step).padStart(4, "0")}-01-01`;
+}
+
 /** The days a calendar shows. */
 export interface CalendarDays {
-	/** The period that holds the day, or whole periods from the one that holds the month's first day to the one that holds its last. */
+	/**
+	 * The period that holds the day; whole periods from the one that holds the
+	 * month's first day to the one that holds its last; or the calendar year's
+	 * own days, 1 January to 31 December (TS-039).
+	 */
 	days: Day[];
-	/** The first day of the month shown, on the month's scale; null on the week's. */
+	/** The first day of the month shown, on the month's scale; null on the week's and the year's. */
 	month: Day | null;
 }
 
@@ -53,6 +67,10 @@ export function calendarDays(scale: CalendarScale, date: Day, weekStartsOn: numb
 	if (scale === "week") {
 		const period = periodContaining(date, weekStartsOn);
 		return { days: daysFrom(period.startsOn, period.endsOn), month: null };
+	}
+	if (scale === "year") {
+		const first = yearOf(date);
+		return { days: daysFrom(first, addDays(yearAfter(first, 1), -1)), month: null };
 	}
 	const month = monthOf(date);
 	const first = periodContaining(month, weekStartsOn).startsOn;
@@ -249,11 +267,12 @@ export const ZOOM_GEOMETRY: Record<Zoom, { leastRows: number; slotMinutes: numbe
 	detailed: { leastRows: 15 / ROW_MINUTES, slotMinutes: 30 },
 };
 
-/** The levels of the zoom, from the farthest out: the month, the week whole, the week in detail, and the Day view. */
-export const ZOOM_LEVELS = ["month", "compact", "detailed", "day"] as const;
+/** The levels of the zoom, from the farthest out: the year, the month, the week whole, the week in detail, and the Day view. */
+export const ZOOM_LEVELS = ["year", "month", "compact", "detailed", "day"] as const;
 export type ZoomLevel = (typeof ZOOM_LEVELS)[number];
 
 export const ZOOM_LABELS: Record<ZoomLevel, string> = {
+	year: "Year",
 	month: "Month",
 	compact: "Week",
 	detailed: "Week in detail",
@@ -262,17 +281,17 @@ export const ZOOM_LABELS: Record<ZoomLevel, string> = {
 
 /** The zoom level of a calendar of `scale` at `zoom`. */
 export function zoomLevel(scale: CalendarScale, zoom: Zoom): ZoomLevel {
-	return scale === "month" ? "month" : zoom;
+	return scale === "week" ? zoom : scale;
 }
 
 /** The address of `level` around `date`: a calendar, or the Day view of `date`. */
 export function zoomPath(slug: string, level: ZoomLevel, date: Day): string {
 	if (level === "day") return dayPath(slug, date);
-	if (level === "month") return calendarPath(slug, { scale: "month", date });
+	if (level === "year" || level === "month") return calendarPath(slug, { scale: level, date });
 	return calendarPath(slug, { scale: "week", date, zoom: level });
 }
 
-/** The level one step in or out from `level`, or null past either end: there is nothing out from the month. */
+/** The level one step in or out from `level`, or null past either end: there is nothing out from the year, or in from the Day view. */
 export function zoomStep(level: ZoomLevel, step: 1 | -1): ZoomLevel | null {
 	return ZOOM_LEVELS[ZOOM_LEVELS.indexOf(level) + step] ?? null;
 }

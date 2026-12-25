@@ -12,6 +12,7 @@ import {
 	type Role,
 	seedMember,
 	seedMembership,
+	seedTeam,
 	value,
 } from "../organisations/harness";
 import { open, openData, type Person, pageBody, person, submit, textOf } from "./harness";
@@ -1190,8 +1191,20 @@ describe("the Calendar view (TS-062)", () => {
 	});
 
 	it("answers an address it cannot read with 400", async () => {
-		for (const query of ["scale=year", "zoom=huge", "scale=month&zoom=compact"]) {
+		for (const query of [
+			"scale=year&zoom=compact",
+			"zoom=year",
+			"scale=decade",
+			"scale=year&date=2026-02-30",
+			"scale=year&person=x",
+			"zoom=huge",
+			"scale=month&zoom=compact",
+		]) {
 			expect((await open(`${PAGE}?view=calendar&${query}`, ada)).status, query).toBe(400);
+		}
+		// The year is read, with a day and without one (TS-039).
+		for (const query of ["scale=year", "scale=year&date=2026-11-11"]) {
+			expect((await open(`${PAGE}?view=calendar&${query}`, ada)).status, query).toBe(200);
 		}
 	});
 
@@ -1225,6 +1238,275 @@ describe("the Calendar view (TS-062)", () => {
 		expect(await post(track({ projectId: site, start: "25:00", hours: "1" }))).toBe(400);
 		expect(await countEntries()).toBe(before);
 	});
+});
+
+describe("the month by project and the year (TS-039)", () => {
+	const MONTH = `${PAGE}?view=calendar&scale=month&date=2026-11-11`;
+	const YEAR = `${PAGE}?view=calendar&scale=year&date=2026-11-11`;
+	const AUCKLAND = "Pacific/Auckland";
+	const MONTHS = [
+		"January",
+		"February",
+		"March",
+		"April",
+		"May",
+		"June",
+		"July",
+		"August",
+		"September",
+		"October",
+		"November",
+		"December",
+	];
+
+	// Each test signs its people in first and fixes the clock after: a sign-in
+	// code is asked for and used on the clock as it runs.
+
+	/** An entry of `who` on `day` from `from` for `minutes`, on London's clock. */
+	const on = (who: Person, day: string, from: number, minutes: number, project = site) =>
+		seedEntry(who, instantAt(day, from, LONDON), instantAt(day, from, LONDON) + minutes * MINUTE, {
+			project,
+		});
+
+	/**
+	 * Ada's 2026: Build 5:00, Site 2:00 and an archived project with a code
+	 * 1:30 in November; Site 5:00 in October, an hour of it across midnight
+	 * into November and four on a day the November calendar shows; Site 1:00
+	 * in January.
+	 */
+	async function adasYear() {
+		const build = await seedProject(acme.id, "Build");
+		const old = await seedProject(acme.id, "Old", true);
+		await env.DB.prepare("update projects set code = 'OLD-1' where id = ?").bind(old).run();
+		await on(ada, "2026-11-09", 9 * 60, 120);
+		await on(ada, "2026-11-10", 9 * 60, 300, build);
+		await on(ada, "2026-11-03", 9 * 60, 90, old);
+		await on(ada, "2026-10-31", 23 * 60 + 30, 60);
+		await on(ada, "2026-10-30", 9 * 60, 240);
+		await on(ada, "2026-01-05", 9 * 60, 60);
+	}
+
+	/** The months of the year view as it writes them, each with its total: `January 2026, 1:00`. */
+	const monthsOf = (text: string, year: string) =>
+		[...text.matchAll(new RegExp(`(\\w+) ${year}, (\\d+:\\d\\d)`, "g"))].map(
+			([, month, total]) => `${month} ${total}`,
+		);
+
+	it("shows the month's totals by project under the month, most time first, an archived project named, and their total the month's", async () => {
+		const kiri = await memberOfAcme("member", "kiri@example.com");
+		await setZone(kiri, AUCKLAND);
+		await adasYear();
+		clockAt(T0);
+		const text = await textAt(MONTH);
+		expect(text).toMatch(/Month total 8:30/);
+		expect(text).toContain(
+			"By project 3 projects Build 5:00 Site 2:00 OLD-1 · Old 1:30 Month total 8:30",
+		);
+		// October's own: the hour across midnight is October's, and the days of November's first week are not.
+		expect(await textAt(`${PAGE}?view=calendar&scale=month&date=2026-10-01`)).toContain(
+			"By project 1 project Site 5:00 Month total 5:00",
+		);
+
+		// 22:00 on 30 November in London is 11:00 on 1 December in Auckland, where Kiri is.
+		const late = Date.parse("2026-11-30T22:00:00Z");
+		await seedEntry(kiri, late, late + HOUR);
+		const november = await textAt(MONTH, kiri);
+		expect(november).toContain("By project No projects");
+		expect(november).toContain("Month total 0:00");
+		expect(await textAt(`${PAGE}?view=calendar&scale=month&date=2026-12-01`, kiri)).toContain(
+			"By project 1 project Site 1:00 Month total 1:00",
+		);
+	});
+
+	it("shows a calendar year: twelve months each with its total, each project's total, and the year's", async () => {
+		await adasYear();
+		clockAt(T0);
+		const main = await mainOf(YEAR);
+		const text = textOf(main);
+		expect(main).toMatch(/<h2[^>]*>2026<\/h2>/);
+		expect(text).toMatch(/Year total 14:30/);
+		expect(monthsOf(text, "2026")).toEqual(
+			MONTHS.map(
+				(month) =>
+					`${month} ${{ January: "1:00", October: "5:00", November: "8:30" }[month] ?? "0:00"}`,
+			),
+		);
+		expect(text).toContain("Months 2026 January 2026, 1:00 1:00 February 2026, 0:00 0:00");
+		expect(text).toContain("December 2026, 0:00 0:00 Year total 14:30");
+		expect(text).toContain(
+			"By project 3 projects Site 8:00 Build 5:00 OLD-1 · Old 1:30 Year total 14:30",
+		);
+		// Each month's row leads to that month's calendar, on its first day.
+		for (const [at] of MONTHS.entries()) {
+			const month = `2026-${String(at + 1).padStart(2, "0")}-01`;
+			expect(main).toContain(`href="/app/acme?view=calendar&amp;scale=month&amp;date=${month}"`);
+		}
+		// The year's November is the month view's.
+		expect(await textAt(MONTH)).toMatch(/Month total 8:30/);
+	});
+
+	it("neither the month by project nor the year shows or counts another member's entries", async () => {
+		await adasYear();
+		const grace = await memberOfAcme("member", "grace@example.com");
+		const hers = await seedProject(acme.id, "Lighthouse");
+		await on(grace, "2026-11-09", 9 * 60, 420, hers);
+		await on(grace, "2026-03-02", 9 * 60, 60);
+		clockAt(T0);
+
+		for (const path of [MONTH, YEAR]) {
+			const adas = await textAt(path);
+			expect(adas, path).not.toContain("Lighthouse");
+			expect(adas, path).toContain("3 projects");
+		}
+		expect(await textAt(MONTH)).toMatch(/Month total 8:30/);
+		const year = await textAt(YEAR);
+		expect(year).toMatch(/Year total 14:30/);
+		expect(year).toContain("March 2026, 0:00");
+
+		expect(await textAt(MONTH, grace)).toContain(
+			"By project 1 project Lighthouse 7:00 Month total 7:00",
+		);
+		const graces = await textAt(YEAR, grace);
+		expect(graces).toContain("By project 2 projects Lighthouse 7:00 Site 1:00 Year total 8:00");
+		expect(graces).not.toContain("Build");
+	});
+
+	it.each(["owner", "admin", "Finance", "a manager", "a member"] as const)(
+		"the month by project and the year are %s's own",
+		async (kind) => {
+			const who =
+				kind === "owner"
+					? ada
+					: await memberOfAcme(
+							kind === "admin" ? "admin" : kind === "Finance" ? "finance" : "member",
+							"who@example.com",
+						);
+			if (kind === "a manager") await seedTeam(acme.id, "Design", { managers: [who.user.id] });
+			const colleague = await memberOfAcme("member", "colleague@example.com");
+			const theirs = await seedProject(acme.id, "Lighthouse");
+			await on(colleague, "2026-11-09", 9 * 60, 420, theirs);
+			await on(who, "2026-11-10", 9 * 60, 120);
+			clockAt(T0);
+
+			for (const [path, total] of [
+				[MONTH, "Month total 2:00"],
+				[YEAR, "Year total 2:00"],
+			] as const) {
+				const response = await open(path, who);
+				expect(response.status, path).toBe(200);
+				const text = textOf(await pageBody(response));
+				expect(text, path).toContain(`By project 1 project Site 2:00 ${total}`);
+				expect(text, path).not.toContain("Lighthouse");
+				expect(text, path).not.toContain("7:00");
+				// Nobody is shown another person's month or year here, whatever their role.
+				expect((await open(`${path}&person=${colleague.user.id}`, who)).status, path).toBe(400);
+			}
+			// Nothing in the year's own content changes anything.
+			const main = await mainOf(YEAR, who);
+			expect(main).toContain("Year total");
+			expect(main).not.toContain("<form");
+		},
+	);
+
+	it("opens on the year of the person's today, and marks this month in that year alone", async () => {
+		const kiri = await memberOfAcme("member", "kiri@example.com");
+		await setZone(kiri, AUCKLAND);
+		// 11:30 UTC on 31 December: half past midnight on 1 January in Auckland.
+		clockAt(Date.parse("2026-12-31T11:30:00Z"));
+		const marked = (main: string) => main.match(/aria-current="date"/g)?.length ?? 0;
+
+		const kiris = await mainOf(`${PAGE}?view=calendar&scale=year`, kiri);
+		expect(kiris).toMatch(/<h2[^>]*>2027<\/h2>/);
+		expect(textOf(kiris)).toContain("January 2027, 0:00 This month");
+		expect(textOf(kiris).match(/This month/g)).toHaveLength(1);
+		expect(marked(kiris)).toBe(1);
+
+		const adas = await mainOf(`${PAGE}?view=calendar&scale=year`, ada);
+		expect(adas).toMatch(/<h2[^>]*>2026<\/h2>/);
+		expect(textOf(adas)).toContain("December 2026, 0:00 This month");
+		expect(textOf(adas).match(/This month/g)).toHaveLength(1);
+		expect(marked(adas)).toBe(1);
+
+		// A year that does not hold today marks no month: 2027 for Ada, 2026 for Kiri.
+		for (const [who, date] of [
+			[ada, "2027-01-01"],
+			[kiri, "2026-12-31"],
+			[ada, "2025-06-01"],
+		] as const) {
+			const other = await mainOf(`${PAGE}?view=calendar&scale=year&date=${date}`, who);
+			expect(monthsOf(textOf(other), date.slice(0, 4)), date).toHaveLength(12);
+			expect(textOf(other), date).not.toContain("This month");
+			expect(marked(other), date).toBe(0);
+		}
+	});
+
+	it("says what a month and a year with no time will list", async () => {
+		clockAt(T0);
+		// The same sentence for a month past, present and to come.
+		for (const [date, name] of [
+			["2026-11-11", "November 2026"],
+			["2026-03-01", "March 2026"],
+			["2030-03-01", "March 2030"],
+		] as const) {
+			expect(await textAt(`${PAGE}?view=calendar&scale=month&date=${date}`), date).toContain(
+				`By project No projects The projects you track time to in ${name} are listed here, each with its total. Month total 0:00`,
+			);
+		}
+		for (const year of ["2026", "2030"]) {
+			const text = await textAt(`${PAGE}?view=calendar&scale=year&date=${year}-06-01`);
+			expect(text, year).toContain(
+				`By project No projects The projects you track time to in ${year} are listed here, each with its total. Year total 0:00`,
+			);
+			expect(monthsOf(text, year), year).toEqual(MONTHS.map((month) => `${month} 0:00`));
+			expect(text, year).toMatch(/Year total 0:00/);
+		}
+
+		// A month with a running entry is not empty: it is counted up to the time of the request.
+		await seedEntry(ada, T0 - 30 * MINUTE, null);
+		expect(await textAt(MONTH)).toContain("By project 1 project Site 0:30 Month total 0:30");
+		expect(await textAt(YEAR)).toContain("By project 1 project Site 0:30 Year total 0:30");
+	});
+
+	it("answers a year of 5,000 entries with totals alone", async () => {
+		// One entry of half an hour every 105 minutes from 1 January, in UTC, each with a description.
+		const first = Date.parse("2026-01-01T00:00:00Z");
+		const step = 105 * MINUTE;
+		await setZone(ada, "UTC");
+		clockAt(T0);
+		await env.DB.prepare(
+			`with recursive n(i) as (select 0 union all select i + 1 from n where i < 4999)
+			insert into time_entries (id, organisation_id, user_id, project_id, description, started_at, spent_on, ended_at, created_at, updated_at)
+			select printf('bulk-%05d', i), ?1, ?2, ?3, 'Secret ' || i, ?4 + i * ?5,
+				strftime('%Y-%m-%d', (?4 + i * ?5) / 1000, 'unixepoch'), ?4 + i * ?5 + ?6, 0, 0 from n`,
+		)
+			.bind(acme.id, ada.user.id, site, first, step, 30 * MINUTE)
+			.run();
+		expect(await countEntries()).toBe(5000);
+		const byMonth = Array.from({ length: 12 }, () => 0);
+		for (let i = 0; i < 5000; i++) {
+			const month = new Date(first + i * step).getUTCMonth();
+			byMonth[month] = (byMonth[month] ?? 0) + 30;
+		}
+		const written = (minutes: number) =>
+			`${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+
+		const page = await open(YEAR, ada);
+		expect(page.status).toBe(200);
+		const html = await pageBody(page);
+		const text = textOf(html);
+		expect(text).toMatch(/Year total 2500:00/);
+		expect(monthsOf(text, "2026")).toEqual(
+			MONTHS.map((month, at) => `${month} ${written(byMonth[at] ?? 0)}`),
+		);
+		expect(text).toContain("By project 1 project Site 2500:00 Year total 2500:00");
+
+		const answer = await openData(YEAR, ada);
+		expect(answer.status).toBe(200);
+		for (const sent of [html, await answer.text()]) {
+			expect(sent).not.toContain("Secret");
+			expect(sent).not.toContain("bulk-");
+		}
+	}, 60_000);
 });
 
 describe("an error while starting", () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { periodContaining } from "~/periods/periods";
 import { addDays, type Day, dayOf, daysFrom, instantAt, startOfDay } from "~/time/calendar";
+import { aimOf, stepsAround } from "~/timesheet/aim";
 import {
 	calendarDays,
 	daySegments,
@@ -9,6 +10,7 @@ import {
 	monthAfter,
 	monthSheet,
 	placeSegments,
+	zoomLevel,
 	zoomPath,
 	zoomStep,
 } from "~/timesheet/calendar-sheets";
@@ -300,8 +302,74 @@ describe("the calendar's address", () => {
 		});
 	});
 
+	it("is the calendar year of the day on the year's scale", () => {
+		expect(query("view=calendar&scale=year")).toEqual({
+			view: "calendar",
+			scale: "year",
+			date: null,
+			zoom: "detailed",
+		});
+		expect(query("view=calendar&scale=year&date=2026-11-11")).toMatchObject({
+			scale: "year",
+			date: "2026-11-11",
+		});
+		// 1 January to 31 December, whatever day the organisation's weeks start on.
+		for (const weekStartsOn of [0, 1, 6]) {
+			const { days, month } = calendarDays("year", "2026-11-11", weekStartsOn);
+			expect(month).toBeNull();
+			expect(days).toHaveLength(365);
+			expect([days[0], days.at(-1)]).toEqual(["2026-01-01", "2026-12-31"]);
+		}
+		const leap = calendarDays("year", "2028-02-29", 1).days;
+		expect(leap).toHaveLength(366);
+		expect([leap[0], leap.at(-1)]).toEqual(["2028-01-01", "2028-12-31"]);
+
+		const path = calendarPath("acme", { scale: "year", date: "2026-11-11", zoom: "compact" });
+		expect(path).toBe("/app/acme?view=calendar&scale=year&date=2026-11-11");
+		expect(calendarPath("acme", { scale: "year" })).toBe("/app/acme?view=calendar&scale=year");
+		expect(chosenView(new URL(path, "https://x").searchParams, 1)).toMatchObject({
+			scale: "year",
+			date: "2026-11-11",
+		});
+	});
+
+	it("steps a year at a time to its 1 January, and a month and a week as before", () => {
+		expect(
+			stepsAround(
+				"acme",
+				{ view: "calendar", scale: "year", date: "2026-11-11", zoom: "detailed" },
+				1,
+			),
+		).toEqual({
+			previous: "/app/acme?view=calendar&scale=year&date=2025-01-01",
+			next: "/app/acme?view=calendar&scale=year&date=2027-01-01",
+		});
+		expect(
+			stepsAround(
+				"acme",
+				{ view: "calendar", scale: "month", date: "2026-12-11", zoom: "detailed" },
+				1,
+			),
+		).toEqual({
+			previous: "/app/acme?view=calendar&scale=month&date=2026-11-01",
+			next: "/app/acme?view=calendar&scale=month&date=2027-01-01",
+		});
+		expect(aimOf("?view=calendar&scale=year&date=2026-11-11", "2026-12-25", 1)).toEqual({
+			view: "calendar",
+			scale: "year",
+			date: "2026-11-11",
+			zoom: "detailed",
+		});
+		expect(aimOf("?view=calendar&scale=decade", "2026-12-25", 1)).toBeNull();
+	});
+
 	it.each([
-		"view=calendar&scale=year",
+		"view=calendar&scale=year&zoom=compact",
+		"view=calendar&zoom=year",
+		"view=calendar&scale=decade",
+		"view=calendar&scale=year&date=2026-02-30",
+		"view=calendar&scale=year&date=x",
+		"view=calendar&scale=year&person=x",
 		"view=calendar&zoom=huge",
 		"view=calendar&date=2026-02-30",
 		"view=calendar&scale=month&zoom=compact",
@@ -325,8 +393,10 @@ describe("the calendar's address", () => {
 		});
 	});
 
-	it("zooms from the month to the week, the week in detail and the Day view, and back", () => {
-		expect(zoomStep("month", -1)).toBeNull();
+	it("zooms from the year to the month, the week, the week in detail and the Day view, and back", () => {
+		expect(zoomStep("year", -1)).toBeNull();
+		expect(zoomStep("year", 1)).toBe("month");
+		expect(zoomStep("month", -1)).toBe("year");
 		expect(zoomStep("month", 1)).toBe("compact");
 		expect(zoomStep("compact", 1)).toBe("detailed");
 		expect(zoomStep("detailed", 1)).toBe("day");
@@ -335,5 +405,14 @@ describe("the calendar's address", () => {
 			"/app/acme?view=calendar&date=2026-11-11&zoom=compact",
 		);
 		expect(zoomPath("acme", "day", "2026-11-11")).toBe("/app/acme?day=2026-11-11");
+		expect(zoomPath("acme", "year", "2026-11-11")).toBe(
+			"/app/acme?view=calendar&scale=year&date=2026-11-11",
+		);
+		expect(zoomPath("acme", "month", "2026-01-01")).toBe(
+			"/app/acme?view=calendar&scale=month&date=2026-01-01",
+		);
+		expect(zoomLevel("year", "detailed")).toBe("year");
+		expect(zoomLevel("month", "detailed")).toBe("month");
+		expect(zoomLevel("week", "compact")).toBe("compact");
 	});
 });

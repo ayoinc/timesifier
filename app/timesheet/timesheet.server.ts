@@ -51,6 +51,7 @@ import {
 } from "./sheets";
 import type { CalendarScale, Zoom } from "./views";
 import type { ChosenView } from "./views.server";
+import { type YearSheet, yearSheet } from "./year-sheet";
 
 /**
  * What the views of Timesheet read (TS-012a, TS-013, TS-046, TS-052, TS-056). Every
@@ -352,10 +353,16 @@ export interface CalendarData extends TimesheetBase {
 	zoom: Zoom;
 	/** The day the calendar is on: the address's, or today. */
 	date: Day;
-	/** The days shown: one period, or the periods that cover the month (`calendarDays`). */
+	/** The days shown: one period, the periods that cover the month, or the year's own days (`calendarDays`). */
 	days: Day[];
 	/** The first day of the month shown, on the month's scale. */
 	month: Day | null;
+	/**
+	 * The year's figures, on the year's scale (TS-039); null on the others. A
+	 * year is answered with its totals alone: it has no entries here, and its
+	 * locks, leave, day rules and submission are not read and are empty.
+	 */
+	year: YearSheet | null;
 	/**
 	 * The entries that start on the days shown, and those that start the day
 	 * before and may run past its midnight onto the first of them: the views
@@ -430,6 +437,34 @@ export async function timesheetData(
 			const { days, month } = calendarDays(chosen.scale, date, organisation.weekStartsOn);
 			const first = days[0] as Day;
 			const last = days.at(-1) as Day;
+			if (chosen.scale === "year") {
+				// One statement, the person's entries whose stored day is in the year,
+				// added up here: the browser is sent the totals and no entry.
+				const ofYear = await entriesOn(scope, user.id, first, last);
+				return {
+					...base,
+					view: "calendar",
+					scale: chosen.scale,
+					zoom: chosen.zoom,
+					date,
+					days,
+					month: null,
+					year: yearSheet(
+						ofYear,
+						first,
+						now,
+						projects.map((p) => p.id),
+					),
+					entries: [],
+					lockedDays: [],
+					lockReasons: {},
+					heldWeeks: [],
+					away: { days: [], expectedMinutes: 0 },
+					statuses: {},
+					rules: [],
+					submission: null,
+				};
+			}
 			const [entries, reasons, away, heldWeeks] = await Promise.all([
 				entriesOn(scope, user.id, addDays(first, -1), last),
 				lockReasonsOn(scope, user.id, days),
@@ -449,6 +484,7 @@ export async function timesheetData(
 				date,
 				days,
 				month,
+				year: null,
 				entries,
 				lockedDays: days.filter((day) => reasons.has(day)),
 				lockReasons: Object.fromEntries(reasons),
