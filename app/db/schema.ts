@@ -3413,7 +3413,9 @@ export const calendarFeeds = sqliteTable(
  * a day the working week does not work. It covers a first to a last local
  * day, both included, at up to `minutesPerDay` on each day it applies to. It
  * is decided as leave is: `status` and the columns of the decision mean what
- * they mean on `leave_requests`, and it goes with its person's membership.
+ * they mean on `leave_requests`. The person is referred to by their account,
+ * not their membership, so a request stays when they leave, as a record of
+ * overtime approved (TS-150, decision 86).
  */
 export const workRequests = sqliteTable(
 	"work_requests",
@@ -3422,7 +3424,9 @@ export const workRequests = sqliteTable(
 		organisationId: text("organisation_id")
 			.notNull()
 			.references(() => organisations.id, { onDelete: "cascade" }),
-		userId: text("user_id").notNull(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
 		/** `overtime`, `weekend`, or `holiday`: work on a public holiday (decision 52). */
 		kind: text("kind").notNull(),
 		startsOn: text("starts_on").notNull(),
@@ -3450,11 +3454,6 @@ export const workRequests = sqliteTable(
 			table.status,
 			table.startsOn,
 		),
-		foreignKey({
-			name: "work_requests_membership_fk",
-			columns: [table.organisationId, table.userId],
-			foreignColumns: [memberships.organisationId, memberships.userId],
-		}).onDelete("cascade"),
 		check("work_requests_kind_known", sql`${table.kind} IN ('overtime', 'weekend', 'holiday')`),
 		check(
 			"work_requests_status_known",
