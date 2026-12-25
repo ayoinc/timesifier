@@ -342,3 +342,37 @@ test("The list always has the words in the field, when an answer for older words
 	await expect(groups).toHaveText(["Initech"]);
 	await expect(page.getByRole("tabpanel")).not.toContainText("Website");
 });
+
+// Main run 51767459708: "pay" was typed in 26ms. The page asked for "p", the
+// next key's move ended that asking, and React drew its start and its end in
+// one render: the page saw nothing to ask again, never asked for "pay", and
+// the list stood empty. Words the page does not hold are asked for however
+// closely the keys follow each other.
+test("The list has the words in the field at whatever pace they are typed", async ({ page }) => {
+	const slug = await ownSeededOrganisation(page);
+	const projects = destinationPath(slug, "projects");
+	await openShell(page, `${projects}?q=glob`);
+	const groups = page.getByRole("tabpanel").getByRole("heading", { level: 2 });
+	const field = page.getByRole("searchbox", { name: "Search projects or clients" });
+	await expect(groups).toHaveText(["Globex"]);
+
+	// The answer for every project never comes: the page holds the answer for
+	// the words typed last, which the next words do not narrow, so each word
+	// below is asked of the server.
+	await page.route(`**${projects}.data*`, async (route) => {
+		if (new URL(route.request().url()).searchParams.has("q")) {
+			await route.continue().catch(() => undefined);
+		}
+	});
+
+	// Milliseconds between one key and the next, each tried for both words.
+	const paces = [0, 2, 4, 6, 8, 10, 3, 5, 7, 9];
+	for (const [turn, pace] of [...paces, ...paces.toReversed()].entries()) {
+		const [words, client] = turn % 2 === 0 ? ["pay", "Initech"] : ["glob", "Globex"];
+		await page.getByRole("button", { name: "Clear search" }).click();
+		await expect(page).toHaveURL(new RegExp(`${projects}$`));
+		await field.pressSequentially(words, { delay: pace });
+		await expect(groups, `"${words}" typed with ${pace}ms between keys`).toHaveText([client]);
+	}
+	await page.unrouteAll({ behavior: "ignoreErrors" });
+});
