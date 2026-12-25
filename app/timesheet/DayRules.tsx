@@ -75,7 +75,8 @@ export function RuleLine({
 			: words.text;
 	return (
 		<span
-			title={rule.closedReason ?? undefined}
+			// Cut short in a narrow column: a resting pointer reads the whole of it.
+			title={rule.closedReason ?? full}
 			className={
 				onAmber
 					? "max-w-full truncate text-label-small"
