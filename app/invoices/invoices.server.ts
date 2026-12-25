@@ -471,8 +471,10 @@ export async function deleteDraft(
 }
 
 /**
- * Issues a draft: it becomes open, and its number, issue date, due date and
- * lines are fixed from now on.
+ * Issues a draft: it becomes open, and its number, issue date, due date,
+ * lines and totals are fixed from now on. Its totals are worked out once more
+ * here, from the taxes as they are now, so what is stored is what the draft
+ * showed even when a tax's rate changed after the draft was last saved.
  */
 export async function issueInvoice(
 	scope: OrganisationScope,
@@ -482,9 +484,10 @@ export async function issueInvoice(
 ): Promise<Result<{ number: string }>> {
 	const found = await draftOf(scope, id);
 	if (!found?.ok) return found;
-	const lines = await linesOf(scope, id);
+	const [lines, taxes] = await Promise.all([linesOf(scope, id), taxesOf(scope)]);
 	if (lines.length === 0) return { ok: false, problem: "Add a line before issuing the invoice." };
-	const status = found.invoice.totalMinor === 0 ? "paid" : "sent";
+	const totals = storedTotals(totalsOf(lines, found.invoice.discountBasisPoints, taxes));
+	const status = totals.totalMinor === 0 ? "paid" : "sent";
 	await scope.batch([
 		// Recorded first, while the invoice is still a draft: two issues at once record one.
 		recordStatementWhen(
@@ -496,7 +499,9 @@ export async function issueInvoice(
 			{ before: { status: "draft" }, after: { status: "open", number: found.invoice.number } },
 			source,
 		),
-		scope.invoices.statements.update({ status }, (i) => and(eq(i.id, id), eq(i.status, "draft"))),
+		scope.invoices.statements.update({ status, ...totals }, (i) =>
+			and(eq(i.id, id), eq(i.status, "draft")),
+		),
 	]);
 	return { ok: true, number: found.invoice.number };
 }

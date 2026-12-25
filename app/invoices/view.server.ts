@@ -111,6 +111,7 @@ export async function invoiceViews(
 			discountBasisPoints: invoice.discountBasisPoints,
 			lines,
 			taxes,
+			stored: issued ? invoice : undefined,
 			after,
 			locale,
 		});
