@@ -11,6 +11,7 @@ import { accountPath, destinationPath, invitationsPath } from "../app/shell/dest
 import { newPerson, ownAddress, setName, signIn } from "./auth";
 import { SIGNED_OUT } from "./auth-state";
 import { createOrganisation } from "./organisation";
+import { FILLED_FROM, FILLED_TO, FILLED_WEEK, filledSeed } from "./zz-filled-seed";
 
 // The screenshots and measurements of the component finish audit: the gallery,
 // every signed-in destination and the public pages, at 390px and 1280px, in
@@ -30,7 +31,15 @@ import { createOrganisation } from "./organisation";
 // (`<page>-<size>-<scheme>.axe.json`), where it finds anything.
 
 const PHASE = process.env.SHOT_PHASE;
-const OUT = join(process.env.SHOT_DIR ?? join(tmpdir(), "timesifier-component-shots"), PHASE ?? "");
+/**
+ * `SHOT_SET=filled` photographs the tables and lists of an organisation with
+ * weeks of work in it (zz-filled-seed.ts), into `before2` and `after2`.
+ */
+const FILLED = process.env.SHOT_SET === "filled";
+const OUT = join(
+	process.env.SHOT_DIR ?? join(tmpdir(), "timesifier-component-shots"),
+	`${PHASE ?? ""}${FILLED ? "2" : ""}`,
+);
 /** Only the pages whose name matches, where given: `SHOT_ONLY='^(projects|team)'`. */
 const ONLY = process.env.SHOT_ONLY ? new RegExp(process.env.SHOT_ONLY) : null;
 
@@ -54,6 +63,9 @@ const DAY = "2026-11-04";
 
 const SESSION = join(tmpdir(), `timesifier-component-shots-${randomUUID()}.json`);
 let slug = "";
+/** The filled set's invoice and estimate with lines. */
+let invoice = "";
+let estimate = "";
 
 const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 const TURNSTILE_STAND_IN = `{
@@ -72,11 +84,17 @@ const TURNSTILE_STAND_IN = `{
 }`;
 
 function execute(sql: string) {
-	execFileSync(
-		"pnpm",
-		["exec", "wrangler", "d1", "execute", "DB", "--local", "--json", "--command", sql],
-		{ stdio: "pipe", encoding: "utf8" },
-	);
+	try {
+		execFileSync(
+			"pnpm",
+			["exec", "wrangler", "d1", "execute", "DB", "--local", "--json", "--command", sql],
+			{ stdio: "pipe", encoding: "utf8" },
+		);
+	} catch (error) {
+		// What D1 said, and not the whole command, which is what Node reports.
+		const said = error instanceof Error && "stdout" in error ? String(error.stdout) : "";
+		throw new Error(`The seed was refused: ${said.slice(0, 600)}`);
+	}
 }
 
 test.beforeAll(async ({ browser, baseURL }) => {
@@ -99,6 +117,15 @@ test.beforeAll(async ({ browser, baseURL }) => {
 
 	const org = `(select id from organisations where slug = '${slug}')`;
 	const user = `(select id from users where email = '${email}')`;
+	if (FILLED) {
+		const seed = filledSeed(org, user);
+		({ invoice, estimate } = seed);
+		// In parts: a command line holds only so much.
+		for (let at = 0; at < seed.statements.length; at += 150) {
+			execute(seed.statements.slice(at, at + 150).join(" "));
+		}
+		return;
+	}
 	const clients = [
 		"Harbour and Vale",
 		"Kestrel Rail",
@@ -149,91 +176,132 @@ test.beforeAll(async ({ browser, baseURL }) => {
 	);
 });
 
-/** Every page photographed: its name, and its address once the organisation is known. */
-const PAGES: [string, () => string][] = [
-	["gallery", () => "/design"],
-	["home", () => "/"],
-	["pricing", () => "/pricing"],
-	["sign-in", () => "/sign-in"],
-	["timesheet-day", () => `/app/${slug}?day=${DAY}`],
-	["timesheet-week", () => `/app/${slug}?view=week&start=${WEEK}`],
-	["timesheet-calendar", () => `/app/${slug}?view=calendar&date=${DAY}`],
-	["timesheet-history", () => `/app/${slug}?view=history`],
+const report = (view: string, group = "project") =>
+	`${destinationPath(slug, "reports")}${view}?range=custom&group=${group}&from=${FILLED_FROM}&to=${FILLED_TO}`;
+
+/** The filled set: every table and list, with rows in it. */
+const FILLED_PAGES: [string, () => string][] = [
+	["expenses", () => `${destinationPath(slug, "expenses")}?week=${FILLED_WEEK}`],
 	["time-off", () => destinationPath(slug, "time-off")],
-	["expenses", () => destinationPath(slug, "expenses")],
-	["team", () => `${destinationPath(slug, "team")}?week=${WEEK}`],
-	["invitations", () => invitationsPath(slug)],
+	["time-off-requests", () => `${destinationPath(slug, "time-off")}?show=requests`],
+	["tasks", () => destinationPath(slug, "tasks")],
 	["clients", () => destinationPath(slug, "clients")],
 	["projects", () => destinationPath(slug, "projects")],
-	["tasks", () => destinationPath(slug, "tasks")],
+	["projects-filtered-empty", () => `${destinationPath(slug, "projects")}?q=zzzz`],
+	["team", () => `${destinationPath(slug, "team")}?week=${FILLED_WEEK}`],
+	["members", () => `/app/${slug}/team/members`],
 	["invoices", () => destinationPath(slug, "invoices")],
-	["estimates", () => destinationPath(slug, "estimates")],
-	["approvals", () => `${destinationPath(slug, "approvals")}?week=${WEEK}`],
+	["invoices-uninvoiced", () => `${destinationPath(slug, "invoices")}/uninvoiced`],
+	["invoices-recurring", () => `${destinationPath(slug, "invoices")}/recurring`],
+	["invoices-retainers", () => `${destinationPath(slug, "invoices")}/retainers`],
+	["invoices-reports", () => `${destinationPath(slug, "invoices")}/reports?report=receivables`],
 	[
-		"reports",
-		() =>
-			`${destinationPath(slug, "reports")}?range=custom&group=project&from=${WEEK}&to=${WEEK_END}`,
+		"invoices-reports-invoiced",
+		() => `${destinationPath(slug, "invoices")}/reports?report=invoiced`,
 	],
+	["invoice", () => `${destinationPath(slug, "invoices")}/${invoice}`],
+	["estimates", () => destinationPath(slug, "estimates")],
+	["estimate", () => `${destinationPath(slug, "estimates")}/${estimate}`],
+	["approvals", () => `${destinationPath(slug, "approvals")}?week=${FILLED_WEEK}`],
+	["reports", () => report("")],
+	["reports-client", () => report("", "client")],
+	["reports-day", () => report("", "day")],
 	["dashboards", () => destinationPath(slug, "dashboards")],
 	["activity", () => destinationPath(slug, "activity")],
-	["integrations", () => destinationPath(slug, "integrations")],
-	["settings", () => destinationPath(slug, "settings")],
-	["account", () => accountPath(slug)],
+	["timesheet-week", () => `/app/${slug}?view=week&start=${FILLED_WEEK}`],
+	["timesheet-calendar", () => `/app/${slug}?view=calendar&date=2026-12-09`],
+	["timesheet-calendar-month", () => `/app/${slug}?view=calendar&scale=month&date=2026-12-09`],
 ];
 
+/** Every page photographed: its name, and its address once the organisation is known. */
+const PAGES: [string, () => string][] = FILLED
+	? FILLED_PAGES
+	: [
+			["gallery", () => "/design"],
+			["home", () => "/"],
+			["pricing", () => "/pricing"],
+			["sign-in", () => "/sign-in"],
+			["timesheet-day", () => `/app/${slug}?day=${DAY}`],
+			["timesheet-week", () => `/app/${slug}?view=week&start=${WEEK}`],
+			["timesheet-calendar", () => `/app/${slug}?view=calendar&date=${DAY}`],
+			["timesheet-history", () => `/app/${slug}?view=history`],
+			["time-off", () => destinationPath(slug, "time-off")],
+			["expenses", () => destinationPath(slug, "expenses")],
+			["team", () => `${destinationPath(slug, "team")}?week=${WEEK}`],
+			["invitations", () => invitationsPath(slug)],
+			["clients", () => destinationPath(slug, "clients")],
+			["projects", () => destinationPath(slug, "projects")],
+			["tasks", () => destinationPath(slug, "tasks")],
+			["invoices", () => destinationPath(slug, "invoices")],
+			["estimates", () => destinationPath(slug, "estimates")],
+			["approvals", () => `${destinationPath(slug, "approvals")}?week=${WEEK}`],
+			[
+				"reports",
+				() =>
+					`${destinationPath(slug, "reports")}?range=custom&group=project&from=${WEEK}&to=${WEEK_END}`,
+			],
+			["dashboards", () => destinationPath(slug, "dashboards")],
+			["activity", () => destinationPath(slug, "activity")],
+			["integrations", () => destinationPath(slug, "integrations")],
+			["settings", () => destinationPath(slug, "settings")],
+			["account", () => accountPath(slug)],
+		];
+
 /** What is opened over a page before one more picture: a sheet, a dialog or a menu. */
-const OVERLAYS: [string, () => string, (page: Page) => Promise<void>][] = [
-	[
-		"sheet-track-time",
-		() => `/app/${slug}?day=${DAY}`,
-		async (page) => {
-			await page
-				.getByRole("main")
-				.getByRole("button", { name: /Track time/ })
-				.first()
-				.click();
-			await expect(page.getByRole("dialog")).toBeVisible();
-		},
-	],
-	[
-		"sheet-create-project",
-		() => destinationPath(slug, "projects"),
-		async (page) => {
-			await page
-				.getByRole("button", { name: /Create (a )?project/ })
-				.first()
-				.click();
-			await expect(page.getByRole("dialog")).toBeVisible();
-		},
-	],
-	[
-		"sheet-invite",
-		() => invitationsPath(slug),
-		async (page) => {
-			await page.getByRole("button", { name: "Invite a person" }).first().click();
-			await expect(page.getByRole("dialog")).toBeVisible();
-		},
-	],
-	[
-		"dialog-delete-organisation",
-		() => destinationPath(slug, "settings"),
-		async (page) => {
-			await page.getByRole("button", { name: "Delete organisation" }).first().click();
-			await expect(page.getByRole("dialog")).toBeVisible();
-		},
-	],
-	[
-		"gallery-menu",
-		() => "/design",
-		async (page) => {
-			await page
-				.getByRole("button", { name: /menu|More|Actions/i })
-				.first()
-				.click();
-			await expect(page.getByRole("menu")).toBeVisible();
-		},
-	],
-];
+const OVERLAYS: [string, () => string, (page: Page) => Promise<void>][] = FILLED
+	? []
+	: [
+			[
+				"sheet-track-time",
+				() => `/app/${slug}?day=${DAY}`,
+				async (page) => {
+					await page
+						.getByRole("main")
+						.getByRole("button", { name: /Track time/ })
+						.first()
+						.click();
+					await expect(page.getByRole("dialog")).toBeVisible();
+				},
+			],
+			[
+				"sheet-create-project",
+				() => destinationPath(slug, "projects"),
+				async (page) => {
+					await page
+						.getByRole("button", { name: /Create (a )?project/ })
+						.first()
+						.click();
+					await expect(page.getByRole("dialog")).toBeVisible();
+				},
+			],
+			[
+				"sheet-invite",
+				() => invitationsPath(slug),
+				async (page) => {
+					await page.getByRole("button", { name: "Invite a person" }).first().click();
+					await expect(page.getByRole("dialog")).toBeVisible();
+				},
+			],
+			[
+				"dialog-delete-organisation",
+				() => destinationPath(slug, "settings"),
+				async (page) => {
+					await page.getByRole("button", { name: "Delete organisation" }).first().click();
+					await expect(page.getByRole("dialog")).toBeVisible();
+				},
+			],
+			[
+				"gallery-menu",
+				() => "/design",
+				async (page) => {
+					await page
+						.getByRole("button", { name: /menu|More|Actions/i })
+						.first()
+						.click();
+					await expect(page.getByRole("menu")).toBeVisible();
+				},
+			],
+		];
 
 async function withPage(
 	browser: Browser,
@@ -485,7 +553,8 @@ for (const size of ["d", "m"] as const) {
 				for (const [name, to] of PAGES) {
 					if (ONLY && !ONLY.test(name)) continue;
 					await attempt(`${name} ${size} ${scheme}`, async () => {
-						await page.goto(to());
+						const answer = await page.goto(to());
+						if (answer && answer.status() >= 400) throw new Error(`${to()}: ${answer.status()}`);
 						await settle(page);
 						await page.screenshot({
 							path: join(OUT, `${name}-${size}-${scheme}.png`),

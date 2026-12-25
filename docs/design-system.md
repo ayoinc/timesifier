@@ -178,6 +178,8 @@ Where a component departs from those files:
 
 Where a row or a heading's cell holds one link and nothing else to press, the row is the link's target: `relative` on the row and `after:absolute after:inset-0` on the link. History's periods, the Week grid's days and the pricing page's capabilities do this. The Week grid's first column sticks to the start of its frame while the days scroll past it.
 
+A `LedgerRow` in a narrow sheet never squeezes its text between a figure and an action: with both, the action goes under, at the row's end; with no figure the text keeps 12rem, so two actions go under and one stays beside. A row that leads to a page of its own links its title with `TEXT_LINK`, and its state stands in `aside`, as an invoice's does. A date in a row is said with its month (`formatDay(day)`); the short form is for a column that has the month above it. A tab's label stays on one line.
+
 State is read from the attributes React Aria sets (`data-hovered`, `data-pressed`, `data-focus-visible`, `data-selected`, `data-disabled`, `data-invalid`), with Tailwind's `data-…:` variants. Checkbox, Switch, RadioGroup and Select are built on React Aria's hooks and set the same attributes themselves; `docs/security.md` says why.
 
 ### State from another element
