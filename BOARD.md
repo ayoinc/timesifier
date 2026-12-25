@@ -980,6 +980,303 @@ Asked for by the owner on 2026-12-24 ("multiple select drags for time logging").
 
 Screenshots at 390px and 1280px in both schemes go to the owner before merge.
 
+**Before the first charge, and then any kind of organisation (the owner's journey plan, accepted 2026-12-25).** The plan is `research/journey/README.md` in the notes, with `launch-audit.md` beside it. It asks for five things before an organisation is first charged, which are TS-162 to TS-166, and then for sign-up to ask how the organisation works (TS-167) and for sites, clocking and the location check as settings that are off until chosen (TS-140, TS-143a, TS-143b and TS-145, from `research/workforce/attendance.md` §6, whose numbers they keep). Each card below is refined, and the owner approves its screen, before it enters Ready.
+
+The order of build:
+
+1. **TS-160** (in progress) merges first. TS-162, TS-164, TS-165 and TS-166 change files it changes, and its migrations `0053` and `0054` are the open ones.
+2. **TS-163** (the rehearsed restore) may be built now, beside TS-160: it changes no file TS-160 changes.
+3. After TS-160, **TS-166** (company mail), with **TS-164** (the alert) beside it. They share no file but `docs/operations.md`, where each has its own section.
+4. After TS-166, **TS-162** (the terms) and **TS-165** (help) side by side: the terms name the legal address and the help page the support address, both from TS-166. TS-162 carries the one migration open at that time.
+5. **No organisation is charged until TS-160 and TS-162 to TS-166 are Done.**
+6. After TS-162, **TS-167** (sign-up asks how the organisation works), since both change `/app/new`. **TS-140** (sites) may be built beside it, and so may TS-151 (`times_from`, pull request #137), which TS-143a needs.
+7. After TS-140 and TS-151, **TS-143a** (clocking and breaks).
+8. After TS-143a, **TS-145** (the location check). **TS-143b** (clocking against a published shift) waits for TS-141 and TS-142, which come onto this board with the rota.
+
+At most one open pull request carries a migration (`docs/ways-of-working.md`): TS-160, then TS-162, TS-140, TS-143a and TS-145 in that order, each numbered by the integrator when it is pulled.
+
+**Open decisions (owner) that belong to no one card:** the price of a seat for a person who only clocks in (the plan settles it in principle); and the terms' sentence "Every plan has every part of Timesifier", which changes before clocking or the location check is sold apart from a plan. Until the owner decides both, TS-140, TS-143a and TS-145 are in every plan.
+
+### TS-162 · The terms say what an organisation and the company owe each other when money changes hands
+
+Asked for by the journey plan: "Terms before charging: add the commercial clauses first" (settled; the wording is the owner's).
+
+**The wording needs the owner's sign-off, or a solicitor's, before this card merges.** A builder drafts each clause from the decisions below and marks the pull request as a draft until the owner has written "wording approved" on it. Nothing here is legal advice, and no criterion below is ticked on the builder's wording alone.
+
+**Depends on:** TS-160 (its Price section and the terms' version of 25 December 2026 are the text this card adds to), TS-166 (the legal address the terms name).
+**Reference for the screen:** `/terms` as built (`Document` and `DocumentSection`), and the ask an owner sees in Workspace settings for a new version of the data processing agreement (TS-105), which this card repeats for the terms.
+**Owns:** `app/routes/terms.tsx`, a new `app/organisations/terms.server.ts`, `app/routes/app/settings.tsx` and `app/routes/app/new.tsx` (the acceptance only), `app/db/schema.ts` and one migration, `test/documents.test.ts`, `test/claims.test.ts`, `test/organisations/terms-acceptance.test.ts`, a new `e2e/terms-acceptance.spec.ts`.
+**Interfaces:** gives `TERMS_VERSION` (a date and its words, as `DPA_VERSION` is) and `termsToAccept(organisationId)`; takes `NOTICE_DAYS`, `PLAN_DETAILS` and `VAT_WORDS` from `app/plans/plans.ts` and `LEGAL_EMAIL` from TS-166.
+**Tables:** `organisations` gains `terms_version` (text), `terms_accepted_at` (timestamp) and `terms_accepted_by` (a user, set to null when that account is deleted), as `dpa_version` and its two columns are (decision 60). The migration only adds.
+**What TS-160 already says, and this card does not repeat:** a plan renews until an owner cancels; cancelling runs to the end of the period paid for; a cancelled or unpaid organisation is on Free with nothing deleted; no charge before `NOTICE_DAYS` days' notice; payment is taken by Stripe.
+**Open decisions (owner):**
+
+- Liability: the cap (proposed: what the organisation paid in the twelve months before the claim, and £100 for an organisation on Free) and what is left out (proposed: loss of profit, loss of business and indirect loss). Whatever the choice, the terms say that nothing limits liability for death or personal injury caused by negligence, for fraud, or for anything the law does not let a company limit.
+- Whether the terms say they are for organisations acting in business and not for consumers. If consumers may buy, the refund and cancellation clauses must follow consumer law, and a solicitor writes them.
+- Refunds: proposed, none for the part of a month or year left after cancelling; a charge made in error is refunded in full; a yearly plan cancelled within 14 days of its first payment is refunded in full.
+- Price changes: proposed, `NOTICE_DAYS` days' notice by email to every owner, taking effect at the next renewal and never inside a period already paid for.
+- What happens to an organisation's data after cancelling: today nothing is deleted and the organisation stays on Free. Whether an organisation left unused is ever deleted, and after how long, is open; until decided the terms say what the code does.
+- Whether Checkout is refused until an owner has accepted this version (proposed: yes, since the charge rests on these clauses).
+- Whether the terms state a level of service. Proposed: they promise none, and point to the status page.
+- Non-payment: TS-160 moves an unpaid organisation to Free. Whether anything more is said (interest, suspension) is open; proposed, nothing more.
+
+- [ ] `/terms` has a section on liability (`#liability`) that states the cap and the exclusions the owner chose, and the sentence on what is never limited (`test/documents.test.ts`, "the terms limit liability, and say what is never limited").
+- [ ] `/terms` has a section on the law (`#law`): the law of England and Wales governs the terms, and the courts of England and Wales decide a dispute (`test/documents.test.ts`, "the terms name the law and the courts of England and Wales").
+- [ ] `/terms` has a section on refunds (`#refunds`) that states each case the owner chose, and no page promises a refund the section does not (`test/claims.test.ts`, "every sentence about a refund on a public page is the terms' own").
+- [ ] The Price section says how a price change is told: to whom, how many days ahead, from the same constant the notice is sent by, and that it never applies inside a period already paid for (`test/documents.test.ts`, "the terms' Price section says what the pricing page says, from the same prices", extended).
+- [ ] "Your data, and leaving" says what an organisation keeps, may export and may delete after it cancels, and each statement is held to the code that does it (`test/claims.test.ts`, "what the terms say happens to data after cancelling is what the plan and the export do").
+- [ ] The terms' version is `TERMS_VERSION`, with this card's date, shown under the title beside the date of the first version (`test/documents.test.ts`).
+- [ ] Creating an organisation sends the version of the terms the page showed, and a page showing an older version is refused and told to read it again, as for the agreement (`test/organisations/terms-acceptance.test.ts`, "creating an organisation").
+- [ ] While an organisation's `terms_version` is not this one, each of its owners is asked in Workspace settings to accept, with a link to `/terms`; one owner's acceptance ends the ask for all of them and is recorded once with who, when and which version; an admin, Finance, a manager or a member is answered as for any owner-only action (`test/organisations/terms-acceptance.test.ts`, "the ask in Workspace settings", by role, by the browser and by script).
+- [ ] The activity log has a `terms.accepted` record of each acceptance, naming the version (`test/organisations/terms-acceptance.test.ts`, "the activity log").
+- [ ] If the owner decides so: Checkout, and a change of plan or seats, is refused with a sentence and a link while the organisation has not accepted this version (`test/plans/payment.test.ts`, "terms not accepted").
+- [ ] Every owner of an organisation that exists when this version goes live is told once by email and in the bell that the terms have changed, with a link to what changed (`test/notifications/events.test.ts`, the new kind by role).
+- [ ] `e2e/terms-acceptance.spec.ts`: "an owner reads the new terms and accepts them in Workspace settings", by keyboard, with axe at 390px and 1280px in both schemes; screenshots of `/terms` (the new sections) and of the ask go to the owner.
+- [ ] The owner's, or a solicitor's, sign-off of the wording is recorded on this card with its date and who gave it.
+- [ ] `docs/decisions.md` has an entry for the clauses and for accepting the terms by version; `docs/security.md` lists the three columns.
+
+### TS-163 · A restore of the production database has been done once, timed, and written down
+
+Asked for by the journey plan: "Backups before the first charge: rehearse one restore and write the runbook" (settled). TS-022a's first criterion, the rehearsal in place on the preview database, stays on that card; this card is the export of production into a scratch database. TS-022b (a nightly copy) is not part of it.
+
+**Depends on:** nothing that is not built.
+**Owns:** `docs/operations.md` (a new section, "Restoring the database"), `docs/architecture.md` (the recovery time), `app/routes/security.tsx` and `test/claims.test.ts` (what `/security` may say once a restore is rehearsed), a new `scripts/restore-check.ts` and its test.
+**Interfaces:** gives the runbook, and `scripts/restore-check.ts`, which compares two databases and prints one line a check; takes the database ids from the deployment's variables, never from the repository.
+**Who may:** only a platform owner who holds the Cloudflare account's access to D1, on their own machine. Not the pipeline, not a builder's session, and nobody against the production database in place: the rehearsal only reads production.
+**Open decisions (owner):** the recovery time the pages state (TS-022a proposes one hour; this card measures it); whether a rehearsal is repeated on a schedule (proposed: every six months and after any change to how the database is deployed).
+
+- [ ] The runbook's steps have been followed once, by the owner, from a clean terminal: note the Time Travel bookmark of production (`wrangler d1 time-travel info`), export production (`wrangler d1 export … --remote`), create a scratch database named for the day, import the export into it, run the checks, delete the scratch database and the export file. The date is on this card.
+- [ ] The runbook says what an export does to the live database while it runs, checked against Cloudflare's documentation on the day and linked with that date, and the hour at which the rehearsal ran.
+- [ ] `scripts/restore-check.ts` proves the copy: every table of `migrations/meta/_journal.json`'s last snapshot exists; the row count of every table in the scratch database equals production's at the bookmark; the applied migrations are the same list; a foreign-key check of the scratch database finds nothing; and the sum of minutes and the count of entries of one named organisation are equal in both. Its output for the rehearsal is on this card (`scripts/restore-check.test.ts` runs it against two local databases, one with a row removed, and it fails on that one).
+- [ ] The runbook records the time each step took and the total, from the decision to restore to the checks passing, and the size of the export.
+- [ ] `docs/architecture.md` states the recovery point (any minute of the last 30 days, by Time Travel) and the recovery time measured here, in place of a proposal.
+- [ ] The export holds personal data: the runbook says it is written only to the runner's encrypted disk, is never committed, uploaded or sent, and is deleted with the scratch database at the end; the last step is a command that shows neither exists.
+- [ ] The runbook has a second part, "Restoring for real": who decides, the Time Travel restore in place to a bookmark, what is lost after that minute, how the Worker is kept from writing meanwhile, and how the result is checked with the same script. It says which of its steps were rehearsed and which were not.
+- [ ] `/security` says a restore was rehearsed, with the date from one constant, and no longer says none has been (`test/claims.test.ts`, "both pages state the restore window from one constant…", changed to read this card's first criterion).
+- [ ] `docs/security.md`, "Known gaps and accepted risks", says that the only copy of the data is still the database's own history until TS-022b.
+
+### TS-164 · An error in production reaches the company within minutes, with no personal data in it
+
+Asked for by the journey plan: "one rehearsed restore and an alert on errors". The lines the Worker writes for monitors, and the owner's steps for Cloudflare Monitors, are TS-107's (`docs/operations.md`); the alert of TS-022a's fourth criterion is this card's and is ticked there with this card's evidence.
+
+**Depends on:** TS-160 (the webhook whose failures are counted).
+**Owns:** `app/entry.server.tsx`, `workers/scheduled.ts`, `app/routes/api.stripe.webhook.ts` (the log line only), `app/auth/email.server.ts` (the log line only), `docs/operations.md` ("Lines the Worker writes for monitors" and "Owner: Cloudflare Monitors"), a new `test/alerts.test.ts`.
+**Interfaces:** gives four log lines of fixed shape that monitors count; takes TS-166's alerts address as the destination. Built before TS-166, it uses the platform owner's address and TS-166 moves it.
+**What counts:**
+
+| What happened | The line | Alert when |
+| --- | --- | --- |
+| An error nothing caught, on the server | `error: <Name> at <route pattern>` (as now) | 1 or more in 5 minutes |
+| A scheduled run that threw | `scheduled: <duty> failed: <Name>` | 1 or more in 5 minutes |
+| A Stripe event the webhook could not handle | `webhook: stripe <event type> failed: <Name>` | 1 or more in 5 minutes |
+| An email that was not sent | `email: send failed` (as now) | 1 or more in 5 minutes |
+| Requests answered 5xx | Cloudflare's own count | more than 5% over 5 minutes |
+
+**Open decisions (owner):**
+
+- Where it goes. Proposed: an email to the company's alerts address, sent by Cloudflare Monitors on Workers Logs, because an alert the Worker sent itself would be silent when the Worker or its mail is what failed. Whether it also reaches a phone some other way is open.
+- A scheduled run that never starts writes no line, so nothing above notices it. Proposed: a row in `docs/security.md`, "Known gaps and accepted risks", until a customer depends on a scheduled duty to the hour.
+- The thresholds in the table are proposals.
+
+- [ ] Each of the four lines is written exactly once for its event, in exactly the shape above, and holds no email address, name, organisation name or slug, id of a person, entry description, token, or text of an error's message: a test raises each failure with such values in play and searches every line written (`test/alerts.test.ts`, one test a line).
+- [ ] A scheduled duty that throws does not stop the duties after it, and the run still writes its line (`test/scheduled/duties.test.ts`, "a duty that throws").
+- [ ] A Stripe event whose handling throws is answered 500 so that Stripe sends it again, writes its line once, and changes nothing (`test/plans/payment.test.ts`, "the webhook", "a handler that throws").
+- [ ] The error line gains the stack without its message line, and a request id, as TS-022a asks, and the same test searches it.
+- [ ] Owner: the five monitors exist in Cloudflare with the thresholds above and the destination chosen; `docs/operations.md` lists each with its filter. Each has been triggered once on purpose in production and its email arrived; the five dates are on this card.
+- [ ] The alert's email, as received, holds nothing but the monitor's name, the count and the time: one received alert is pasted on this card.
+- [ ] `docs/operations.md` says who hears an alert, what they do first for each of the five, and who hears it when that person is away.
+
+### TS-165 · A person finds help, and knows how soon they will be answered
+
+Asked for by the journey plan: "Support promise: help pages and a stated answer time" (leaning; the owner confirms). TS-050's two criteria are in this card, which replaces it.
+
+**Depends on:** TS-166 (the support address).
+**Reference for the screen:** the public pages as built (`BuyerPage`, as `/contact`); none approved for the help pages yet. The owner approves a sketch at 390px and 1280px before this card enters Ready.
+**Owns:** new `app/routes/help.tsx` and `app/routes/help.$topic.tsx`, a new `app/landing/help.ts` (the topics and the answer time), `app/landing/Site.tsx` (the footer), `app/shell/ProfileMenu.tsx`, `app/routes/contact.tsx`, `app/routes.ts`, the sitemap, `test/claims.test.ts`, a new `e2e/help.spec.ts`, `docs/navigation.md`.
+**Interfaces:** gives `HELP_PATH` and `ANSWER_TIME`, one constant that every page stating the time reads; takes `SUPPORT_EMAIL` from TS-166.
+**Routes:** `/help` (the topics) and `/help/<topic>` (one topic). Public, no session read, no script beyond the pages' own, no form.
+**Open decisions (owner):**
+
+- The answer time. Proposed: "We answer within two working days", with working days said to be Monday to Friday in England, bank holidays apart. The owner alone answers today, so the time must hold when they are away.
+- Whether support is by email only (proposed), as `/contact` is by the owner's earlier answer, or also by a form.
+- Whether paying plans are promised a shorter time than Free.
+
+- [ ] `/help` lists a topic for each flow of `docs/navigation.md`, "Flows", that is built: first sign-in, tracking time, submitting a week, approving or returning, a report and its export, inviting a person; and for paying: choosing a plan, changing seats, cancelling, and what happens to data (`test/claims.test.ts`, "the help pages cover each built flow").
+- [ ] Each topic's steps name controls by the words on the page they describe: a test reads each quoted label against the route it names, so a renamed button fails it (`test/claims.test.ts`, "every control a help page names exists").
+- [ ] `/help` and `/contact` state the answer time and the support address from `ANSWER_TIME` and `SUPPORT_EMAIL`, and no other page or email states a different time (`test/claims.test.ts`, "the answer time is said once").
+- [ ] The public footer links to Help beside Contact, and the profile menu of the signed-in application links to it on every page (`test/claims.test.ts`, "the sitemap lists exactly the public pages, which link to one another and nowhere else"; `test/pages/destinations.test.ts`).
+- [ ] A person reporting a problem is told what to include, and told not to send passwords, sign-in codes or other people's personal data.
+- [ ] The mail a person sends to the support address arrives in the company's mailbox: one message sent from outside on the day of the deploy, its arrival time on this card.
+- [ ] `e2e/help.spec.ts`: "a signed-in person opens Help from the profile menu and reads how to submit a week", by keyboard, with axe at 390px and 1280px in both schemes; screenshots go to the owner.
+- [ ] `docs/operations.md` says who answers support mail, how the answer time is kept when they are away, and where a report of a security weakness or a data request goes instead.
+
+### TS-166 · The company's mail is in a company mailbox, under an agreement
+
+Asked for by the journey plan: "company mail out of the personal mailbox". Since 27 November 2026 every address at the company's domain is forwarded to a personal Gmail account with no processing agreement (TS-127, decision 80). This card ends that, and gives support and legal their own addresses.
+
+**Depends on:** TS-160 (it changes the same sub-processor rows and the agreement's version). The owner's choice of mailbox, below, is made before the card enters Ready.
+**Reference for the screen:** `/contact`, `/security` and `/dpa` as built; the rows change, the layout does not.
+**Owns:** `app/landing/Site.tsx` (the addresses and `OUTSIDE_LINKS`), `app/landing/trust.tsx` (the sub-processors and `DPA_VERSION`), `app/routes/contact.tsx`, `app/routes/privacy.tsx`, `app/routes/dpa.tsx`, `app/routes/security.tsx`, `docs/security.md`, `docs/operations.md` ("The domain's mail and certificate records"), `docs/decisions.md`, `test/claims.test.ts`, `test/documents.test.ts`.
+**Interfaces:** gives `SUPPORT_EMAIL` (`support@`) and `LEGAL_EMAIL` (`legal@`) on the company's domain, beside `HELLO_EMAIL`, `PRIVACY_EMAIL` and `SECURITY_EMAIL`, and an alerts address held in the deployment's settings, not in the code.
+**Open decisions (owner):**
+
+- Which mailbox. Cloudflare has no mailbox product, so this is a service outside Cloudflare, as Gmail is now. It must offer a data processing agreement and say where it stores mail. Decision 80 chose Gmail to avoid a subscription; this reverses it and costs one.
+- Whether the platform owners' sign-in addresses (`PLATFORM_OWNERS`) move to the company's domain too. Proposed: yes, so that no part of running the service rests on a personal account.
+- The Reply-To of the application's messages. Proposed: `support@`. Today there is none, and a reply goes to an address nobody reads.
+- The data processing agreement promises 30 days' notice of a new sub-processor. Any organisation that has accepted the agreement by then is owed that notice before the new mailbox receives its mail, which sets the earliest day of the switch.
+
+- [ ] Mail to `hello@`, `privacy@`, `security@`, `support@`, `legal@` and the alerts address arrives in the company's mailbox and no longer in a personal one: Email Routing's catch-all to the personal address is removed. One message to each, sent from outside, with its arrival time on this card (`dig +short MX`, and the routing rules as listed in `docs/operations.md`).
+- [ ] `/security`, `/dpa` and `/privacy` name the new host of the company's mailbox with its agreement and where it stores mail, and none says Gmail, consumer terms, or that there is no processing agreement (`test/claims.test.ts`, "the company's mail is kept under a processing agreement on every page that says who handles it", replacing TS-127's test; "the sub-processors on /security and /dpa are the ones the notice names…").
+- [ ] `DPA_VERSION` is this card's date; owners who accepted an earlier version are asked again, and were told 30 days before the switch, or the card records that no organisation had accepted (decision 60's rule; `test/documents.test.ts`).
+- [ ] `/contact` lists `support@` for a problem with the product and `legal@` for the terms, notices and anything formal, beside the three addresses it has; `/terms` names `legal@` for notices once TS-162 is built.
+- [ ] Every message the application sends carries the Reply-To the owner chose, set in the platform's brand; a reply to a sign-in code, sent on the day of the deploy, arrives in the company's mailbox (`test/notifications/mail.test.ts` for the header; the arrival time on this card).
+- [ ] No file in the repository holds a personal mail address: `docs/security.md`'s example for `PLATFORM_OWNERS` names a placeholder, and a test searches the tracked files for an address at a free mail provider (`test/node/`, a new test using `app/organisations/free-mail.ts`'s list).
+- [ ] The alert contacts of UptimeRobot, Cloudflare Monitors (TS-107, TS-164) and Stripe, and the contact addresses of the Cloudflare, GitHub, Stripe and registrar accounts, are company addresses: `docs/operations.md` lists each account and the address it holds, checked by the owner on a date on this card.
+- [ ] The mail already in the personal mailbox that concerns the company is moved or deleted, and the owner records on this card which, and when.
+- [ ] `docs/decisions.md` has an entry that replaces decision 80, with the options, their cost and the choice; `docs/security.md`, "Known gaps and accepted risks", loses the mailbox's row.
+
+### TS-167 · Sign-up asks how the organisation works, and sets it up that way
+
+The owner's instruction of 2026-12-25, and the journey plan's fourth step: "ask a few questions as sign-up does now, each only presetting a setting that can be changed". `/app/new` already asks how the organisation works (client projects, internal work or both; TS-115a) and who tracks to a project (TS-115c). This card adds the questions whose settings exist today. A question whose setting is not built joins the form in the card that builds the setting: sites in TS-140, clocking in TS-143a, the location check in TS-145, shifts with TS-141.
+
+**Depends on:** TS-162 (both change `/app/new`); TS-115a, TS-097, TS-095 (the settings it presets; built).
+**Reference for the screen:** `/app/new` as built: one page, radio groups under the name, one filled button. The owner approves the page with its new questions at 390px and 1280px before this card enters Ready.
+**Owns:** `app/routes/app/new.tsx`, `app/workspace/general.server.ts` (`startWorkModel` and what it is given), a new `app/workspace/start.ts` (each question, its answers, and the settings each answer writes), `test/organisations/create.test.ts`, a new `test/workspace/start.test.ts`, `e2e/auth-journeys.spec.ts`, `docs/navigation.md` ("Flows", first sign-in).
+**Interfaces:** gives `START_QUESTIONS`, a list other cards add a question to: each entry names its question, its answers, the default, and the columns each answer writes. It writes only through the functions Workspace settings already uses, so no setting has two writers.
+**The questions:**
+
+| Question | Answers (the default first) | What it presets |
+| --- | --- | --- |
+| How do you work? (as now) | Client projects; internal work; both | `work_model`, and who tracks to a project |
+| Which days do people work? | Monday to Friday; some weekends too; every day | The default work schedule's week (TS-097), and `non_working_days` |
+| Do people work overtime? | No; yes; yes, when it is approved | `overtime_policy`: `none`, `allowed`, `approval` |
+| Fixed hours or shifts? (from TS-141) | Fixed hours; shifts | `rota` |
+| Do people work at sites? (from TS-140) | No; yes | `sites` |
+| Do people clock in and out? (from TS-143a) | No; yes | `clocking` and `clocking_from` |
+| Check location at clock-in? (from TS-145) | No; yes | Nothing: the answer opens the setting after sign-up, where an owner must confirm the assessment first |
+
+**Open decisions (owner):**
+
+- "Fixed hours or shifts" has no setting to preset until the rota (TS-141) is on this board. Proposed: it is not asked until then, so that no question is asked whose answer changes nothing.
+- The words of each question and answer, and their order.
+- Whether an organisation that already exists is ever asked. Proposed: no; its settings are where they have always been.
+
+- [ ] Every question has its default chosen, and the defaults are today's: an organisation created with only a name is set exactly as one is today (`test/organisations/create.test.ts`, "the defaults change nothing", comparing every column of `organisations` and the default schedule).
+- [ ] Each answer writes exactly the settings the table names and no other, through the function Workspace settings uses (`test/workspace/start.test.ts`, one case an answer).
+- [ ] Every setting an answer wrote can be changed afterwards in Workspace settings to any value it could have had, with nothing lost and nothing locked: the test sets each answer, then changes each setting to every other value there (`test/workspace/start.test.ts`, "every answer can be changed later").
+- [ ] No answer hides a setting from Workspace settings or refuses a later choice: nothing is gated by what was said at sign-up (the same test, and `test/pages/workspace.test.ts`, by role).
+- [ ] A question appears only when the setting it presets exists in the deployed code: `START_QUESTIONS` has no entry without a writer (`test/workspace/start.test.ts`, "no question without a setting").
+- [ ] An answer that is not one of the question's own is answered 400, and nothing is created (`test/action-validation.test.ts`).
+- [ ] The welcome on the first Today says in one sentence what was set and where to change it, with a link to Workspace settings.
+- [ ] The first-run test still passes inside its 120 seconds: an address, a code, an organisation, a project, a timer, the week (TS-013's test in `e2e/auth-journeys.spec.ts`).
+- [ ] `e2e/auth-journeys.spec.ts`: "a person who works weekends with approved overtime creates an organisation, and finds both set in Workspace settings", by keyboard, with axe at 390px and 1280px in both schemes; screenshots go to the owner.
+
+### TS-140 · Sites and labour cost by site
+
+From `research/workforce/attendance.md` §6, with §2.2 (the tables), §3.13 (an entry's site, and reports) and §5 (who sees what). The first five criteria are the spec's own; those after them are what the owner's instruction of 2026-12-25 adds.
+
+**Depends on:** TS-115a (How you work), TS-126 (the export of everything), TS-098d (the contract's cost rate) and TS-098c (the overtime multiplier), which example K1 uses.
+**Reference for the screen:** none approved yet. Sites is a list in Workspace settings like Clients (TS-011b); the owner approves a sketch at 390px and 1280px before this card enters Ready.
+**Owns:** a new `app/sites/`, `app/db/schema.ts` and one migration, `app/workspace/` (the question), `app/reports/` (the grouping and the filter), `app/time/` (an entry's site), their tests, a new `e2e/sites.spec.ts`.
+**Interfaces:** gives `sites` with their zone (null means the organisation's), an entry's site, and minutes by person, site and month, to Pay rules, TS-143a and TS-145; takes `resolveRate` and the money rule of `docs/security.md`.
+**Tables:** `sites`, `project_sites` and `site_people`, and `time_entries.site_id`, with the columns and CHECKs of attendance.md §2.2. `sites` carries `latitude_e7`, `longitude_e7` and `geofence_m` from the start; no page reads or writes them until TS-145. `organisations` gains `sites` (boolean, 0), which the spec does not have: it is the switch the instruction asks for.
+**Who may:** owners and admins change sites; managers set their people's home sites; everyone else sees names; labour cost by site is seen by owners, admins and Finance only (attendance.md §5).
+**Open decisions (owner):** none of the spec's. One of this card's: whether sites need a switch at all, or simply appear once an organisation adds its first site. Proposed: the switch, so that sign-up can preset it and an organisation without sites sees no Site column, filter or picker.
+
+- [ ] `sites`, `project_sites` and `site_people` with their CHECKs; only owners and admins write them (`test/db/sites.test.ts`; `test/pages/sites.test.ts`, by role).
+- [ ] An entry's site follows §3.13's order (`test/time/entry-site.test.ts`). In this card that is the project's only site, then the picker's choice, asked only for a project with two or more sites; the attendance record's site comes first from TS-143a.
+- [ ] Reports group and filter by site, with minutes by person, site and month; K1 gives £788.40; the plan is held on the scale seed (`test/reports/sums.test.ts`, "by site", K1; `test/db/scale-indexes.test.ts`, "by site").
+- [ ] No amounts to managers or members (`test/pages/finance.test.ts`); the export of everything includes the tables (`test/exports/job.test.ts`).
+- [ ] `e2e/sites.spec.ts`: "an owner adds a site, links a project, and reads its cost", 390 and 1280 px, light and dark, axe.
+- [ ] "Do people work at sites?" is in How you work, off for every organisation that exists and for a new one unless sign-up says otherwise; an owner or admin changes it, and turning it off hides sites without deleting one (`test/pages/workspace.test.ts`, "sites", by role).
+- [ ] With it off, no page shows a Site column, filter, picker or settings entry, and Timesheet, Reports and Approvals run today's statements (`test/pages/sites.test.ts`, "off costs nothing", pinning the statement counts as attendance.md §2.1 asks).
+- [ ] The question joins `START_QUESTIONS` (TS-167).
+- [ ] Every new route joins the cross-organisation 404 test of TS-009.
+
+### TS-143a · A person clocks in and out, and takes breaks
+
+From `research/workforce/attendance.md` §6, TS-143, with §2.1 (the model), §3.1, §3.2, §3.7 and §3.8. The spec's card is split in two, as `docs/ways-of-working.md` allows: this half needs no rota, as the spec says a construction gate can clock without one; TS-143b holds what reads a published shift. The owner's answers of 2026-11-30 stand: attendance is its own record with entries written inside it; times are exact, never rounded; only breaks that were taken are deducted.
+
+**Depends on:** TS-140 (a record's site), TS-151 (`time_entries.times_from`, pull request #137, not merged), TS-049 (the store of notifications), TS-046 (submitting a week).
+**Reference for the screen:** none approved yet. `/clock` is one page, designed for 390px first: Clock in, Start break, End break, Switch work, Clock out. The owner approves a sketch before this card enters Ready.
+**Owns:** a new `app/attendance/`, a new `app/routes/app/clock.tsx`, `app/db/schema.ts` and one migration, `app/leave/rules.ts` (`mayWrite` for a clocker), `app/workspace/` (the question), `workers/scheduled.ts` (the reminder and the close), their tests, a new `e2e/clock.spec.ts`.
+**Interfaces:** gives `clocksOn(place, day)`, attendance records and breaks as instants, and "On site now" to TS-140's reports; takes `splitAtLimit` and `MOST_WORK_MINUTES_A_DAY` from `app/leave/rules.ts`, the timer's rules for a project (TS-115b, TS-115c) and `times_from` from TS-151.
+**Tables:** `attendance_records` and `attendance_breaks` as attendance.md §2.2 has them, without `shift_id` (TS-143b) and `kiosk_id` (TS-146), which their cards add; `time_entries.attendance_id`; `organisations.clocking` (`'off'`), `clocking_from`; `teams.clocks_from`; each with the spec's CHECKs.
+**Who may:** a person clocks themselves; owners, admins and Finance see times, breaks, site and device; team managers see their teams'; delivery managers see minutes only; nobody changes a record but by a correction (attendance.md §5).
+**Open decisions (owner):**
+
+- TS-151 is one of the pull requests the journey plan would park, and this card cannot start without `times_from`. Either TS-151 is finished and merged first, or the column and its writers are cut out of it as a card of their own (TS-151a). Proposed: the second, since the rest of TS-151 is entry history, which clocking does not need.
+- Corrections (TS-144) are not among the cards asked for, and a clocker's time comes only from the clock: until TS-144 is built, a person who forgot to clock in has no way to record the day, and neither has their manager. Proposed: TS-144 comes onto this board and is Done before clocking is turned on for any customer; this card may be built and merged before it.
+
+- [ ] The clocking question and `clocksOn` (`test/attendance/clocks-on.test.ts`): "Do people clock in and out?" is No for every organisation that exists and for a new one, or Chosen teams, each with a "Clocks in from" day, or Everyone from a chosen day.
+- [ ] With it at No, no page shows `/clock` or a control for it, no loader reads an attendance table, and Timesheet, Reports and Approvals run today's statements (`test/pages/clock.test.ts`, "off costs nothing", pinning the statement counts).
+- [ ] `attendance_records` and `attendance_breaks` (`test/db/attendance.test.ts`).
+- [ ] `/clock` at 390 px, on the server's clock whatever the request claims (`test/attendance/clock.test.ts`, "server clock").
+- [ ] Entries tile attendance less breaks, each `timer` with `attendance_id` (`test/attendance/clock.test.ts`; a property over 200 random days: worked = Σ entries); a cell's new length on a `timer` entry makes it `set` (`test/time/times-from.test.ts`, "cell on a timer entry").
+- [ ] Clocking in is never refused by a limit or a compliance check (`test/attendance/clock.test.ts`, "no time left", "never refused").
+- [ ] A clocker's writes outside attendance are refused, by every writer (`test/time/entries.test.ts`, "clocker").
+- [ ] The site is the person's only site, otherwise the person is asked; the running entry takes the site's only project, otherwise the picker asks, limited to the site's projects and under the timer's rules (`test/attendance/clock.test.ts`, "site and project"). An organisation without sites is asked for neither.
+- [ ] The `clock-open` reminder 12 hours after clock-in, and the system's close at 16 hours with `out_via = 'system'`, `closed_by_system = 1` and the flag "Closed by the system: no clock-out" (`test/attendance/close.test.ts`, fixed clock).
+- [ ] Breaks as instants and "No break clocked" on a record of more than 6 hours with none; an unclocked break is never deducted (`test/attendance/breaks.test.ts`).
+- [ ] The self-submitting week, with no submit reminders to clockers (`test/attendance/submit.test.ts`; `test/notifications/reminders.test.ts`).
+- [ ] An entry's site is its attendance record's site first (`test/time/entry-site.test.ts`), and Reports' "On site now" lists who is clocked in at each site, to those who may see attendance.
+- [ ] `e2e/clock.spec.ts`: "Bea clocks in on her phone, takes a break, switches work and clocks out", axe.
+- [ ] The question joins `START_QUESTIONS` (TS-167); the export of everything includes the two tables (`test/exports/job.test.ts`); `/privacy` and `docs/security.md` describe what a clock record holds (`test/claims.test.ts`).
+- [ ] Every new route joins the cross-organisation 404 test of TS-009.
+
+### TS-143b · A clock-in is matched to the person's published shift
+
+The rest of attendance.md's TS-143: what reads a shift. It is written now so that nothing of the spec's card is lost, and is built with the rota.
+
+**Depends on:** TS-143a, TS-141 (shifts and the rota) and TS-142 (a published shift sets the day's expected hours). TS-141 and TS-142 are not on this board yet.
+**Reference for the screen:** `/clock` as TS-143a leaves it.
+**Tables:** `attendance_records.shift_id`; `organisations.late_after_minutes` (5) and `no_show_after_minutes` (30), with the spec's CHECKs.
+
+- [ ] The record takes the person's published shift that starts within 120 minutes of now, the nearest if there are two; its site and its project, task and work package come from the shift; a clock-in with no shift is allowed and marked "No shift" (`test/attendance/clock.test.ts`, "shift").
+- [ ] C1, S1 and N1 give the spec's minutes, entries and flags (`test/attendance/clock.test.ts`).
+- [ ] Lateness, early and stayed (`test/attendance/lateness.test.ts`); "Not clocked in" and `shift-missed` to its deciders; the `clock-open` reminder 60 minutes after the shift's end, and the system's close at the shift's planned end (`test/attendance/close.test.ts`, fixed clock).
+- [ ] Breaks against the shift's allowance; B1; a split-shift gap is not a break (`test/attendance/breaks.test.ts`).
+- [ ] On call at the workplace and sleep-in are clocked like work; on call away writes entries only for call-outs, `restricted` or not (`test/attendance/on-call.test.ts`).
+
+### TS-145 · A site can check where a person is when they clock in
+
+From `research/workforce/attendance.md` §6 and §3.9, changed by the owner's decisions of 2026-12-25, which replace answer A3 of 2026-11-30 ("the result only") and the spec's "flagged, never refused":
+
+1. **When.** The check runs when a person presses Clock in on the web page, and at no other time. There is no tracking between clock actions and no position in the background: that needs a native app with always-on permission, and a data protection impact assessment by the company first. Neither is on this board.
+2. **Outside the fence.** What happens is a setting of each site. It starts at flag: the clock-in is kept and marked. Block is available: the clock-in is refused.
+3. **What is stored.** A rounded band of distance, never coordinates.
+
+**Depends on:** TS-140 (sites and their fence), TS-143a (clocking), TS-150 (the retention duty that clears results).
+**Reference for the screen:** none approved yet: the switch and its confirmation in Workspace settings, a site's fence and its outside rule, the first-use notice and a result on `/clock`. The owner approves a sketch of each at 390px before this card enters Ready.
+**Owns:** a new `app/attendance/location.ts` (the arithmetic, no DOM), `app/routes/app/clock.tsx`, `app/sites/` (the fence and the rule), `app/workspace/` (the switch), `workers/security-headers.ts`, `app/db/schema.ts` and one migration, `app/routes/privacy.tsx`, `app/routes/dpa.tsx`, `app/landing/trust.tsx`, `app/compliance/keeping.ts`, their tests, `e2e/clock.spec.ts`.
+**Interfaces:** takes a site's `latitude_e7`, `longitude_e7` and `geofence_m` from TS-140 and the clock action from TS-143a; gives each record its result and band.
+**Tables:** `organisations.location_check` (boolean, 0), `location_confirmed_at`, `location_confirmed_by`, with `location_check = 0 OR location_confirmed_at IS NOT NULL`; `sites.outside_rule` (text, `'flag'`; `IN ('flag','block')`); `attendance_records.in_location` and `out_location` (`'inside','outside','rough','refused','unavailable','not-asked'`), and `in_distance_band` and `out_distance_band` (null unless the result is `outside`).
+**Who may:** only an owner turns the check on or off; owners and admins set a site's fence and rule; owners, admins and a person's team managers see results and bands; the person sees their own; Finance, delivery managers and other members see none (attendance.md §5).
+**Open decisions (owner):**
+
+- The bands. Proposed, measured beyond the fence: under 100 m, under 500 m, under 2 km, 2 km or more. A band is stored only for `outside`; `inside` stores no distance.
+- When a reading counts as inside. The spec's rule, distance less accuracy at most the radius, lets a reading 540 m away with 499 m accuracy pass a 50 m fence (the journey plan's correction). Proposed: keep that rule, and call a reading `rough` when its accuracy is worse than 100 m, where the spec says 500 m. The spec's example G1 keeps its three results.
+- Under block, what a refused permission, an unavailable position or a rough reading does. Proposed: `outside` and `refused` are refused with a sentence that says to ask a manager; `rough` and `unavailable` are kept and flagged, since the person cannot mend them.
+- The decision names Clock in. The spec also checks at clock-out. Proposed: check at both, and never refuse a clock-out whatever the rule, since a person must always be able to stop the clock.
+- How long a result and its band are kept. The spec says 2 calendar years and gives no reason (the journey plan's correction). The owner states the period and its reason; until then this card cannot enter Ready.
+- A blocked person has no record. Until corrections (TS-144) are built there is no way to add one, so block is not offered before TS-144 is Done. Proposed: so.
+
+- [ ] The owner-only switch with its DPIA confirmation, stored and logged (`test/pages/workspace.test.ts`, "location check"): off for every organisation, and it cannot be turned on without the sentence "We have assessed this monitoring (a DPIA) and told our workers how it works" confirmed, beside a link to the ICO's guidance. Sign-up's answer never turns it on.
+- [ ] With it off, or at a site with no fence, no position is asked for, the result is `not-asked`, and no page shows a fence, a rule, a result or a band (`test/attendance/location.test.ts`, "off asks nothing").
+- [ ] `geolocation=(self)` on `/clock` only (`test/browser-policy.test.ts`).
+- [ ] The position is asked for once, when the person presses Clock in or Clock out, and never on loading the page, on a timer, or from a hidden page (`e2e/clock.spec.ts`, counting the calls to the browser's geolocation over a clocked day).
+- [ ] A result and a band only: G1's three cases, the 540 m reading with 499 m accuracy against a 50 m fence, which is not `inside`, and a search of every row and log line written for latitude and longitude (`test/attendance/location.test.ts`).
+- [ ] The band is the one the distance beyond the fence falls in, and two readings in one band store the same value (`test/attendance/location.test.ts`, a property over random positions: the stored value is one of the bands and nothing finer).
+- [ ] A site's outside rule starts at flag. At flag, outside or rough is kept and flagged "Outside <site>", never refused. At block, a clock-in the owner's choice refuses is answered with its sentence, writes no record and no entry, and a clock-out is never refused (`test/attendance/location.test.ts`, "flag", "block", by result).
+- [ ] The first clock-in with the check shows what is checked, when, what is kept, for how long and who sees it, and the purpose in one sentence, before any position is asked for; a person who had already refused the browser's permission is told how to allow it and what happens if they do not (`e2e/clock.spec.ts`, "first use", "permission already refused").
+- [ ] A person sees each of their results on their record, and is told there how to object and to whom: their organisation, which is the controller.
+- [ ] Results and bands are cleared after the period the owner states, with the record kept (`test/compliance/keeping.test.ts`, Compliance's duty, "location results").
+- [ ] `/privacy` and the data processing agreement gain the paragraph, never calling the basis consent, and `DPA_VERSION` is new; a fact sheet for the customer's own impact assessment (what is collected, when, what is stored, who sees it, how long, what is never done) is a public page linked from the switch (`test/pages/privacy.test.ts`; `test/claims.test.ts`, each statement of the fact sheet held to the code).
+- [ ] No location is asked for at a kiosk (TS-146), and none is stored for a correction.
+- [ ] `e2e/clock.spec.ts`: "clocking in outside the site is kept and flagged", and "clocking in outside a site that blocks is refused", with Playwright's geolocation, axe at 390px in both schemes.
+- [ ] The question joins `START_QUESTIONS` (TS-167); the export of everything includes the result and band (`test/exports/job.test.ts`).
+- [ ] Every new route joins the cross-organisation 404 test of TS-009.
+
 ### Drop `clients_enabled` (after TS-115a)
 
 From TS-115a (decision 67). Waits until the release with migration 0034 has run in production long enough that no Worker of an earlier release can be rolled back to.
@@ -1068,7 +1365,7 @@ Decision 69 bounds the reminders: at most 300 of an invocation's 1,000 D1 querie
 
 ### TS-050 · Help and support
 
-Depends on: nothing beyond what is built.
+Depends on: nothing beyond what is built. Replaced by TS-165 (2026-12-25), which holds these two criteria with the answer time; this card is not pulled.
 
 - [ ] A help page reachable from the profile menu, with the questions a person asks in the first week, and a way to report a problem that reaches the owner (test that the link resolves and the report is received).
 - [ ] The page answers each flow of `docs/navigation.md`, "Flows", that is built: first sign-in, tracking time, submitting a week, approving or returning, a report and its export, inviting a person.
@@ -1116,7 +1413,7 @@ Depends on: TS-030 and TS-036. Asked for by the owner on 2026-11-11. It enters R
 
 ### TS-022a · Recovery and one alert
 
-Depends on: TS-003. Done before TS-012a is pulled. The 5% figure and the one hour below are proposals; the owner confirms them by approving this board.
+Depends on: TS-003. Done before TS-012a is pulled. The 5% figure and the one hour below are proposals; the owner confirms them by approving this board. Since 2026-12-25 the restore of production's export is TS-163 and the alert is TS-164; the criteria below stay here and are ticked with those cards' evidence.
 
 - [ ] An in-place Time Travel restore has been rehearsed on `timesifier-preview`, and an export of that database has been imported into a scratch database. The steps and the date are on this card.
 - [ ] The pipeline prints `wrangler d1 time-travel info timesifier` before it applies migrations to production, so the log of every deploy holds the point to return to.
