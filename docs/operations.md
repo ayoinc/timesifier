@@ -1,6 +1,6 @@
 # Operations
 
-What watches Timesifier in production, and the steps the owner takes to set up what the code cannot (TS-107, decision 61). Alerts go to the platform owner's address: the one listed first in the deployment's `PLATFORM_OWNERS` setting, since the owner named no other.
+What watches Timesifier in production, and the steps the owner takes to set up what the code cannot (TS-107, decision 61). Alerts go to the platform owner's address: the one listed first in the deployment's `PLATFORM_OWNERS` setting, since the owner named no other. The last section is how the database is restored (TS-163).
 
 ## What watches what
 
@@ -86,3 +86,196 @@ dig +dnssec timesifier.com @1.1.1.1                                 # once the D
 ```
 
 **Warning.** Do not disable DNSSEC in Cloudflare while a DS is at the registrar, or the domain stops resolving. Remove the DS at Namecheap first and wait out its TTL.
+
+## Restoring the database
+
+The production database is restored from its own history: D1's Time Travel keeps every minute of the last 30 days on the Workers Paid plan ([Time Travel and backups](https://developers.cloudflare.com/d1/reference/time-travel/), read on 25 December 2026). There is no other copy until TS-022b (`docs/security.md`, "Known gaps and accepted risks").
+
+This section has two parts. The first is a rehearsal that only reads production: it exports it into a scratch database and proves the copy. The second is the restore in place, for the day it is needed.
+
+**The rehearsal has not been run yet.** Every place below that says "not yet run" is filled in by the owner on the day, in the pull request that records the rehearsal on card TS-163.
+
+### Who may
+
+Only a platform owner who holds the Cloudflare account's access to D1, on their own machine. Not the pipeline, and not a builder's or an assistant's session. Nobody runs a command of part one that writes to production: the bookmark, the reading and the export are the only three that touch it, and all three read.
+
+### What the export does to production while it runs
+
+Cloudflare's documentation says of `wrangler d1 export`: "A running export will block other database requests" ([Import and export data](https://developers.cloudflare.com/d1/best-practices/import-export-data/), "Export an existing D1 database", "Known limitations"; read on 25 December 2026, when the page gave 8 December 2026 as its last change). So for as long as the export runs:
+
+- every page and action of the application that asks the database waits, and may fail if the wait is long. `/health` asks the database too, so the monitors of "What watches what" may report an outage; that is the export, and it ends with it;
+- the scheduled duties that fall in those minutes wait or fail the same way. The one that sends webhooks runs every minute and tries again on its next run.
+
+The documentation does not say how long an export of a given size takes. The rehearsal measures it: the time of step 3 below is how long production was held. Run the rehearsal in the hour the application is used least, and write that hour down.
+
+Importing into the scratch database holds only the scratch database. Wrangler says so when the import starts: "your D1 database will be unavailable to serve queries".
+
+### The export file holds personal data
+
+The export is every row of production as SQL text: names, email addresses, who worked on what and when. These rules hold from the moment it is written to the moment it is deleted.
+
+- It is written only to the encrypted disk of the machine that runs the rehearsal, in a directory only that user can read. Step 0 checks the encryption and makes the directory.
+- It is never committed, uploaded, attached, pasted or sent. The directory is outside the repository, so no `git add` reaches it. It is not opened in an editor or shown to an AI assistant.
+- It does not go into a folder that is synchronised or backed up elsewhere.
+- It is deleted, with the scratch database, at the end of the same sitting. The last step is a command that shows neither exists. A rehearsal that is interrupted is not left for another day: run steps 7 and 8 first.
+- The scratch database is created with `--jurisdiction eu`, as production was, so the copy stays where the original must.
+- `scripts/restore-check.ts` prints counts and the names of tables, never a row, so its output may go on the card. The reading it saves in step 2 holds the same and nothing else.
+
+One thing the rules cannot change: the import of step 5 sends the file to Cloudflare, which already holds the same rows as our processor. Wrangler uploads it to a temporary address Cloudflare gives it and D1 reads it from there. Cloudflare's documentation does not say where that temporary copy is kept or for how long.
+
+### Part one: rehearsing a restore
+
+Paste each step in order, in one terminal that was opened for this and nothing else. `time` in front of a command prints how long it took: copy the `real` figure into the table under "What the rehearsal recorded".
+
+**Step 0. A clean terminal.** In a clone of the repository at the commit production runs, with nothing changed:
+
+```sh
+git fetch origin && git switch --detach origin/main
+git status --short                                # prints nothing
+pnpm install --frozen-lockfile
+fdesetup status                                   # must say: FileVault is On.
+pnpm exec wrangler whoami                         # the owner's account, with access to D1
+umask 077
+export RESTORE_DIR="$(mktemp -d)"                 # readable by this user only, outside the repository
+export RESTORE_CONFIG="$RESTORE_DIR/wrangler.jsonc"
+printf '{ "name": "timesifier-restore", "compatibility_date": "2026-11-09" }\n' > "$RESTORE_CONFIG"
+export D1_DATABASE_ID="$(gh variable get D1_DATABASE_ID)"   # production's id, from the deployment's variables
+export RESTORE_ORGANISATION="<the slug of one organisation that has time entries>"
+export SCRATCH="timesifier-restore-$(date -u +%Y-%m-%d)"
+date -u +%Y-%m-%dT%H:%M:%SZ                       # the start: the hour of the rehearsal
+```
+
+Every Wrangler command below is given `--config "$RESTORE_CONFIG"`. That file names no database, so Wrangler looks each one up at Cloudflare by the id or the name on the command line, and the repository's own `wrangler.jsonc`, whose database id is no database's, is never read.
+
+**Step 1. Note the bookmark of production.** It reads; it changes nothing.
+
+```sh
+time pnpm exec wrangler d1 time-travel info "$D1_DATABASE_ID" --config "$RESTORE_CONFIG"
+```
+
+Write the bookmark down. It is the state the export is compared with.
+
+**Step 2. Read production's counts.** Production goes on being written to after it is exported, so the counts the copy must match are taken now, seconds before the export, and saved: the number of rows of each table, the applied migrations, and the entries and minutes of the one organisation. No row is saved.
+
+```sh
+time node scripts/restore-check.ts --remote --config "$RESTORE_CONFIG" --source "$D1_DATABASE_ID" --save "$RESTORE_DIR/reading.json"
+```
+
+**Step 3. Export production.** This is the step that holds production (see above). Run it straight after step 2.
+
+```sh
+time pnpm exec wrangler d1 export "$D1_DATABASE_ID" --remote --config "$RESTORE_CONFIG" --output "$RESTORE_DIR/production.sql"
+wc -c < "$RESTORE_DIR/production.sql"             # the size of the export, in bytes
+```
+
+**Step 4. Create a scratch database named for the day.**
+
+```sh
+time pnpm exec wrangler d1 create "$SCRATCH" --jurisdiction eu --config "$RESTORE_CONFIG"
+```
+
+If Wrangler offers to add the database to a configuration file, answer no.
+
+**Step 5. Import the export into it.**
+
+```sh
+time pnpm exec wrangler d1 execute "$SCRATCH" --remote --yes --config "$RESTORE_CONFIG" --file "$RESTORE_DIR/production.sql"
+```
+
+**Step 6. Run the checks.** The copy is compared with the reading of step 2.
+
+```sh
+time node scripts/restore-check.ts --remote --config "$RESTORE_CONFIG" --source-reading "$RESTORE_DIR/reading.json" --copy "$SCRATCH"
+echo "exit $?"                                    # 0: every check passed
+date -u +%Y-%m-%dT%H:%M:%SZ                       # the end: the total runs from the start to here
+```
+
+It prints five lines, one a check, each starting `ok` or `FAIL`: the tables of the last snapshot in `migrations/meta` all exist; every table has the same number of rows; the applied migrations are the same list; a foreign-key check of the copy finds nothing; the organisation has the same count of entries and the same sum of minutes. Copy the five lines onto card TS-163.
+
+If the `rows` line fails, it names each table with both counts. A count that differs by one or two in a table the application writes to whenever someone signs in or asks (`sessions`, `rate_limits`, `sign_ins`) is a write that fell between step 2 and step 3: say so on the card, with the line. Any other difference is a failed restore: the card does not move, and the difference is written on it.
+
+The checks do not compare indexes or triggers, and they do not compare the contents of rows beyond the one organisation's sum.
+
+**Step 7. Delete the scratch database and the export file.** The name is checked first, so this cannot delete any other database.
+
+```sh
+case "$SCRATCH" in timesifier-restore-20*) pnpm exec wrangler d1 delete "$SCRATCH" --skip-confirmation --config "$RESTORE_CONFIG" ;; *) echo "not a scratch database: nothing deleted" ;; esac
+rm -rf "$RESTORE_DIR"
+```
+
+**Step 8. Show that neither exists.**
+
+```sh
+pnpm exec wrangler d1 list --json | grep -c "\"$SCRATCH\""   # prints 0: no database of that name
+ls "$RESTORE_DIR"                                            # prints: No such file or directory
+```
+
+Then close the terminal.
+
+#### What the rehearsal recorded
+
+| What                                             | Value       |
+| ------------------------------------------------ | ----------- |
+| Date                                             | not yet run |
+| Hour it started (UTC), and why that hour         | not yet run |
+| Commit of the repository                         | not yet run |
+| Bookmark of production (step 1)                  | not yet run |
+| Size of the export (step 3)                      | not yet run |
+| Step 1, the bookmark: time taken                 | not yet run |
+| Step 2, the reading: time taken                  | not yet run |
+| Step 3, the export: time production was held     | not yet run |
+| Step 4, the scratch database: time taken         | not yet run |
+| Step 5, the import: time taken                   | not yet run |
+| Step 6, the checks: time taken                   | not yet run |
+| Total, from the start of step 0 to checks passed | not yet run |
+| The five lines of step 6                         | not yet run |
+| Step 8 printed `0` and `No such file`            | not yet run |
+
+The total is the recovery time `docs/architecture.md` states once it is measured here. A real restore from an export would start at the decision to restore, so the time to open this page and a terminal belongs in it: start the clock of step 0 when you sit down.
+
+### Part two: restoring for real
+
+This is the restore in place: production itself is taken back to a minute of its own history. It overwrites the database. Cloudflare's words: "Restoring a database to a specific point-in-time is a destructive operation, and overwrites the database in place" (Time Travel and backups, as above).
+
+**Which of these steps were rehearsed: none yet.** When the rehearsal of part one has been run, steps 2 and 6 will have been rehearsed in part: reading a bookmark, and the checks of `scripts/restore-check.ts`. The restore in place itself (step 5), stopping requests (step 4) and matching the Worker to the restored schema (step 3) will still not have been: part one never writes to production. TS-022a's first criterion plans a rehearsal of the restore in place on the preview database.
+
+**Step 1. Who decides.** The owner, and nobody else: it throws away everything written after the chosen minute, for every organisation, and that cannot be chosen per organisation. An assistant or a builder may prepare the commands; it does not run them. First ask whether something smaller mends it: a rollback of the code (`docs/architecture.md`, "Rollback") undoes a bad deploy without touching the data, and one organisation's rows can sometimes be mended by hand.
+
+**Step 2. Choose the minute, and note where production is now.** The minute is the last one known to be good: just before the migration, the deploy or the statement that did the damage. Use the terminal set-up of part one, step 0, without `RESTORE_ORGANISATION` and `SCRATCH`.
+
+```sh
+pnpm exec wrangler d1 time-travel info "$D1_DATABASE_ID" --config "$RESTORE_CONFIG"                                      # now: the way back if the restore was a mistake
+pnpm exec wrangler d1 time-travel info "$D1_DATABASE_ID" --config "$RESTORE_CONFIG" --timestamp "<the minute, RFC 3339, UTC>"   # the bookmark to restore to
+```
+
+Write both bookmarks down.
+
+**Step 3. Make the Worker match that minute.** A restore takes the schema back as well as the rows, and the list of applied migrations with it. If a migration was applied after the chosen minute, roll the Worker back to the version that was serving at that minute (`docs/architecture.md`, "Rollback"), and revert the commit on `main`, or the next deploy applies the migration again.
+
+**Step 4. Keep people from writing meanwhile.** Nothing in the Worker refuses writes on request (`docs/security.md`, "Known gaps and accepted risks"). What exists is a rule in front of it: Cloudflare dashboard → `timesifier.com` → **Security** → **Security rules** → **Create rule** → **Custom rules**; when the hostname equals the application's host or `www.` before it, action **Block**; **Deploy** ([Create a custom rule in the dashboard](https://developers.cloudflare.com/waf/custom-rules/create-dashboard/), read on 25 December 2026). Every request is then answered 403 by Cloudflare before it reaches the Worker, the monitors report an outage, and nothing a person does is written and then lost. The scheduled duties are not requests and still run; what they write between now and the restore is lost with the rest, and after the restore they work on the restored rows.
+
+Save a reading of production as it is, so step 6 can say what the restore took away:
+
+```sh
+node scripts/restore-check.ts --remote --config "$RESTORE_CONFIG" --source "$D1_DATABASE_ID" --organisation "<a slug>" --save "$RESTORE_DIR/before.json"
+```
+
+**Step 5. Restore.**
+
+```sh
+time pnpm exec wrangler d1 time-travel restore "$D1_DATABASE_ID" --config "$RESTORE_CONFIG" --bookmark "<the bookmark of step 2>"
+```
+
+Wrangler asks before it overwrites, cancels the queries in flight, and prints the bookmark that undoes the restore. Write it down. D1 allows 10 restores of one database in 10 minutes ([Limits](https://developers.cloudflare.com/d1/platform/limits/), read on 25 December 2026).
+
+**Step 6. Check the result with the same script.** Compare the restored database with the reading of step 4:
+
+```sh
+node scripts/restore-check.ts --remote --config "$RESTORE_CONFIG" --source-reading "$RESTORE_DIR/before.json" --copy "$D1_DATABASE_ID" --organisation "<the same slug>"
+```
+
+`tables` and `foreign keys` must say `ok`: every table of the commit that is checked out, which must be the one the Worker now runs, is there, and no row points at one that is not. `rows`, `migrations` and `organisation` are expected to differ here, and what they print is the measure of what the restore took away: the tables with both counts, before and after. If `tables` fails, the Worker and the schema do not match: go back to step 3. Then `curl -s https://<the host>/health` from a network the rule of step 4 lets through, or after step 7, must answer `"status":"ok"`.
+
+**Step 7. Open again, and say what was lost.** Delete the rule of step 4, then `rm -rf "$RESTORE_DIR"`. Everything written after the chosen minute is gone: time entries, leave, expenses, invoices and their numbers, invitations, settings, and sign-ins, so people who signed in after that minute are asked to sign in again. What was done outside the database is not undone: an email that was sent stays sent, a webhook that was delivered stays delivered, and a receipt or an export stored in R2 after that minute stays there with no row that points at it. Tell each organisation the minute, and what kinds of record it must enter again. Losing people's records can be a personal data breach under UK GDPR: the owner records it and weighs whether it must be reported to the ICO, which has to be done within 72 hours of learning of it. No document here sets that procedure out yet.
+
+**If production cannot be restored in place** (the database is gone, or the history does not reach back far enough), there is nothing to restore from until TS-022b: the export of a rehearsal is deleted the day it is made.
