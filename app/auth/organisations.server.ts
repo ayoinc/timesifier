@@ -38,7 +38,7 @@ import { drizzle } from "drizzle-orm/d1";
 import * as z from "zod";
 import { deleteOrganisationLogos } from "~/brand/organisation-brand.server";
 import { getPlatformBrand } from "~/brand/platform-brand.server";
-import { organisationScope, organisations } from "~/db";
+import { organisationScope, organisations, platformData } from "~/db";
 import { addUsualCategories } from "~/expenses/categories.server";
 import { termsOf } from "~/expenses/expenses.server";
 import { deleteOrganisationReceipts } from "~/expenses/receipts.server";
@@ -56,7 +56,7 @@ import {
 import { accessControl, InvitedRole, Role, roles } from "~/organisations/roles";
 import { admits, policyOf, type SessionMethod } from "~/organisations/sign-in-policy";
 import { availableSlug, slugFromName, slugSearchPrefix } from "~/organisations/slug";
-import { SEATS_FULL } from "~/plans/plans";
+import { SEATS_FULL, TRIAL_DAYS, TRIAL_PLAN } from "~/plans/plans";
 import { seatForOneMore } from "~/plans/plans.server";
 import {
 	applyWaitingAssignments,
@@ -474,8 +474,16 @@ export function organisationPlugins() {
 				// adds them, and the Activity log says so. The person who created it
 				// accepted the data processing agreement for it, as the gate checked
 				// (TS-105): the organisation keeps that, and the Activity log says so too.
+				// It starts on a trial of `TRIAL_PLAN`, with no card asked for (TS-160,
+				// decision 93); when the trial ends without a paid plan it is on Free.
 				async afterCreateOrganization({ organization, user }) {
-					await acceptDpa(organization.id, user.id, new Date(clock.now()));
+					const now = new Date(clock.now());
+					await platformData.setOrganisationPlan(env.DB, organization.id, {
+						plan: TRIAL_PLAN,
+						seats: null,
+						trialEndsAt: new Date(now.getTime() + TRIAL_DAYS * 86_400_000),
+					});
+					await acceptDpa(organization.id, user.id, now);
 					const { currency } = await termsOf(organization.id);
 					await addUsualCategories(
 						organisationScope(env.DB, organization.id),

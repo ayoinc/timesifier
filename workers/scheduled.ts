@@ -1,7 +1,7 @@
 import { deleteExpiredActivity } from "~/activity/activity.server";
 import { deleteExpiredRecords } from "~/compliance/keeping.server";
 import { deleteExpiredContracts } from "~/contracts/contracts.server";
-import { platformData } from "~/db";
+import { paymentData, platformData } from "~/db";
 import { advanceExports, deleteExpiredExports } from "~/exports/job.server";
 import { dispatchWebhooks } from "~/integrations/webhooks.server";
 import { runBillingSchedule } from "~/invoices/schedule.server";
@@ -43,7 +43,8 @@ import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
  *   expired unused is recorded in the activity log, once (TS-098c, decision 83).
  *   Every organisation's domains are looked up again (TS-104): the owners
  *   are told once after 7 days without the record, and the domain is
- *   unverified after 14.
+ *   unverified after 14. The ids of Stripe's events are deleted after 30 days
+ *   (TS-160).
  *
  * The reminders make at most `REMINDER_QUERIES_PER_RUN` of the 1,000 queries
  * one invocation may make, and go last in theirs (decision 69).
@@ -107,6 +108,7 @@ export async function scheduled(controller: ScheduledController, env: Env): Prom
 			lapsedAssignments: () => deleteLapsedAssignments(env.DB, new Date(now)),
 			toilExpiries: () => recordToilExpiries(env.DB, new Date(now)),
 			domains: () => recheckDomains(new Date(now)),
+			stripeEvents: () => paymentData.deleteOldStripeEvents(env.DB, new Date(now)),
 		});
 	}
 }

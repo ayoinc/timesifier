@@ -200,6 +200,15 @@ describe("scripts/deploy-config.ts, the check before every deploy", () => {
 	});
 });
 
+/** What a deploy to production must find among the Worker's secrets. */
+const PRODUCTION_SECRETS = [
+	"BETTER_AUTH_SECRET",
+	"TURNSTILE_SECRET_KEY",
+	"PLATFORM_OWNERS",
+	"STRIPE_SECRET_KEY",
+	"STRIPE_WEBHOOK_SECRET",
+];
+
 describe("scripts/deploy-config.ts --write", () => {
 	it("writes the deployment's values into the configuration and leaves the rest as it was", () => {
 		const directory = checkout();
@@ -211,7 +220,7 @@ describe("scripts/deploy-config.ts --write", () => {
 		expect(status).toBe(0);
 		expect(written).toEqual({
 			...committed,
-			secrets: { required: ["BETTER_AUTH_SECRET", "TURNSTILE_SECRET_KEY", "PLATFORM_OWNERS"] },
+			secrets: { required: PRODUCTION_SECRETS },
 			routes: [
 				{ pattern: "time.example.org", custom_domain: true },
 				{ pattern: "www.time.example.org", custom_domain: true },
@@ -260,10 +269,22 @@ describe("scripts/deploy-config.ts --write", () => {
 				ratelimits: committed.previews.ratelimits,
 			},
 		});
-		// Still what stops a deploy whose Worker has no secrets; production also needs its platform owners (TS-099).
+		// Still what stops a deploy whose Worker has no secrets; production also
+		// needs its platform owners (TS-099), and its key at Stripe with its
+		// webhook's secret (TS-160).
 		expect(written.secrets).toEqual({
-			required: ["BETTER_AUTH_SECRET", "TURNSTILE_SECRET_KEY", "PLATFORM_OWNERS"],
+			required: [
+				"BETTER_AUTH_SECRET",
+				"TURNSTILE_SECRET_KEY",
+				"PLATFORM_OWNERS",
+				"STRIPE_SECRET_KEY",
+				"STRIPE_WEBHOOK_SECRET",
+			],
 		});
+		// Nothing of Stripe's is written into the configuration: both are secrets.
+		expect(written.vars.STRIPE_SECRET_KEY).toBeUndefined();
+		expect(written.vars.STRIPE_WEBHOOK_SECRET).toBeUndefined();
+		expect(written.previews.vars.STRIPE_SECRET_KEY).toBeUndefined();
 		expect(written.workers_dev).toBe(false);
 	});
 
@@ -366,6 +387,9 @@ describe("the committed wrangler.jsonc belongs to no deployment", () => {
 			GOOGLE_CLIENT_SECRET: "",
 			MICROSOFT_CLIENT_ID: "",
 			MICROSOFT_CLIENT_SECRET: "",
+			// No key at Stripe, so nobody is sent to pay (TS-160).
+			STRIPE_SECRET_KEY: "",
+			STRIPE_WEBHOOK_SECRET: "",
 		});
 		expect(config.previews.vars.PREVIEW_HOST_SUFFIX).toBeUndefined();
 		expect(config.send_email).toEqual([{ name: "EMAIL" }]);

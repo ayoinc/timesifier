@@ -31,3 +31,12 @@ GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 MICROSOFT_CLIENT_ID=
 MICROSOFT_CLIENT_SECRET=
+
+# Payment (TS-160): a secret key of Stripe's sandbox, which starts sk_test_,
+# and the signing secret of a webhook endpoint, which starts whsec_. Locally
+# `stripe listen --forward-to localhost:5173/api/stripe/webhook` prints one.
+# Leave them empty and nobody is sent to pay. Never a live key: the Worker
+# refuses one outside production. See docs/security.md, "Every secret and
+# variable".
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=

@@ -16,6 +16,7 @@ import {
 } from "./integrations/paths";
 import { BILLING_SEGMENTS, ESTIMATE_LINK_SEGMENT } from "./invoices/paths";
 import { NOTIFICATIONS_SEGMENT } from "./notifications/paths";
+import { STRIPE_WEBHOOK_PATH } from "./plans/paths";
 import {
 	ACCOUNT_ID_PARAM,
 	ACCOUNTS_PATH,
@@ -208,6 +209,8 @@ export default [
 	route(`${ESTIMATE_LINK_SEGMENT}/:id/:token/logo`, "routes/estimate.$id.$token.logo.ts"),
 	route("invitations/:id", "routes/invitations.$id.tsx"),
 	route("api/auth/*", "routes/api.auth.$.ts"),
+	// Stripe's events (TS-160): the signature, not a session, says they are Stripe's.
+	route(STRIPE_WEBHOOK_PATH.slice(1), "routes/api.stripe.webhook.ts"),
 	// The public API (TS-081) and calendar feeds (TS-089): a token, not a
 	// session, says whose they are, so they sit outside `/app`. The API's
 	// description is the one address under it anyone may read (TS-106).

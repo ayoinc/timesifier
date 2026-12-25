@@ -68,7 +68,14 @@ import { allows } from "~/organisations/roles";
 import { policyWords } from "~/organisations/sign-in-policy";
 import { WeekStart } from "~/periods/periods";
 import { weekStartRefusal } from "~/periods/submission.server";
+import { PaymentControls, paymentWords } from "~/plans/PaymentSettings";
 import { planStanding } from "~/plans/plans.server";
+import {
+	checkoutReturn,
+	PAYMENT_FORMS,
+	paymentAction,
+	paymentSettingsData,
+} from "~/plans/settings.server";
 import { SUPPORT_ACCESS_SEGMENT, WELLBEING_SEGMENT } from "~/platform/paths";
 import { activeGrant } from "~/platform/support.server";
 import { MoneySettings, ownCurrencyHolders } from "~/projects/MoneySettings";
@@ -134,8 +141,10 @@ export function meta() {
 }
 
 /** The organisation and what the person's role lets them do to it. The checks on the layouts have already run. */
-export async function loader({ context }: Route.LoaderArgs) {
+export async function loader({ request, context }: Route.LoaderArgs) {
 	const membership = context.get(membershipContext);
+	// Back from Stripe's Checkout (TS-160): the plan is read from Stripe, then the page is asked for again.
+	await checkoutReturn(request, membership);
 	const { organisation, role } = membership;
 	const canChange = allows(role, { organization: ["update"] });
 	const scope = organisationScope(env.DB, organisation.id);
@@ -157,6 +166,7 @@ export async function loader({ context }: Route.LoaderArgs) {
 		codes,
 		projectTracking,
 		leaveYear,
+		payment,
 	] = await Promise.all([
 		scheduleBookOf(scope),
 		leaveKindsOf(scope),
@@ -174,6 +184,7 @@ export async function loader({ context }: Route.LoaderArgs) {
 		projectCodeRules(organisation.id),
 		trackingOf(scope),
 		leaveYearSettingsOf(organisation.id),
+		paymentSettingsData(organisation, isOwner, now),
 	]);
 	return {
 		organisation: {
@@ -225,7 +236,9 @@ export async function loader({ context }: Route.LoaderArgs) {
 		money: await organisationMoney(organisation.id),
 		/** The logo and colour that lead the organisation's documents (TS-100). */
 		brand: await brandData(organisation),
-		/** The plan Timesifier set, and the seats it uses (TS-099). */
+		/** How the organisation pays, and what an owner may do about it (TS-160). */
+		payment,
+		/** The plan in force, and the seats it uses (TS-099). */
 		plan: standing && {
 			label: standing.label,
 			used: standing.used,
@@ -381,6 +394,7 @@ const form = z.discriminatedUnion("intent", [
 	z.object({ intent: z.literal("accept-dpa") }),
 	...LOCK_FORMS,
 	...BRAND_FORMS,
+	...PAYMENT_FORMS,
 ]);
 
 /**
@@ -605,6 +619,10 @@ export async function action({ request, context }: Route.ActionArgs) {
 		case "remove-logo":
 		case "brand-colour":
 			return brandAction(input, membership, clock.now());
+		case "checkout":
+		case "seats":
+		case "manage-payment":
+			return paymentAction(input, membership, request, clock.now());
 		case "accept-dpa": {
 			// Only an owner accepts the agreement for the organisation (TS-105).
 			if (role !== "owner") return declined(NOT_ALLOWED, 403);
@@ -797,8 +815,10 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 
 			<PlanSection
 				plan={loaderData.plan}
+				payment={loaderData.payment}
 				owners={loaderData.owners}
 				home={organisationPath(params.organisation)}
+				onDone={setSaid}
 			/>
 
 			<MoneySettings
@@ -1018,25 +1038,34 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 }
 
 /**
- * The plan Timesifier set for the organisation and the seats it uses (TS-099),
- * and for owners, the two pages that are theirs alone: support access and
- * wellbeing. Plans are set in the platform console, not here.
+ * The organisation's plan and the seats it uses (TS-099), how it is paid for
+ * (TS-160), and for owners, the pages that are theirs alone: support access,
+ * wellbeing and the export of everything. An owner chooses a plan and pays
+ * for it on Stripe's pages; an admin reads how it stands.
  */
 function PlanSection({
 	plan,
+	payment,
 	owners,
 	home,
+	onDone,
 }: {
 	plan: Route.ComponentProps["loaderData"]["plan"];
+	payment: Route.ComponentProps["loaderData"]["payment"];
 	owners: Route.ComponentProps["loaderData"]["owners"];
 	/** The organisation's own address, which the owners' pages are below. */
 	home: string;
+	onDone: (said: string) => void;
 }) {
 	return (
 		<Section
 			id="plan"
 			heading="Plan"
-			lead="Plans are set by Timesifier. Ask us for more seats."
+			lead={
+				payment?.canPay
+					? "You choose the plan and its seats here, and pay on Stripe's pages."
+					: "An owner chooses the plan and its seats, and pays for them."
+			}
 			className="max-w-200"
 		>
 			<div className="flex flex-col gap-6">
@@ -1047,10 +1076,12 @@ function PlanSection({
 								title={plan.label}
 								detail={
 									plan.trialEndsOn
-										? `A trial, until ${plan.trialEndsOn}.`
+										? `A trial, until ${plan.trialEndsOn}. Without a paid plan the organisation is then on Free, and nothing is deleted.`
 										: plan.trialEnded
 											? "The trial has ended, so the organisation is now on Free."
-											: undefined
+											: payment
+												? paymentWords(payment)
+												: undefined
 								}
 							/>
 							<LedgerRow
@@ -1062,6 +1093,9 @@ function PlanSection({
 							/>
 						</LedgerRows>
 					</Ledger>
+				)}
+				{plan && payment?.canPay && (
+					<PaymentControls payment={payment} used={plan.used} seats={plan.seats} onDone={onDone} />
 				)}
 				{owners && (
 					<Ledger heading="For owners only">

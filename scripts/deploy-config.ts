@@ -237,8 +237,19 @@ function deploymentConfig(base: z.infer<typeof Config>, values: Values) {
 	database.database_id = values.D1_DATABASE_ID;
 	email.allowed_sender_addresses = [values.EMAIL_FROM];
 	// Production must name its platform owners (TS-099); a preview, which shares
-	// the committed list, may not, and its console is then closed.
-	config.secrets = { required: ["BETTER_AUTH_SECRET", "TURNSTILE_SECRET_KEY", "PLATFORM_OWNERS"] };
+	// the committed list, may not, and its console is then closed. Production
+	// must hold its key at Stripe and its webhook's secret too (TS-160): a
+	// deploy fails while either is missing, so nobody is sent to pay by a
+	// Worker that could not hear what Stripe then says.
+	config.secrets = {
+		required: [
+			"BETTER_AUTH_SECRET",
+			"TURNSTILE_SECRET_KEY",
+			"PLATFORM_OWNERS",
+			"STRIPE_SECRET_KEY",
+			"STRIPE_WEBHOOK_SECRET",
+		],
+	};
 
 	// A preview is `<its name>-<worker>.<subdomain>.workers.dev`.
 	const hostSuffix = `-${config.name}.${values.WORKERS_DEV_SUBDOMAIN}.workers.dev`;
