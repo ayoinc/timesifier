@@ -873,7 +873,7 @@ function Teams({ data }: { data: TeamsData }) {
 										Rename
 									</Button>
 									<Button
-										variant="text"
+										variant="outlined-danger"
 										aria-label={`Delete ${each.name}`}
 										onPress={() => open("delete", each)}
 									>
@@ -926,6 +926,7 @@ function Teams({ data }: { data: TeamsData }) {
 			<FormSheet
 				title={`Delete ${team?.name ?? "this team"}?`}
 				intent="delete"
+				submitVariant="danger"
 				submitLabel="Delete"
 				cancelLabel="Keep it"
 				isOpen={task === "delete"}

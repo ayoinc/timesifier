@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { Link } from "react-router";
 import * as z from "zod";
 
+import { Button } from "~/components/Button";
 import { Checkbox } from "~/components/Checkbox";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { Select } from "~/components/Select";
@@ -32,6 +34,7 @@ import { Day } from "~/time/calendar";
 import { formatDay, formatDayAndTime } from "~/time/format";
 
 import type { Route } from "./+types/invoices.recurring.$recurring";
+import { FormSheet } from "./FormSheet";
 
 // One recurring invoice (TS-078): its schedule and terms, the lines each
 // invoice is made with, and stopping it. The invoices already made keep what
@@ -152,6 +155,11 @@ export async function action({ request, context, params }: Route.ActionArgs) {
 export default function RecurringInvoice({ loaderData }: Route.ComponentProps) {
 	const { slug, recurring, lines, taxes, leftOut } = loaderData;
 	const running = recurring.stopped === null;
+	// The line a sheet asks about before it is removed.
+	const [removing, setRemoving] = useState<{ id: string; description: string } | null>(null);
+	const [lineAsked, setLineAsked] = useState(false);
+	const [done, setDone] = useState("");
+	const [stopping, setStopping] = useState(false);
 	return (
 		<>
 			<p>
@@ -183,13 +191,16 @@ export default function RecurringInvoice({ loaderData }: Route.ComponentProps) {
 										value={line.amount}
 										action={
 											running ? (
-												<ActionForm
-													intent="remove-line"
-													hidden={{ lineId: line.id }}
-													variant="text"
-													submitLabel="Remove"
-													submitName={`Remove ${line.description}`}
-												/>
+												<Button
+													variant="outlined-danger"
+													aria-label={`Remove ${line.description}`}
+													onPress={() => {
+														setRemoving(line);
+														setLineAsked(true);
+													}}
+												>
+													Remove
+												</Button>
 											) : null
 										}
 									/>
@@ -202,6 +213,9 @@ export default function RecurringInvoice({ loaderData }: Route.ComponentProps) {
 						)}
 					</Ledger>
 				</div>
+				<p role="status" className="mt-2 text-body-medium text-on-surface-variant empty:hidden">
+					{done}
+				</p>
 				{leftOut.length > 0 && (
 					<ul
 						aria-label="Time left out"
@@ -282,15 +296,44 @@ export default function RecurringInvoice({ loaderData }: Route.ComponentProps) {
 						<p className="mt-2 max-w-120 text-body-medium text-on-surface-variant">
 							No more invoices are made from it. The ones already made stay.
 						</p>
-						<ActionForm
-							intent="stop"
-							submitLabel="Stop recurring invoice"
-							variant="outlined-danger"
-							className="mt-4"
-						/>
+						<div className="mt-4">
+							<Button variant="outlined-danger" onPress={() => setStopping(true)}>
+								Stop recurring invoice
+							</Button>
+						</div>
 					</Section>
 				</>
 			)}
+
+			<FormSheet
+				title="Stop this recurring invoice?"
+				intent="stop"
+				submitVariant="danger"
+				submitLabel="Stop recurring invoice"
+				isOpen={stopping}
+				onClose={() => setStopping(false)}
+			>
+				<p>
+					No more invoices are made from it, and it cannot be started again. The ones already made
+					stay.
+				</p>
+			</FormSheet>
+
+			<FormSheet
+				title="Remove the line?"
+				intent="remove-line"
+				submitVariant="danger"
+				submitLabel="Remove line"
+				isOpen={lineAsked}
+				onClose={() => setLineAsked(false)}
+				onDone={setDone}
+			>
+				<input type="hidden" name="lineId" value={removing?.id ?? ""} />
+				<p className="wrap-anywhere">
+					{removing?.description}. The next invoices are made without it; the ones already made keep
+					it.
+				</p>
+			</FormSheet>
 		</>
 	);
 }

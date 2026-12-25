@@ -150,7 +150,9 @@ export function TeamTab({
 													>
 														<MenuItem id="end">End</MenuItem>
 														{team.namesLeads ? <MenuItem id="role">Change role</MenuItem> : null}
-														<MenuItem id="remove">Remove</MenuItem>
+														<MenuItem id="remove" isDestructive>
+															Remove
+														</MenuItem>
 													</Menu>
 												</MenuTrigger>
 											) : undefined
@@ -356,7 +358,9 @@ function Shares({
 													>
 														<MenuItem id="change">Change from a day</MenuItem>
 														<MenuItem id="end">End</MenuItem>
-														<MenuItem id="remove">Remove</MenuItem>
+														<MenuItem id="remove" isDestructive>
+															Remove
+														</MenuItem>
 													</Menu>
 												</MenuTrigger>
 											) : undefined

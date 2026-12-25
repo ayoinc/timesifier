@@ -465,6 +465,9 @@ function Gallery({ scheme, open }: { scheme: Scheme; open: string | null }) {
 							<Menu onAction={(id) => setChoice(`Chose ${id}`)}>
 								<MenuItem id="rename">Rename</MenuItem>
 								<MenuItem id="archive">Archive</MenuItem>
+								<MenuItem id="delete" isDestructive>
+									Delete
+								</MenuItem>
 							</Menu>
 						</MenuTrigger>
 						<output className="self-center text-body-medium text-on-surface-variant">

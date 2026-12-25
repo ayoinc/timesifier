@@ -212,7 +212,11 @@ export default function SavedReports({ loaderData }: Route.ComponentProps) {
 												{`Stop sharing with ${s.name}`}
 											</MenuItem>
 										))}
-									{r.isOwner && <MenuItem id="delete">Delete</MenuItem>}
+									{r.isOwner && (
+										<MenuItem id="delete" isDestructive>
+											Delete
+										</MenuItem>
+									)}
 								</Menu>
 							</MenuTrigger>
 						)
@@ -314,6 +318,7 @@ export default function SavedReports({ loaderData }: Route.ComponentProps) {
 			<FormSheet
 				title={`Delete ${report?.name ?? "this report"}?`}
 				intent="delete"
+				submitVariant="danger"
 				submitLabel="Delete"
 				isOpen={task === "delete"}
 				onClose={close}

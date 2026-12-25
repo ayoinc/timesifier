@@ -221,7 +221,7 @@ export function LeaveSettings({
 									})}
 									action={
 										<Button
-											variant="text"
+											variant="outlined-danger"
 											aria-label={`Remove ${h.name}, ${h.day}`}
 											onPress={() => {
 												setHoliday({ id: h.id, name: h.name });
@@ -337,6 +337,7 @@ export function LeaveSettings({
 			<FormSheet
 				title={`Remove ${holiday?.name ?? "this public holiday"}?`}
 				intent="remove-holiday"
+				submitVariant="danger"
 				submitLabel="Remove"
 				isOpen={task === "remove-holiday"}
 				onClose={close}

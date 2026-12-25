@@ -92,7 +92,7 @@ export function BrandSettings({
 								</Button>
 								{data.logo && (
 									<Button
-										variant="text"
+										variant="outlined-danger"
 										aria-label="Remove the logo"
 										onPress={() => setTask("remove-logo")}
 									>
