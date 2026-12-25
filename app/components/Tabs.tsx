@@ -13,13 +13,15 @@ import {
 // primary colour, over a 3px rule across the tab, 16px in from either side; the
 // rule slides to the tab that becomes selected. The focus indicator sits inside
 // the tab. `LinkTabs` draws the same row with links, from the classes below.
+// A label stays on one line: in a compact window a tab's padding is 8px, so
+// five short labels share 390px without one of them folding in two.
 
 /** The row: equal-width tabs over a 1px divider. */
 export const TAB_ROW = "flex border-outline-variant border-b";
 
 /** One tab, drawn the same whether it is a React Aria tab or a link. */
 export const TAB =
-	"relative flex h-12 flex-1 cursor-pointer select-none items-center justify-center px-4 text-title-small outline-none state-layer transition-control";
+	"relative flex h-12 flex-1 cursor-pointer select-none items-center justify-center px-4 text-title-small whitespace-nowrap outline-none state-layer transition-control max-medium:px-2";
 
 /** The 3px rule under the selected tab. */
 export const TAB_INDICATOR = "absolute inset-x-4 bottom-0 h-0.75 rounded-t-full bg-primary";

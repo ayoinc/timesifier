@@ -17,8 +17,9 @@ export type BillingTab = "invoices" | "uninvoiced" | "recurring" | "retainers" |
 export function BillingTabs({ slug, current }: { slug: string; current: BillingTab }) {
 	return (
 		// Five tabs fit a phone with Uninvoiced said shorter there, as Reports
-		// says Profit, and each tab's sides narrower; no tab is cut off.
-		<div className="mt-8 max-w-200 max-medium:[&_a]:px-2.5">
+		// says Profit; a tab's sides are narrower there and its label stays on
+		// one line (`TAB` in Tabs.tsx).
+		<div className="mt-8 max-w-200">
 			<LinkTabs
 				label="Invoice pages"
 				current={current}
