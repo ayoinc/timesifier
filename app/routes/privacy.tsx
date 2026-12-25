@@ -34,7 +34,7 @@ import { WhoSeesWhat } from "~/landing/WhoSees";
 import { setting } from "~/lib/deployment";
 import { NOTIFICATION_RETENTION_DAYS } from "~/notifications/kinds";
 import { UNVERIFY_AFTER_DAYS, WARN_AFTER_DAYS } from "~/organisations/domains.server";
-import { STRIPE_EVENT_KEEP_DAYS } from "~/plans/plans";
+import { CHARGES_VAT, STRIPE_EVENT_KEEP_DAYS } from "~/plans/plans";
 import { DAILY_MAIL_CAP, MAIL_BATCH, SIGN_IN_DAYS } from "~/platform/limits";
 
 import type { Route } from "./+types/privacy";
@@ -459,8 +459,12 @@ export default function Privacy({
 					Stripe, for payment, and only for an organisation whose owner goes to pay for a plan.
 					Timesifier gives Stripe the organisation's name and its identifier here, the plan chosen
 					and the number of people paid for. The owner gives Stripe, on Stripe's own pages, their
-					card, their billing address and any VAT number; Timesifier never receives them. Stripe
-					takes the payment and works out the VAT under its own terms and privacy policy.
+					name, their email address, their card and their billing address
+					{CHARGES_VAT ? ", and any VAT number" : ""}; Timesifier never receives the card or the
+					billing address. Stripe takes the payment{CHARGES_VAT ? " and works out the VAT" : ""}{" "}
+					under its data processing agreement with the company. Stripe Payments Europe, Limited is a
+					company in Ireland and Stripe Payments UK Ltd one in the United Kingdom; their group may
+					handle what they are given in the United States.
 				</p>
 				<p>
 					Mail sent to {PRIVACY_EMAIL}, {SECURITY_EMAIL}, {HELLO_EMAIL} or any other address at{" "}

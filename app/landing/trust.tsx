@@ -23,13 +23,22 @@ import {
  * in Settings. A new version is a new date here: every organisation is then
  * asked again (docs/decisions.md, entry 60).
  */
-export const DPA_VERSION = { date: "2026-11-30", inWords: "30 November 2026" } as const;
+export const DPA_VERSION = { date: "2026-12-25", inWords: "25 December 2026" } as const;
 
 /** How soon after becoming aware of a personal data breach the company tells an organisation's owners, at the latest (owner's answer 2, 23 November 2026). */
 export const BREACH_NOTICE_HOURS = 48;
 
 /** How many days before a new sub-processor starts the company tells every organisation's owners (owner's answer 2, 23 November 2026). */
 export const SUB_PROCESSOR_NOTICE_DAYS = 30;
+
+/**
+ * The version of the agreement that first names Stripe (TS-160, decision
+ * 94). For an organisation that was there before payment opened, Stripe is
+ * given nothing until `SUB_PROCESSOR_NOTICE_DAYS` days after its owners were
+ * told by email (`stripeWaits` in `app/plans/payment.server.ts`). One made
+ * since accepted that version as it was made.
+ */
+export const STRIPE_ADDED = { date: "2026-12-25", inWords: "25 December 2026" } as const;
 
 /**
  * How far back the database can be restored. D1's Time Travel "can restore a
@@ -89,6 +98,8 @@ export interface SubProcessor {
 	agreement: Agreement;
 	/** Its own list of sub-processors, where it publishes one. */
 	list?: OutsideLink;
+	/** For one added after the first version: the sentence that says since when, and from when it starts. */
+	since?: string;
 }
 
 /**
@@ -116,6 +127,25 @@ export const SUB_PROCESSORS: readonly SubProcessor[] = [
 		bindings: ["d1_databases", "r2_buckets", "send_email", "observability", "ratelimits"],
 		agreement: { kind: "processing", dpa: OUTSIDE_LINKS.cloudflareDpa },
 		list: OUTSIDE_LINKS.cloudflareSubprocessors,
+	},
+	{
+		// The owner's decision of 25 December 2026 (decision 94): Stripe takes the
+		// payment for a plan (TS-160). It is asked over its API, not through a
+		// binding of wrangler.jsonc, and only for an organisation whose owner goes
+		// to pay. The companies are the two Stripe's services agreement names for
+		// a business in the United Kingdom.
+		id: "stripe",
+		name: "Stripe",
+		based:
+			"Stripe Payments Europe, Limited, in Ireland, and Stripe Payments UK Ltd, in the United Kingdom, which take the payment for a plan, and only for an organisation whose owner goes to pay",
+		receives: [
+			"the organisation's name and its identifier in Timesifier, the plan chosen and the number of people paid for",
+			"what the owner who pays gives it on its own pages: their name, their email address, their billing address and their card, which Timesifier never receives",
+		],
+		bindings: [],
+		agreement: { kind: "processing", dpa: OUTSIDE_LINKS.stripeDpa },
+		list: OUTSIDE_LINKS.stripeSubprocessors,
+		since: `Stripe was added by the version of the data processing agreement of ${STRIPE_ADDED.inWords}. For an organisation that was there before, it is given nothing until ${SUB_PROCESSOR_NOTICE_DAYS} days after that organisation's owners were told of it by email.`,
 	},
 	{
 		// The owner's choice of 27 November 2026: a personal Gmail account, not a paid
@@ -154,6 +184,7 @@ export function SubProcessorRows() {
 						))}
 					</ul>
 					<Bound name={each.name} agreement={each.agreement} list={each.list} />
+					{each.since && <p className="mt-2">{each.since}</p>}
 				</Row>
 			))}
 		</Rows>

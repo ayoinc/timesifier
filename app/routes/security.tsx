@@ -180,7 +180,7 @@ export default function Security({ loaderData: { operator, ico } }: Route.Compon
 			</DocumentSection>
 
 			<DocumentSection id="sub-processors" title="Sub-processors">
-				<p>Two companies process personal data for Timesifier, and no others.</p>
+				<p>Three companies process personal data for Timesifier, and no others.</p>
 				<SubProcessorRows />
 				<p>
 					An organisation's webhook addresses, and its clients' billing contacts, are sent what the

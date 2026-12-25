@@ -101,9 +101,10 @@ export default function Dpa({ loaderData: { operator } }: Route.ComponentProps) 
 					</Row>
 					<Row term="Nature and purpose">
 						Keeping, showing and adding up that data in the organisation's workspace; sending the
-						emails the organisation asks for, such as invitations, invoices and estimates; and the
-						exports, webhooks and calendar feeds it sets up. Nothing else: the data is not sold,
-						used for advertising, or used to train anything.
+						emails the organisation asks for, such as invitations, invoices and estimates; the
+						exports, webhooks and calendar feeds it sets up; and taking the payment for the plan an
+						owner chooses. Nothing else: the data is not sold, used for advertising, or used to
+						train anything.
 					</Row>
 					<Row term="Duration">
 						For as long as the organisation exists. Each thing is kept until it is deleted, by the
@@ -197,10 +198,10 @@ export default function Dpa({ loaderData: { operator } }: Route.ComponentProps) 
 						The organisation authorises the sub-processors listed below. The company tells every
 						organisation's owners by email at least {SUB_PROCESSOR_NOTICE_DAYS} days before a new
 						one starts. An organisation that objects within that time may download its data and
-						delete the organisation before the new one starts. The company binds Cloudflare by
-						contract to the same obligations as this agreement. Google hosts the company's mailbox
-						under its consumer terms, with no processing agreement. The company answers to the
-						organisation for both. <Cites>Article 28(2), 28(3)(d) and 28(4)</Cites>
+						delete the organisation before the new one starts. The company binds Cloudflare and
+						Stripe by contract to the same obligations as this agreement. Google hosts the company's
+						mailbox under its consumer terms, with no processing agreement. The company answers to
+						the organisation for all three. <Cites>Article 28(2), 28(3)(d) and 28(4)</Cites>
 					</Row>
 					<Row term="People's rights">
 						The organisation's owners and admins can download its data and delete it in Timesifier,
@@ -243,7 +244,7 @@ export default function Dpa({ loaderData: { operator } }: Route.ComponentProps) 
 			</DocumentSection>
 
 			<DocumentSection id="sub-processors" title="Sub-processors">
-				<p>Two companies process personal data for Timesifier, and no others.</p>
+				<p>Three companies process personal data for Timesifier, and no others.</p>
 				<SubProcessorRows />
 			</DocumentSection>
 
@@ -261,7 +262,13 @@ export default function Dpa({ loaderData: { operator } }: Route.ComponentProps) 
 						Framework
 					</a>
 					. No agreement covers the mail's transfer to Google, which hosts the company's mailbox in
-					Gmail under its consumer terms.
+					Gmail under its consumer terms. What Stripe is given of a payment may be handled by its
+					group outside the UK and the EU, in the United States among other places, on the transfer
+					terms of{" "}
+					<a href={OUTSIDE_LINKS.stripeDpa.href} className={LINK}>
+						Stripe's data processing agreement
+					</a>
+					.
 				</p>
 			</DocumentSection>
 
