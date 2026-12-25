@@ -496,11 +496,14 @@ function ThisWeek({ data }: { data: WeekData }) {
 					) : (
 						<>
 							{/* The figure the week is about, as Reports leads with it (S2-08). */}
-							<Headline
-								label={totalLabel}
-								value={hours(total.seconds)}
-								beside={`of ${hours(total.expectedSeconds)} expected`}
-							/>
+							{/* It stands under the filter's fields here, not a stepper's links, so it takes more room above. */}
+							<div className="pt-4">
+								<Headline
+									label={totalLabel}
+									value={hours(total.seconds)}
+									beside={`of ${hours(total.expectedSeconds)} expected`}
+								/>
+							</div>
 							<div className="mt-6 max-w-200">
 								<Ledger
 									heading={week.label}

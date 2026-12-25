@@ -176,6 +176,8 @@ Where a component departs from those files:
 | Overlay motion  | `app/components/motion.ts`         | How a menu, a tooltip, a dialog, a sheet and a scrim enter and leave.                                                                                                                                                                                                                                                                                                    |
 | Icons           | `app/components/icons/`            | Material Symbols, Rounded, weight 400: one module per icon, each an inline SVG, so a page ships only the icons it uses. The paths are copied from the SVG sources in github.com/google/material-design-icons (commit `10ecc14`), licence Apache-2.0. `Icon.tsx` says how to add one.                                                                                     |
 
+Where a row or a heading's cell holds one link and nothing else to press, the row is the link's target: `relative` on the row and `after:absolute after:inset-0` on the link. History's periods, the Week grid's days and the pricing page's capabilities do this. The Week grid's first column sticks to the start of its frame while the days scroll past it.
+
 State is read from the attributes React Aria sets (`data-hovered`, `data-pressed`, `data-focus-visible`, `data-selected`, `data-disabled`, `data-invalid`), with Tailwind's `data-…:` variants. Checkbox, Switch, RadioGroup and Select are built on React Aria's hooks and set the same attributes themselves; `docs/security.md` says why.
 
 ### State from another element

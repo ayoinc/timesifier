@@ -131,7 +131,7 @@ export default function Pricing({ loaderData: { operator, providers } }: Route.C
 						before it.
 					</SectionHead>
 					<p className="mt-8 text-body-large">
-						<a href={`${TERMS_PATH}#price`} className={LINK}>
+						<a href={`${TERMS_PATH}#price`} className={`${LINK} inline-flex min-h-11 items-center`}>
 							The terms say the same
 						</a>
 					</p>
@@ -145,8 +145,15 @@ export default function Pricing({ loaderData: { operator, providers } }: Route.C
 					</SectionHead>
 					<ul className="mt-10 grid gap-x-8 medium:grid-cols-2 expanded:grid-cols-4">
 						{CAPABILITIES.map(({ id, title }) => (
-							<li key={id} className="border-t border-outline-variant py-4 text-title-medium">
-								<a href={`${FEATURES_PATH}#${id}`} className={LINK}>
+							<li
+								key={id}
+								className="relative border-t border-outline-variant py-4 text-title-medium"
+							>
+								{/* The row is the link's target: its `after:` covers the row. */}
+								<a
+									href={`${FEATURES_PATH}#${id}`}
+									className={`${LINK} after:absolute after:inset-0`}
+								>
 									{title}
 								</a>
 							</li>
