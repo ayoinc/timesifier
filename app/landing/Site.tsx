@@ -227,8 +227,9 @@ export interface SiteHeaderProps {
 	end?: ReactNode;
 }
 
+// Drawn 36px tall and pressed at 44px, through an invisible `before:`.
 const HEADER_LINK =
-	"inline-block rounded-extra-small py-2 hover-underline transition-link outline-none hover:decoration-current focus-visible:focus-indicator";
+	"relative inline-block rounded-extra-small py-2 before:absolute before:inset-x-0 before:-inset-y-1 hover-underline transition-link outline-none hover:decoration-current focus-visible:focus-indicator";
 
 /** The pages the band leads to on every public page with the way in, from 600px. */
 const HEADER_PAGES: readonly SiteLink[] = [
@@ -257,11 +258,12 @@ export function SiteHeader({ current, sections = [], end }: SiteHeaderProps) {
 	return (
 		<header className="site-header sticky top-0 z-10 bg-sheet text-on-sheet">
 			<div className={`${PAGE} flex items-center justify-between gap-6 py-5`}>
-				{/* As tall as "Sign in" beside it, so the band is one height on every page. */}
+				{/* As tall as "Sign in" beside it, so the band is one height on every page.
+				    Each is drawn 38px and pressed at 44px or more, through an invisible `before:`. */}
 				<a
 					href="/"
 					aria-current={current === "/" ? "page" : undefined}
-					className={`${settles ? "site-name " : ""}inline-flex min-h-9.5 items-center rounded-extra-small outline-none focus-visible:focus-indicator`}
+					className={`${settles ? "site-name " : ""}relative inline-flex min-h-9.5 items-center rounded-extra-small outline-none before:absolute before:-inset-2 focus-visible:focus-indicator`}
 				>
 					<Wordmark tone="one" compact={signedIn} />
 				</a>
@@ -284,7 +286,7 @@ export function SiteHeader({ current, sections = [], end }: SiteHeaderProps) {
 								<li>
 									<a
 										href={SIGN_IN_PATH}
-										className="inline-block rounded-small border border-on-sheet px-4 py-2 outline-none state-layer over-sheet press transition-control hover:state-hover focus-visible:state-focus focus-visible:focus-indicator active:state-pressed motion-safe:active:scale-97"
+										className="relative inline-block rounded-small border border-on-sheet px-4 py-2 outline-none before:absolute before:inset-x-0 before:-inset-y-1 state-layer over-sheet press transition-control hover:state-hover focus-visible:state-focus focus-visible:focus-indicator active:state-pressed motion-safe:active:scale-97"
 									>
 										Sign in
 									</a>
@@ -385,7 +387,8 @@ export function SiteFooter({ current, operator, photos = [] }: SiteFooterProps) 
 											aria-current={href === current ? "page" : undefined}
 											className={cx(
 												LINK,
-												"inline-block py-1.5",
+												// In a compact window, where a finger presses it, each is 44px tall.
+												"inline-block py-1.5 max-medium:inline-flex max-medium:min-h-11 max-medium:min-w-11 max-medium:items-center max-medium:py-0",
 												href === current && "decoration-2",
 											)}
 										>
