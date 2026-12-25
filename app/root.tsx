@@ -29,7 +29,7 @@ import { OUTSIDE_COLUMN, OUTSIDE_FRAME, OUTSIDE_MAIN } from "./shell/Outside";
 import { PendingBar } from "./shell/PendingBar";
 import { useRequestColorScheme } from "./shell/request-scheme";
 import { mayKeep, onlyQueryMoved, useSaveReloads } from "./shell/revalidation";
-import { ignoreSkippedTransitions } from "./shell/transitions";
+import { HearWhileTransitionStarts, ignoreSkippedTransitions } from "./shell/transitions";
 import { THEME_COLOUR } from "./styles/theme-colour";
 
 // Fonts are self-hosted: app.css imports the font files through styles/tokens.css,
@@ -142,7 +142,13 @@ export default function App() {
 	// A view transition the browser skips is the shell's design, not an error (transitions.ts).
 	useEffect(ignoreSkippedTransitions, []);
 	useEffect(settleOnEscape, []);
-	return <Outlet />;
+	return (
+		<>
+			{/* A key or a press while a view transition starts still reaches React (transitions.ts). */}
+			<HearWhileTransitionStarts />
+			<Outlet />
+		</>
+	);
 }
 
 /**

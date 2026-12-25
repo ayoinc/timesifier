@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { accountPath, destination } from "../app/shell/destinations";
@@ -10,6 +9,13 @@ import { homeOrganisation, homePath } from "./organisation";
 // "How a page loads" and "While the page waits"): nothing shifts, the first
 // frame is already in the right scheme and typeface, a wait of more than 150ms
 // shows the destination's shape, and a press during a wait still lands.
+//
+// No test here reads a clock. The server's answers are held until the test
+// lets them go, so a wait lasts as long as the test needs on any machine, and
+// what must not wait for an animation is tried with every animation stopped.
+// Main run 51788511920: the second destination was to arrive within 2,500ms of
+// the press, behind an answer held for 900ms; on a runner whose server took
+// 1,180ms more to answer, it arrived after 2,502ms.
 
 const projects = destination("projects");
 const reports = destination("reports");
@@ -21,6 +27,7 @@ declare global {
 	interface Window {
 		__shift?: number;
 		__frames?: { scheme: string | undefined; background: string; font: string; sheets: number }[];
+		__stoodIn?: (string | null)[];
 	}
 }
 
@@ -40,16 +47,46 @@ async function watchShifts(page: Page) {
 
 const shifted = (page: Page) => page.evaluate(() => window.__shift ?? 0);
 
-/** Holds back every answer from our server for `ms`, as a far-away database does. */
-async function slowServer(context: BrowserContext, baseURL: string | undefined, ms: number) {
+/**
+ * Holds back every answer from our server, as a far-away database does, until
+ * the test calls what this returns.
+ */
+async function holdServer(context: BrowserContext, baseURL: string | undefined) {
+	const { promise: released, resolve: release } = Promise.withResolvers<void>();
 	await context.route(
 		(url) => url.origin === baseURL && url.pathname.endsWith(".data"),
 		async (route) => {
-			await delay(ms);
+			await released;
+			// The page may have given up on it, as a later move replaces it.
 			await route.fallback().catch(() => {});
 		},
 	);
+	return release;
 }
+
+/**
+ * Records what stands in the page's place from now on, each time it changes:
+ * the destination whose shape it is, or null for the page itself. The first
+ * entry is what stands there now.
+ */
+async function watchWhatStandsIn(page: Page) {
+	await page.getByRole("main").evaluate((main) => {
+		const stoodIn: (string | null)[] = [];
+		window.__stoodIn = stoodIn;
+		const read = () => {
+			const shape = main.querySelector<HTMLElement>("[data-skeleton]")?.dataset.skeleton ?? null;
+			if (stoodIn.length === 0 || stoodIn.at(-1) !== shape) stoodIn.push(shape);
+		};
+		read();
+		new MutationObserver(read).observe(main, {
+			subtree: true,
+			childList: true,
+			attributeFilter: ["data-skeleton"],
+		});
+	});
+}
+
+const stoodIn = (page: Page) => page.evaluate(() => window.__stoodIn ?? []);
 
 test.describe("loading the shell", () => {
 	test.use({ viewport: { width: 1280, height: 800 } });
@@ -127,7 +164,7 @@ test.describe("while a move waits for the server", () => {
 		baseURL,
 	}) => {
 		await openShell(page, homePath("timesheet"));
-		await slowServer(context, baseURL, 900);
+		const answer = await holdServer(context, baseURL);
 		await watchShifts(page);
 
 		await nav(page).getByRole("link", { name: projects.label, exact: true }).click();
@@ -139,6 +176,7 @@ test.describe("while a move waits for the server", () => {
 			nav(page).getByRole("link", { name: projects.label, exact: true }),
 		).toHaveAttribute("aria-current", "page");
 
+		answer();
 		await expect(page).toHaveURL(homePath("projects"));
 		await expect(shape).toHaveCount(0);
 		await expect(main(page).getByRole("heading", { level: 1 })).toBeFocused();
@@ -151,25 +189,28 @@ test.describe("while a move waits for the server", () => {
 		baseURL,
 	}) => {
 		await openShell(page, homePath("timesheet"));
-		await slowServer(context, baseURL, 900);
-		// Animations run at a twentieth of their speed: an animated change of shape
-		// would take several seconds to play out, and React would hold the page's
-		// arrival behind it.
+		const answer = await holdServer(context, baseURL);
+		// Every animation stands still: one that starts never ends. React holds a
+		// change of the page behind a view transition that is playing, so a change
+		// of shape or an arrival that waited for an animation would never come.
 		const devtools = await context.newCDPSession(page);
 		await devtools.send("Animation.enable");
-		await devtools.send("Animation.setPlaybackRate", { playbackRate: 0.05 });
+		await devtools.send("Animation.setPlaybackRate", { playbackRate: 0 });
+		await watchWhatStandsIn(page);
 
 		await nav(page).getByRole("link", { name: projects.label, exact: true }).click();
 		await expect(page.locator('[data-skeleton="projects"]')).toBeVisible();
-		const pressed = Date.now();
 		await nav(page).getByRole("link", { name: reports.label, exact: true }).click();
-		// The shape changes at once; the page that was left does not come back in between.
+		// The shape changes at once: before any answer, which are all still held,
+		// and behind no animation.
 		await expect(page.locator('[data-skeleton="reports"]')).toBeVisible();
-		expect(Date.now() - pressed).toBeLessThan(500);
+		// The page arrives with its answer, not after an animation.
+		answer();
 		await expect(page).toHaveURL(homePath("reports"));
 		await expect(main(page).getByRole("heading", { level: 1 })).toBeFocused();
-		// The page arrives with its answer (900ms), not after an animation.
-		expect(Date.now() - pressed).toBeLessThan(2500);
+		await expect(page.locator("[data-skeleton]")).toHaveCount(0);
+		// The page that was left did not come back between the two shapes.
+		expect(await stoodIn(page)).toEqual([null, "projects", "reports", null]);
 	});
 
 	test("with reduced motion requested, the shape and the page that replaces it do not move", async ({
@@ -180,7 +221,7 @@ test.describe("while a move waits for the server", () => {
 		await page.emulateMedia({ reducedMotion: "reduce" });
 		await watchForMovement(page);
 		await openShell(page, homePath("timesheet"));
-		await slowServer(context, baseURL, 600);
+		const answer = await holdServer(context, baseURL);
 
 		await nav(page).getByRole("link", { name: projects.label, exact: true }).click();
 		await expect(page.locator('[data-skeleton="projects"]')).toBeVisible();
@@ -191,6 +232,7 @@ test.describe("while a move waits for the server", () => {
 				.first()
 				.evaluate((shape) => getComputedStyle(shape).animationName),
 		).toBe("none");
+		answer();
 		await expect(page).toHaveURL(homePath("projects"));
 		await expect(main(page).getByRole("heading", { level: 1 })).toBeFocused();
 		expect(await movement(page)).toEqual([]);

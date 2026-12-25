@@ -377,10 +377,17 @@ export default function Projects({ loaderData }: Route.ComponentProps) {
 	// the words in the field: an answer for other words is never shown as it is.
 	const query = searchIn(search);
 	const narrows = nameKey(query).includes(nameKey(loaderData.query));
+	// The words still to ask the server for. Asked with each change of them, not
+	// only when the last asking is seen to end: the next key's move ends an
+	// asking under way, and React may draw both its start and its end in one
+	// render, where `state` reads "idle" before and after. Asked once per
+	// `state` alone, words typed quickly were never asked for, and the list
+	// stood empty (main run 51767459708).
+	const unanswered = narrows ? null : query;
 	const { revalidate, state } = useRevalidator();
 	useEffect(() => {
-		if (!narrows && state === "idle") void revalidate();
-	}, [narrows, state, revalidate]);
+		if (unanswered !== null && state === "idle") void revalidate();
+	}, [unanswered, state, revalidate]);
 	const projects = loaderData.projects.filter((each) => projectMatches(each, query, showsClients));
 
 	const [task, setTask] = useState<Task | null>(null);
