@@ -134,14 +134,28 @@ describe("a report from the page's script", () => {
 });
 
 describe("the rate limit", () => {
+	// The binding counts in minutes of the clock: every client's count starts
+	// again as each minute does. That is Cloudflare's limiter, and Miniflare's
+	// here, which reads the machine's clock from outside the test's Worker, so
+	// no test can hold it. "A minute" is one such minute. Reports that began in
+	// one and ended in the next are counted in two, and say nothing of the
+	// limit: run 51825105626 sent its 25 across 18:01:00 and all were logged.
+	// So the 25 are sent again, by a new client, until one minute held them all.
 	it(`logs at most ${REPORTS_PER_MINUTE} reports a minute from one client, and another client still gets through`, async () => {
-		const lines = logLines();
-		const ip = nextClient();
-
-		for (let sent = 0; sent < REPORTS_PER_MINUTE + 5; sent++) {
-			const response = await send(JSON.stringify(REPORT), { ip });
-			expect(response.status).toBe(204);
-		}
+		// The machine's minute, whatever instant the tests' `Date` reads (test/clock.ts).
+		const minute = () => Math.floor(vi.getRealSystemTime() / 60_000);
+		let lines: string[];
+		let began: number;
+		do {
+			vi.restoreAllMocks();
+			lines = logLines();
+			const ip = nextClient();
+			began = minute();
+			for (let sent = 0; sent < REPORTS_PER_MINUTE + 5; sent++) {
+				const response = await send(JSON.stringify(REPORT), { ip });
+				expect(response.status).toBe(204);
+			}
+		} while (minute() !== began);
 		expect(lines).toHaveLength(REPORTS_PER_MINUTE);
 
 		await send(JSON.stringify(REPORT));
