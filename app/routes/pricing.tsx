@@ -13,23 +13,33 @@ import {
 	rootOrigin,
 	TERMS_PATH,
 } from "~/landing/Site";
-import { NOTICE_DAYS, PLAN_DETAILS, PLANS, PRICES, pounds } from "~/plans/plans";
+import {
+	chargeInWords,
+	NOTICE_DAYS,
+	PAID_PLANS,
+	PLAN_DETAILS,
+	PLANS,
+	PRICES,
+	pounds,
+	TRIAL_DAYS,
+	TRIAL_PLAN,
+} from "~/plans/plans";
 
 import type { Route } from "./+types/pricing";
 
-// What Timesifier will cost, and what it costs today (TS-106, the owner's
-// answers 8 and 9; decision 64). The plans and their seats are the console's
-// (TS-099), the prices `PRICES`: the page names no number of its own. The
-// plans differ in the people they hold, never in what they can do, so every
-// capability on the features page is on every plan.
+// What Timesifier costs (TS-106, the owner's answers 8 and 9; decision 64),
+// and how an organisation pays it (TS-160, decision 93). The plans and their
+// seats are the console's (TS-099), the prices `PRICES`, the trial and the
+// notice `TRIAL_DAYS` and `NOTICE_DAYS`: the page names no number of its own.
+// The plans differ in the people they hold, never in what they can do, so
+// every capability on the features page is on every plan.
 
 export function meta({ matches }: Route.MetaArgs) {
 	return pageMeta({
 		origin: rootOrigin(matches),
 		path: PRICING_PATH,
 		title: "Pricing · Timesifier",
-		description:
-			"Timesifier is free until payment opens. Then Free for up to 5 people, Team for 25 and Business for 100, priced a person a month in pounds, excluding VAT.",
+		description: `Free for up to 5 people, Team for 25 and Business for 100, priced a person a month in pounds, excluding VAT. A new organisation tries ${PLAN_DETAILS[TRIAL_PLAN].label} for ${TRIAL_DAYS} days with no card.`,
 	});
 }
 
@@ -75,11 +85,11 @@ export default function Pricing({ loaderData: { operator, providers } }: Route.C
 	return (
 		<BuyerPage
 			path={PRICING_PATH}
-			title="Free until payment opens."
+			title="One price a person a month."
 			lead={
 				<p>
-					Then one price a person a month, by the number of people an organisation holds. Every plan
-					has everything Timesifier does. Prices are in pounds sterling and exclude VAT.
+					An organisation pays by the number of people it holds. Every plan has everything
+					Timesifier does. Prices are in pounds sterling and exclude VAT.
 				</p>
 			}
 			operator={operator}
@@ -119,16 +129,24 @@ export default function Pricing({ loaderData: { operator, providers } }: Route.C
 				</ul>
 				<p className="mt-6 text-body-medium text-on-surface-variant">
 					Excluding VAT, which is added at the rate in force. A person is anyone the organisation
-					holds: its members, and the people invited who have not yet joined.
+					holds: its members, and the people invited who have not yet joined. Billed yearly, a plan
+					is paid for twelve months at once:{" "}
+					{PAID_PLANS.map(
+						(plan) => `${PLAN_DETAILS[plan].label} is ${chargeInWords(plan, "yearly")}`,
+					).join(" and ")}
+					.
 				</p>
 			</section>
 
 			<section aria-labelledby="until-heading" className="border-t border-outline-variant">
 				<div className={SECTION}>
-					<SectionHead id="until-heading" title="Nothing to pay today.">
-						Timesifier is free for every organisation until payment opens. Each organisation is told
-						at least {NOTICE_DAYS} days before its first charge, and nothing is charged for the time
-						before it.
+					<SectionHead id="until-heading" title="No card to start.">
+						A new organisation tries {PLAN_DETAILS[TRIAL_PLAN].label} for {TRIAL_DAYS} days, and no
+						card is asked for. An owner chooses a plan in Workspace settings and pays by card on
+						Stripe's pages. Each organisation is told at least {NOTICE_DAYS} days before its first
+						charge: one that chooses a plan sooner pays nothing until those days have passed.
+						Without a paid plan an organisation is on {PLAN_DETAILS.free.label}, and nothing it
+						holds is deleted.
 					</SectionHead>
 					<p className="mt-8 text-body-large">
 						<a href={`${TERMS_PATH}#price`} className={`${LINK} inline-flex min-h-11 items-center`}>

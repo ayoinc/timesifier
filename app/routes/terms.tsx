@@ -11,7 +11,14 @@ import {
 	rootOrigin,
 	TERMS_PATH,
 } from "~/landing/Site";
-import { NOTICE_DAYS, PLAN_DETAILS, PLANS, priceInWords } from "~/plans/plans";
+import {
+	NOTICE_DAYS,
+	PLAN_DETAILS,
+	PLANS,
+	priceInWords,
+	TRIAL_DAYS,
+	TRIAL_PLAN,
+} from "~/plans/plans";
 
 import type { Route } from "./+types/terms";
 
@@ -36,7 +43,7 @@ export function loader() {
 }
 
 /** This version of the terms. */
-const VERSION = { date: "2026-11-23", inWords: "23 November 2026" };
+const VERSION = { date: "2026-12-25", inWords: "25 December 2026" };
 
 export default function Terms({ loaderData: { operator } }: Route.ComponentProps) {
 	return (
@@ -154,9 +161,8 @@ export default function Terms({ loaderData: { operator } }: Route.ComponentProps
 
 			<DocumentSection id="price" title="Price">
 				<p>
-					Timesifier is free until payment opens. When it opens, an organisation pays by the number
-					of people it holds, members and pending invitations together, at these prices in pounds
-					sterling, excluding VAT:
+					An organisation pays by the number of people it holds, members and pending invitations
+					together, at these prices in pounds sterling, excluding VAT:
 				</p>
 				<Rows>
 					{PLANS.map((plan) => (
@@ -169,9 +175,20 @@ export default function Terms({ loaderData: { operator } }: Route.ComponentProps
 					))}
 				</Rows>
 				<p>
-					Every plan has every part of Timesifier. VAT is added at the rate in force. Nothing is
-					charged before payment opens, and an organisation is told at least {NOTICE_DAYS} days
-					before its first charge. If the prices change, these terms say so first, with a new date.
+					Every plan has every part of Timesifier. VAT is added at the rate in force. Billed yearly,
+					a plan is paid for twelve months at once. A new organisation tries{" "}
+					{PLAN_DETAILS[TRIAL_PLAN].label} for {TRIAL_DAYS} days, and no card is asked for. An owner
+					chooses a plan in Workspace settings and pays by card on the pages of Stripe, which takes
+					the payment; Timesifier never sees the card. An organisation is told at least{" "}
+					{NOTICE_DAYS} days before its first charge: one that chooses a plan sooner pays nothing
+					until those days have passed.
+				</p>
+				<p>
+					A paid plan renews each month or year until an owner cancels it, which they can do at any
+					time; it then runs to the end of the period paid for. An organisation whose plan is
+					cancelled, or whose payment fails and stays unpaid, is on {PLAN_DETAILS.free.label}, which
+					holds {PLAN_DETAILS.free.seats} people: nobody more can be invited, and nothing it holds
+					is deleted. If the prices change, these terms say so first, with a new date.
 				</p>
 			</DocumentSection>
 

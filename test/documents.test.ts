@@ -12,7 +12,16 @@ import {
 	SECURITY_PATH,
 	TERMS_PATH,
 } from "~/landing/Site";
-import { NOTICE_DAYS, PLAN_DETAILS, PLANS, priceInWords } from "~/plans/plans";
+import {
+	chargeInWords,
+	NOTICE_DAYS,
+	PAID_PLANS,
+	PLAN_DETAILS,
+	PLANS,
+	priceInWords,
+	TRIAL_DAYS,
+	TRIAL_PLAN,
+} from "~/plans/plans";
 
 import { ORIGIN, setBinding } from "./auth/harness";
 
@@ -131,8 +140,8 @@ it("the terms' Price section says what the pricing page says, from the same pric
 	const terms = wordsOf(await page(TERMS_PATH), "main");
 	const pricing = wordsOf(await page(PRICING_PATH), "main");
 
-	expect(terms).toContain("Timesifier is free until payment opens.");
-	expect(pricing).toContain("Free until payment opens.");
+	// Payment is open (TS-160): neither says it is still to come.
+	for (const text of [terms, pricing]) expect(text).not.toMatch(/until payment opens/i);
 	for (const plan of PLANS) {
 		const { label, seats } = PLAN_DETAILS[plan];
 		expect(terms, plan).toContain(`${label}, up to ${seats} people ${priceInWords(plan)}.`);
@@ -142,7 +151,21 @@ it("the terms' Price section says what the pricing page says, from the same pric
 	expect(pricing).toContain("exclude VAT");
 	for (const text of [terms, pricing]) {
 		expect(text).toContain(`told at least ${NOTICE_DAYS} days before its first charge`);
+		// The trial a new organisation starts on, from the same constants.
+		expect(text).toContain(
+			`A new organisation tries ${PLAN_DETAILS[TRIAL_PLAN].label} for ${TRIAL_DAYS} days, and no card is asked for.`,
+		);
+		expect(text).toContain("pays by card on");
 	}
+	// What a year costs is twelve times the billed-yearly figure, said from `chargedEachPeriod`.
+	for (const plan of PAID_PLANS) {
+		expect(pricing, plan).toContain(
+			`${PLAN_DETAILS[plan].label} is ${chargeInWords(plan, "yearly")}`,
+		);
+	}
+	expect(terms).toContain(
+		`is on ${PLAN_DETAILS.free.label}, which holds ${PLAN_DETAILS.free.seats} people: nobody more can be invited, and nothing it holds is deleted.`,
+	);
 });
 
 it.each([SECURITY_PATH, ACCESSIBILITY_PATH, DPA_PATH])(
