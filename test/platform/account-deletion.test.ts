@@ -166,6 +166,11 @@ describe("deleting an account", () => {
 			(await signIn(mailbox, "cy@example.com")).user.id,
 			"owner",
 		);
+		await env.DB.prepare(
+			"update leave_requests set note = 'Dentist', notice_reason = 'Booked late' where user_id = ?",
+		)
+			.bind(seeded.userId)
+			.run();
 
 		const deleted = await deletePersonAccount(seeded.userId);
 
@@ -188,6 +193,13 @@ describe("deleting an account", () => {
 		expect(
 			await value("select count(*) from invitations where inviter_id = ?", seeded.userId),
 		).toBe(0);
+		// Acme's record of her leave stays (TS-150), without the words she wrote in it.
+		expect(
+			await row(
+				"select starts_on, ends_on, note, notice_reason from leave_requests where user_id = ?",
+				seeded.userId,
+			),
+		).toEqual({ starts_on: "2026-12-01", ends_on: "2026-12-02", note: null, notice_reason: null });
 		// The organisation Ada was alone in is gone; Acme and its people stay.
 		expect(await value("select count(*) from organisations where id = ?", seeded.solo.id)).toBe(0);
 		expect(await value("select count(*) from organisations where id = ?", seeded.acme.id)).toBe(1);

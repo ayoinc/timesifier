@@ -187,6 +187,23 @@ describe("a request for leave", () => {
 		).toContain("FOREIGN KEY");
 	});
 
+	it("cannot be made for an account that does not exist", async () => {
+		const { acme, acmeAnnual } = await seed();
+		// It refers to the person's account, not their membership (TS-150): the
+		// server makes requests only for members, and a leaver's stay.
+		expect(
+			await refusal(
+				organisationScope(database, acme.id).leaveRequests.insert({
+					userId: "nobody",
+					kindId: acmeAnnual.id,
+					startsOn: "2026-11-16",
+					endsOn: "2026-11-20",
+					status: "pending",
+				}),
+			),
+		).toContain("FOREIGN KEY");
+	});
+
 	it.each([
 		["a status that is not one", { status: "maybe" }, "leave_requests_status_known"],
 		[
@@ -213,6 +230,22 @@ describe("a request for leave", () => {
 				}),
 			),
 		).toContain(constraint);
+	});
+
+	it("stays when its person leaves the organisation (TS-150), and goes when its kind goes", async () => {
+		const { acme, ada, acmeAnnual } = await seed();
+		const scope = organisationScope(database, acme.id);
+		await scope.leaveRequests.insert({
+			userId: ada.id,
+			kindId: acmeAnnual.id,
+			startsOn: "2026-11-16",
+			endsOn: "2026-11-20",
+			status: "approved",
+		});
+		await drizzle(database).delete(memberships).where(eq(memberships.userId, ada.id));
+		expect(await scope.leaveRequests.select()).toHaveLength(1);
+		await scope.leaveKinds.delete((k) => eq(k.id, acmeAnnual.id));
+		expect(await scope.leaveRequests.select()).toEqual([]);
 	});
 });
 
