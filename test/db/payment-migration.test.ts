@@ -11,12 +11,17 @@ import { row, value } from "../organisations/harness";
 // seven nullable columns and one table. An organisation that was there is
 // told of payment at the instant the migration runs, and is charged nothing
 // for `NOTICE_DAYS` days from then; its plan, seats and trial are as they were.
+// Migration 0054_payment_notice_sent (decision 94) follows it with one more
+// nullable column: when its owners were told. This release reads both, so
+// what it reads is read after both.
 
 const MIGRATIONS = (env as Cloudflare.Env & { TEST_MIGRATIONS: D1Migration[] }).TEST_MIGRATIONS;
 const MIGRATION = "0053_payment.sql";
 const DAY = 86_400_000;
 
 const index = MIGRATIONS.findIndex((migration) => migration.name === MIGRATION);
+/** Through 0054: the schema this release reads. */
+const BOTH = index + 2;
 const MADE = Date.UTC(2026, 5, 1, 9);
 
 /** An organisation as the release before this one writes it: no column of payment is named. */
@@ -57,7 +62,7 @@ describe("migration 0053_payment", () => {
 
 	it("tells every organisation there is of payment as it runs, and leaves its plan as it was", async () => {
 		const before = Date.now();
-		await applyD1Migrations(env.DB, MIGRATIONS.slice(0, index + 1));
+		await applyD1Migrations(env.DB, MIGRATIONS.slice(0, BOTH));
 		const after = Date.now();
 
 		for (const [id, plan, seats] of [
@@ -75,6 +80,8 @@ describe("migration 0053_payment", () => {
 				subscriptionInterval: null,
 				subscriptionRenewsAt: null,
 				subscriptionCancelAt: null,
+				// Nobody has been told yet: the hourly duty tells the owners, and sets it.
+				paymentNoticeSentAt: null,
 			});
 			const told = found?.paymentNoticeAt?.getTime() ?? 0;
 			// SQLite's clock counts whole seconds.
@@ -88,8 +95,18 @@ describe("migration 0053_payment", () => {
 		expect(await value("select count(*) from stripe_events")).toBe(0);
 	});
 
+	it("0054 is the migration after it, and adds one nullable column and nothing else", () => {
+		expect(MIGRATIONS[index + 1]?.name).toBe("0054_payment_notice_sent.sql");
+		const statements = (MIGRATIONS[index + 1]?.queries ?? [])
+			.map((query) => query.replace(/--.*$/gm, "").trim().replace(/\s+/g, " "))
+			.filter((statement) => statement !== "");
+		expect(statements).toEqual([
+			"ALTER TABLE `organisations` ADD `payment_notice_sent_at` integer;",
+		]);
+	});
+
 	it("the release before it still writes and reads an organisation on the new schema", async () => {
-		await applyD1Migrations(env.DB, MIGRATIONS.slice(0, index + 1));
+		await applyD1Migrations(env.DB, MIGRATIONS.slice(0, BOTH));
 
 		// Its insert names none of the new columns, and its console's update of a plan none either.
 		await organisationBefore("o-initech", "initech", "team", null);
@@ -113,7 +130,7 @@ describe("migration 0053_payment", () => {
 	});
 
 	it("no two organisations can hold one customer at Stripe", async () => {
-		await applyD1Migrations(env.DB, MIGRATIONS.slice(0, index + 1));
+		await applyD1Migrations(env.DB, MIGRATIONS.slice(0, BOTH));
 
 		expect(await paymentData.keepCustomer(env.DB, "o-acme", "cus_one")).toBe("cus_one");
 		// A second customer made for the same organisation is not kept.

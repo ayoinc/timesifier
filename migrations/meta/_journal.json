@@ -372,6 +372,13 @@
 			"when": 1798196728302,
 			"tag": "0053_payment",
 			"breakpoints": true
+		},
+		{
+			"idx": 53,
+			"version": "6",
+			"when": 1798201544004,
+			"tag": "0054_payment_notice_sent",
+			"breakpoints": true
 		}
 	]
 }

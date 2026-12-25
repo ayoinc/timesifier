@@ -1,4 +1,4 @@
-import { and, eq, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { STRIPE_EVENT_KEEP_DAYS } from "~/plans/plans";
 import * as clock from "~/time/clock";
@@ -27,6 +27,7 @@ const PAYMENT_COLUMNS = {
 	subscriptionRenewsAt: organisations.subscriptionRenewsAt,
 	subscriptionCancelAt: organisations.subscriptionCancelAt,
 	paymentNoticeAt: organisations.paymentNoticeAt,
+	paymentNoticeSentAt: organisations.paymentNoticeSentAt,
 };
 
 /** An organisation as payment knows it. */
@@ -45,6 +46,7 @@ export interface PaymentRow {
 	subscriptionRenewsAt: Date | null;
 	subscriptionCancelAt: Date | null;
 	paymentNoticeAt: Date | null;
+	paymentNoticeSentAt: Date | null;
 }
 
 /** The organisation's plan and what it holds at Stripe. */
@@ -154,6 +156,71 @@ export async function takeStripeEvent(
 /** Gives an event back, so that Stripe's next delivery of it is acted on: what acting on it needed has failed. */
 export async function releaseStripeEvent(database: D1Database, eventId: string): Promise<void> {
 	await drizzle(database).delete(stripeEvents).where(eq(stripeEvents.id, eventId));
+}
+
+/** An organisation whose owners are to be told that payment has opened. */
+export interface PaymentNoticeDue {
+	id: string;
+	timeZone: string;
+	createdAt: Date;
+	plan: string;
+	seats: number | null;
+	trialEndsAt: Date | null;
+	paymentNoticeAt: Date | null;
+}
+
+/** Up to `limit` organisations that were there before payment opened and whose owners have not been told, oldest first. */
+export async function paymentNoticesDue(database: D1Database, limit: number): Promise<string[]> {
+	const due = await drizzle(database)
+		.select({ id: organisations.id })
+		.from(organisations)
+		.where(and(isNotNull(organisations.paymentNoticeAt), isNull(organisations.paymentNoticeSentAt)))
+		.orderBy(asc(organisations.createdAt))
+		.limit(limit);
+	return due.map(({ id }) => id);
+}
+
+/**
+ * Takes one such organisation, marking it as told at `now` in the statement
+ * that finds it still untold: of two runs at once one takes it, and it is
+ * never taken twice. Null where another run has it.
+ */
+export async function takePaymentNotice(
+	database: D1Database,
+	organisationId: string,
+	now: Date,
+): Promise<PaymentNoticeDue | null> {
+	const [taken] = await drizzle(database)
+		.update(organisations)
+		.set({ paymentNoticeSentAt: now })
+		.where(
+			and(
+				eq(organisations.id, organisationId),
+				isNotNull(organisations.paymentNoticeAt),
+				isNull(organisations.paymentNoticeSentAt),
+			),
+		)
+		.returning({
+			id: organisations.id,
+			timeZone: organisations.timeZone,
+			createdAt: organisations.createdAt,
+			plan: organisations.plan,
+			seats: organisations.seats,
+			trialEndsAt: organisations.trialEndsAt,
+			paymentNoticeAt: organisations.paymentNoticeAt,
+		});
+	return taken ?? null;
+}
+
+/** Gives an organisation back to `paymentNoticesDue`: telling its owners failed, and nothing was written. */
+export async function releasePaymentNotice(
+	database: D1Database,
+	organisationId: string,
+): Promise<void> {
+	await drizzle(database)
+		.update(organisations)
+		.set({ paymentNoticeSentAt: null })
+		.where(eq(organisations.id, organisationId));
 }
 
 /** Deletes the events taken more than `STRIPE_EVENT_KEEP_DAYS` days before `now`. */

@@ -226,6 +226,13 @@ export const organisations = sqliteTable("organisations", {
 	 */
 	paymentNoticeAt: integer("payment_notice_at", { mode: "timestamp_ms" }),
 	/**
+	 * When the owners of an organisation made before payment opened were told
+	 * of it, in the bell and by email (TS-160, decision 94; migration 0054).
+	 * Null until then, and always for one made since. It is set before they
+	 * are told, so they are never told twice (`app/plans/notice.server.ts`).
+	 */
+	paymentNoticeSentAt: integer("payment_notice_sent_at", { mode: "timestamp_ms" }),
+	/**
 	 * The version of the data processing agreement an owner accepted for the
 	 * organisation (TS-105, `DPA_VERSION` in `app/landing/trust.tsx`): its date.
 	 * Null for an organisation made before there was one, until an owner accepts
