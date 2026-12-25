@@ -16,6 +16,7 @@ import { FREQUENCY_LABELS, Frequency } from "~/invoices/recurring";
 import { createRecurring, recurringOf } from "~/invoices/recurring.server";
 import { FREQUENCY_OPTIONS, RecurringFields } from "~/invoices/recurring-form";
 import { CurrencyCode } from "~/money/money";
+import { TEXT_LINK } from "~/shell/links";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
 import { Day } from "~/time/calendar";
 import { formatDay } from "~/time/format";
@@ -61,8 +62,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 				? "Stopped"
 				: [
 						FREQUENCY_LABELS[Frequency.parse(row.frequency)],
-						`next ${formatDay(row.nextIssueOn, "short")}`,
-						row.endsOn ? `until ${formatDay(row.endsOn, "short")}` : null,
+						`next ${formatDay(row.nextIssueOn)}`,
+						row.endsOn ? `until ${formatDay(row.endsOn)}` : null,
 						row.sendAutomatically ? "sent automatically" : "kept as a draft",
 					]
 						.filter(Boolean)
@@ -107,7 +108,7 @@ export default function RecurringInvoices({ loaderData }: Route.ComponentProps) 
 								<LedgerRow
 									key={row.id}
 									title={
-										<Link to={row.to} className="wrap-anywhere underline-offset-2 hover:underline">
+										<Link to={row.to} className={`${TEXT_LINK} wrap-anywhere`}>
 											{row.title}
 										</Link>
 									}

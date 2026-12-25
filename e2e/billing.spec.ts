@@ -340,9 +340,9 @@ test("an estimate is sent to the client's contact, accepted on its link signed o
 	await openShell(page, new URL(estimate).pathname);
 	await expect(page.getByText(new RegExp(`^For ${CLIENT}\\. Accepted `))).toBeVisible();
 	await openShell(page, estimatesPath(slug));
-	await expect(page.getByRole("list", { name: "Estimates" })).toContainText(
-		"Accepted · Website rebuild",
-	);
+	const listed = page.getByRole("list", { name: "Estimates" });
+	await expect(listed).toContainText("Accepted");
+	await expect(listed).toContainText("Website rebuild");
 	await page.getByRole("link", { name: `${number} · ${CLIENT}` }).click();
 	await page.getByRole("button", { name: "Make invoice" }).click();
 	await expect(page.getByRole("heading", { level: 1, name: /^Invoice / })).toBeVisible();

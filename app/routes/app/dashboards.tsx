@@ -190,6 +190,11 @@ function Board(d: Shown) {
 					</p>
 				</Panel>
 				<Ledger heading={t("Top projects")} note={d.topProjects.length}>
+					{d.topProjects.length === 0 && (
+						<p className="border-t border-outline-variant px-4 py-3 text-body-medium text-on-surface-variant @sm:px-5">
+							No time is tracked in this range.
+						</p>
+					)}
 					<LedgerRows label={t("Top projects by time")}>
 						{d.topProjects.map((p) => (
 							<LedgerRow

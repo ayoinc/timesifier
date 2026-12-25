@@ -15,7 +15,7 @@ import { billingReportExportPath, invoicePath, invoicesPath } from "~/invoices/p
 import { AGE_LABELS, AGES } from "~/invoices/status";
 import { codedName } from "~/lib/codes";
 import { formatMoney } from "~/money/money";
-import { ACTION_LINK } from "~/shell/links";
+import { ACTION_LINK, TEXT_LINK } from "~/shell/links";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
 import { addDays } from "~/time/calendar";
 import { formatDay, formatRange } from "~/time/format";
@@ -86,10 +86,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			title: `${row.number} · ${codedName(row.clientCode, row.client)}`,
 			detail:
 				report === "invoiced"
-					? `Issued ${formatDay(row.day, "short")}`
+					? `Issued ${formatDay(row.day)}`
 					: report === "payments"
-						? `Paid ${formatDay(row.day, "short")}`
-						: `Due ${formatDay(row.day, "short")} · ${AGE_LABELS[row.age ?? "current"]}`,
+						? `Paid ${formatDay(row.day)}`
+						: `Due ${formatDay(row.day)} · ${AGE_LABELS[row.age ?? "current"]}`,
 			amount: money(row.amountMinor, row.currency),
 		})),
 		total: result.totals.map((t) => money(t.amountMinor, t.currency)).join(" · "),
@@ -164,7 +164,7 @@ export default function InvoiceReports({ loaderData }: Route.ComponentProps) {
 								<LedgerRow
 									key={row.key}
 									title={
-										<Link to={row.to} className="wrap-anywhere underline-offset-2 hover:underline">
+										<Link to={row.to} className={`${TEXT_LINK} wrap-anywhere`}>
 											{row.title}
 										</Link>
 									}
