@@ -933,9 +933,11 @@ The navigation these cards build towards, by role, is in `docs/navigation.md` (a
 
 Cards TS-064 to TS-089 come from `docs/research/harvest-b2b.md`, observed in Harvest's application with rea on 2026-11-11. Its cards B3 to B22 are TS-065 to TS-084, kept in this build order: TS-065 B22, TS-066 B4, TS-067 B5, TS-068 B8, TS-069 B7, TS-070 B9, TS-071 B6, TS-072 B17, TS-073 B10, TS-074 B11, TS-075 B16, TS-076 B19, TS-077 B12, TS-078 B13, TS-079 B15, TS-080 B18, TS-081 B20, TS-082 B14, TS-083 B21, TS-084 B3. B1 and B2 are in TS-061 with TS-040 and TS-042. TS-085 to TS-089 are what the owner asked for that the research leaves out. The owner's decisions: a Finance role (from TS-064), a lock date, rates seen only by owners, admins and Finance, never managers, an activity log kept 730 days, and invoicing before import. The tables of every card are in TS-064's schema.
 
-### TS-154 · An organisation pays for its plan
+**The owner's instruction of 2026-12-25: any kind of organisation.** "Some companies are consultancies, some are not, some are working overtime, some are not, some working over the weekends, some don't, some need live tracking of time based on geolocation of where they are going to work, some don't. The flow should be totally flexible and configurable." Every card from here on is held to it: what only some organisations need is a setting of the organisation, off until it is chosen, and an organisation that has not chosen it sees no control, column or step for it. What is already so: how an organisation works (client projects, internal work or both; TS-115a), the working week and who works weekends (TS-097, TS-061), and overtime terms by contract (TS-098a, TS-098c). What is not built: clocking in and out, sites and the location check. Their research is done (`research/workforce/attendance.md` in the notes, cards TS-140 to TS-149, with TS-154 to TS-159 kept for working-time checks), and those cards come onto this board after TS-161.
 
-Asked for by the owner on 2026-12-24: payment opens. First of the owner's order of that day: TS-154, TS-155, credit notes, TS-082, TS-041 with TS-039, TS-016 with TS-017.
+### TS-160 · An organisation pays for its plan
+
+Asked for by the owner on 2026-12-24: payment opens. First of the owner's order of that day: TS-160, TS-161, credit notes, TS-082, TS-041 with TS-039, TS-016 with TS-017.
 
 **Depends on:** TS-099 (plans, seats and the console; Done).
 **Reference for the screen:** Workspace settings as built (sections ruled off, one filled button); payment itself is on Stripe's hosted pages, so no card field is drawn here.
@@ -956,7 +958,7 @@ Asked for by the owner on 2026-12-24: payment opens. First of the owner's order 
 - [ ] No test and no preview makes a live charge: the pipeline's previews and the tests hold a sandbox key only (a test refuses a key that starts `sk_live_` outside production).
 - [ ] Every new route joins the cross-organisation 404 test of TS-009.
 
-### TS-155 · A person drags on the calendar to log time
+### TS-161 · A person drags on the calendar to log time
 
 Asked for by the owner on 2026-12-24 ("multiple select drags for time logging"). It extends TS-062: a free slot is already a button that opens Track time at its start.
 
