@@ -165,11 +165,11 @@ export function mayCancelLeaveOf(access: Access, personId: string): boolean {
 }
 
 /**
- * Whether `access` may see which kind of leave `personId` is on. Everyone in
- * the organisation sees that a colleague is on leave; the person, the
- * managers of their teams, owners and admins also see the kind. Finance does
- * not: it sees everyone's time for billing, and a kind such as sick leave is
- * none of its business.
+ * Whether `access` may see which kind of leave `personId` is on, on the
+ * pages and through the API. Everyone in the organisation sees that a
+ * colleague is on leave; the person, the managers of their teams, owners and
+ * admins also see the kind. Finance does not here: it reads the kind in the
+ * activity log (`activityScopeOf`), for payroll (decision 86).
  */
 export function maySeeLeaveKindOf(access: Access, personId: string): boolean {
 	return personId === access.userId || isAdministrator(access.role) || access.managed.has(personId);

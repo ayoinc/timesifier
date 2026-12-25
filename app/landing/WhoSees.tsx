@@ -34,7 +34,8 @@ export function WhoSeesWhat({ leaving }: WhoSeesWhatProps) {
 				<Row term="Finance">
 					Everyone's time, timesheets, expenses with their receipts, every rate and amount,
 					everyone's contracts with their pay and the adjustments to their leave, the invoices and
-					estimates, the clients' contacts and the whole activity log. That a colleague is on leave,
+					estimates, the clients' contacts and the whole activity log. Which kind of leave each
+					colleague is on, for payroll, in the activity log; elsewhere that a colleague is on leave,
 					but not which kind, unless Finance manages their team. Finance changes no contract, and
 					approves no timesheet or leave except as a manager.
 				</Row>

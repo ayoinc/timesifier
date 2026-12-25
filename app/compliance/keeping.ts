@@ -18,9 +18,12 @@ import type { Day } from "~/time/calendar";
  *   when they were made (Working Time Regulations 1998, regulation 16B, from
  *   6 April 2026). Six years after the end of the tax year that follows covers
  *   both, whatever the pay period.
- * - **Sick and parental leave**: three years after the end of the tax year,
- *   as HMRC asks of "employee leave and sickness absences". It is the shortest
- *   lawful period for what is data about health.
+ * - **Sick and parental leave**, and the activity log's records of it, which
+ *   name the kind: three years after the end of the tax year, as HMRC asks of
+ *   "employee leave and sickness absences". It is the shortest lawful period
+ *   for what is data about health. A request's log records go together, by
+ *   the latest of their days: the request's last day where a record names it,
+ *   else the day the record was made (`deleteExpiredActivity`).
  * - **Everything else in the activity log**: two calendar years from when it
  *   was made.
  *
@@ -50,7 +53,8 @@ export const ABSENCE_KINDS = ["sick", "parental"] as const;
  * The kinds of thing whose activity records are kept with the pay class: the
  * trail of changes to the records that class keeps, and to time, expenses,
  * invoices, memberships and holds. Records of anything else are kept for
- * `ACTIVITY_KEEP_YEARS`.
+ * `ACTIVITY_KEEP_YEARS`; records of sick and parental leave, with the absence
+ * class.
  */
 export const PAY_CLASS_SUBJECTS = [
 	"time_entry",

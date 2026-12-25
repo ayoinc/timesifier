@@ -1,7 +1,10 @@
 import type { SQL } from "drizzle-orm";
 
 import {
+	ABSENCE_KEEP_YEARS,
+	ABSENCE_KINDS,
 	activityExpiry,
+	deletableBy,
 	HELD,
 	PAY_CLASS_SUBJECTS,
 	payClassActivityExpiry,
@@ -192,25 +195,46 @@ export async function record(
 
 /**
  * Deletes the rows of every organisation whose class has run out at `now`
- * (TS-150, `app/compliance/keeping.ts`), and returns how many went: a record
- * about time, leave, requests for work, contracts, expenses, invoices,
- * payments, memberships or holds is kept with the pay class, any other for
- * two calendar years. A record about a person whose records are held stays.
- * It is the one statement that crosses organisations on purpose, so it is
- * plain SQL rather than a scoped accessor. TS-033's daily job runs it.
+ * (TS-150, `app/compliance/keeping.ts`), and returns how many went. The
+ * records of a request for sick or parental leave are kept with the absence
+ * class, all of one request together: until the latest of their days, each
+ * the request's last day where the record names it and else the day it was
+ * made, is three years past its tax year. A request is of an absence kind when
+ * one of its records names that kind, or the request itself is still there to
+ * say so. Any other record about time, leave, requests for work, contracts,
+ * expenses, invoices, payments, memberships or holds is kept with the pay
+ * class from when it was made, any other for two calendar years. A record
+ * about a person whose records are held stays. It is the one statement that
+ * crosses organisations on purpose, so it is plain SQL rather than a scoped
+ * accessor. TS-033's daily job runs it.
  */
 export async function deleteExpiredActivity(database: D1Database, now: Date): Promise<number> {
+	const request = `s.organisation_id = a.organisation_id and s.subject_type = 'leave' and s.subject_id = a.subject_id`;
+	const absenceKind = `k.organisation_id = a.organisation_id and k.key in (select value from json_each(?4))`;
 	const result = await database
 		.prepare(
 			`delete from activity_records as a
 			where not ${HELD("a", "owner_id")}
-				and case when a.subject_type in (select value from json_each(?3))
-					then a.created_at < ?2 else a.created_at < ?1 end`,
+				and case
+					when a.subject_type = 'leave' and (
+						exists (select 1 from activity_records s join leave_kinds k
+							on k.id = coalesce(json_extract(s.summary, '$.after.kindId'), json_extract(s.summary, '$.before.kindId'))
+							where ${request} and ${absenceKind})
+						or exists (select 1 from leave_requests r join leave_kinds k on k.id = r.kind_id
+							where r.organisation_id = a.organisation_id and r.id = a.subject_id and ${absenceKind})
+					)
+					then (select max(coalesce(json_extract(s.summary, '$.after.endsOn'), json_extract(s.summary, '$.before.endsOn'), date(s.created_at / 1000, 'unixepoch')))
+						from activity_records s where ${request}) <= ?5
+					when a.subject_type in (select value from json_each(?3))
+					then a.created_at < ?2
+					else a.created_at < ?1 end`,
 		)
 		.bind(
 			activityExpiry(now).getTime(),
 			payClassActivityExpiry(now).getTime(),
 			JSON.stringify(PAY_CLASS_SUBJECTS),
+			JSON.stringify(ABSENCE_KINDS),
+			deletableBy(now.toISOString().slice(0, 10), ABSENCE_KEEP_YEARS),
 		)
 		.run();
 	return result.meta.changes;
