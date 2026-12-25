@@ -35,12 +35,15 @@ const SETUP = /auth\.setup\.ts/;
 // writes for another test, which then fails with a 500. They run after every
 // other Chromium test, one at a time.
 const SEEDS_THE_DATABASE =
-	/[\\/](?:capacity|dpa-acceptance|export-everything|ledger-row|onboarding|people|projects-search|reports|retention|sweep-rest|time-share|usual-and-owed|zz-component-shots|zz-fixes-shots)\.spec\.ts$/;
+	/[\\/](?:capacity|dpa-acceptance|export-everything|ledger-row|onboarding|people|plan-payment|projects-search|reports|retention|sweep-rest|time-share|usual-and-owed|zz-component-shots|zz-fixes-shots)\.spec\.ts$/;
 // The tests of company sign-in (TS-104): the pages as they are where the
 // deployment has a client at Google and at Microsoft. They run against a server
 // of their own that has both, so "Sign in with Google" and "Sign in with
 // Microsoft" stand on its sign-in page and on no other server's.
 const NEEDS_PROVIDERS = /[\\/]company-sign-in\.spec\.ts$/;
+// The server is given no key of Stripe's, and the build copies none from a
+// checkout's `.dev.vars` (only the secrets wrangler.jsonc declares), so no
+// browser test can reach Stripe: e2e/plan-payment.spec.ts holds that.
 // What the server under test is given. None of it is a secret: the first signs
 // cookies for this run only, the second is Cloudflare's published Turnstile
 // test secret, which passes every check, and the third makes the addresses of
