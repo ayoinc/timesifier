@@ -1,14 +1,17 @@
-import { type KeyboardEvent, useRef } from "react";
+import { type KeyboardEvent, useRef, useState } from "react";
 import { Link } from "react-router";
 import { cx } from "~/components/cx";
 import { finishRunningTransition } from "~/shell/transitions";
 import type { Day } from "~/time/calendar";
 import { formatDayOfMonth, formatWeekday } from "~/time/format";
+import { useDragSelect } from "./calendar-drag";
 import { focusItem, useRovingFocus } from "./calendar-focus";
 import type { MonthSheet } from "./calendar-sheets";
-import { ruleWords } from "./DayRules";
+import { refusalOfDay, ruleWords } from "./DayRules";
 import { formatDuration } from "./durations";
 import { useDayFormat } from "./format";
+import { selectDays } from "./selection";
+import { useTrackTime } from "./TrackTime";
 import type { CalendarData } from "./timesheet.server";
 import { calendarPath, dayPath } from "./views";
 
@@ -19,6 +22,15 @@ import { calendarPath, dayPath } from "./views";
  * row's end. A day opens the Day view; a week's total opens the week calendar.
  * A day of the month with a limit says what is left of it, one that takes no
  * time says "Closed" and why, and one over its limit by how much (TS-090).
+ *
+ * A press on a day that is dragged across others selects the days between
+ * that take time (TS-161, `selection.ts`): not a day ahead of today, a locked
+ * one or a closed one. Releasing opens Track time for those days, which asks
+ * for the hours of each. A finger selects after resting 300ms. By keyboard,
+ * Shift with an arrow extends the selection from the day with the focus by a
+ * day or a week, Enter opens Track time and Escape drops it. Each day
+ * selected is outlined, with no movement, and how many are is read out as it
+ * changes.
  *
  * For assistive technology it is a grid of weeks by days; arrow keys move
  * between days, Home and End to a week's ends, and Enter opens.
@@ -58,6 +70,7 @@ export function CalendarMonth({
 }) {
 	const { today, lockedDays, statuses, rules } = data;
 	const formatLong = useDayFormat();
+	const openTrackTime = useTrackTime();
 
 	const ids = new Set(
 		sheet.weeks.flatMap((week) => [...week.days.map((d) => d.day), weekId(week)]),
@@ -67,12 +80,86 @@ export function CalendarMonth({
 	const { itemProps } = useRovingFocus(ids, (shown ?? firstOfMonth)?.day ?? "");
 	const grid = useRef<HTMLTableElement>(null);
 
+	// What is selected (TS-161): the day pressed and the one reached. A day takes
+	// hours when there is a project to track on and it has begun, is not locked
+	// and is not closed. The ref is what a release reads, which can come before
+	// the last move is drawn.
+	const canTrack = data.projects.some((project) => !project.archived);
+	const shownDays = sheet.weeks.flatMap((week) => week.days);
+	const takes = shownDays.map(({ day }) => ({
+		day,
+		open:
+			canTrack &&
+			day <= today &&
+			!lockedDays.includes(day) &&
+			refusalOfDay(rules.find((rule) => rule.day === day)) === null,
+	}));
+	const [held, setHeld] = useState<{ anchor: Day; head: Day } | null>(null);
+	const heldNow = useRef(held);
+	const hold = (next: { anchor: Day; head: Day } | null) => {
+		heldNow.current = next;
+		setHeld(next);
+	};
+	const selected = held ? selectDays(takes, held.anchor, held.head) : [];
+	/** Opens Track time for the days selected, and lets the selection go. */
+	const track = (chosen: readonly Day[]) => {
+		hold(null);
+		if (chosen.length === 0) return;
+		openTrackTime({ day: chosen[0], days: chosen.length > 1 ? chosen : undefined });
+	};
+	const dayOfLink = (element: Element | null) =>
+		(element?.closest<HTMLElement>("a[data-day]")?.dataset.day as Day | undefined) ?? null;
+	const drag = useDragSelect(grid, {
+		cellOf(target) {
+			const day = dayOfLink(target);
+			return takes.some((each) => each.day === day && each.open) ? day : null;
+		},
+		cellAt(x, y) {
+			const under = document.elementFromPoint(x, y);
+			return grid.current?.contains(under) ? dayOfLink(under) : null;
+		},
+		onSelect: (anchor, head) => hold({ anchor: anchor as Day, head: head as Day }),
+		onRelease() {
+			const now = heldNow.current;
+			track(now ? selectDays(takes, now.anchor, now.head) : []);
+		},
+		onDrop: () => hold(null),
+	});
+
 	function onKeyDown(event: KeyboardEvent<HTMLTableElement>) {
 		const target = event.target as HTMLElement;
 		if (target.dataset.focusId === undefined) return;
 		let row = Number(target.dataset.row);
 		let col = Number(target.dataset.col);
 		const last = sheet.weeks.length - 1;
+
+		// The selection (TS-161). The focus stays on the day it started from.
+		if (event.key === "Escape") {
+			if (held === null) return;
+			event.preventDefault();
+			event.stopPropagation();
+			hold(null);
+			return;
+		}
+		if (event.key === "Enter" && selected.length > 0) {
+			event.preventDefault();
+			track(selected);
+			return;
+		}
+		if (event.shiftKey && event.key.startsWith("Arrow")) {
+			const pressed = target.dataset.day as Day | undefined;
+			if (pressed === undefined) return;
+			event.preventDefault();
+			const anchor = held?.anchor ?? pressed;
+			if (!takes.some((each) => each.day === anchor && each.open)) return;
+			// A day or a week further, within the days shown.
+			const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+			const at = shownDays.findIndex((each) => each.day === (held?.head ?? anchor));
+			const head = shownDays[at + (step ?? 0)]?.day;
+			if (head !== undefined) hold({ anchor, head });
+			return;
+		}
+
 		switch (event.key) {
 			case "ArrowLeft":
 				col -= 1;
@@ -98,6 +185,7 @@ export function CalendarMonth({
 				return;
 		}
 		event.preventDefault();
+		hold(null);
 		if (row < 0 || row > last || col < 0 || col > TOTAL_COLUMN) return;
 		const week = sheet.weeks[row];
 		if (!week) return;
@@ -105,12 +193,26 @@ export function CalendarMonth({
 	}
 
 	const headDays = sheet.weeks[0]?.days ?? [];
+	const firstDay = selected[0];
+	const lastDay = selected.at(-1);
 	return (
 		<div className="mt-6 overflow-hidden rounded-large border-2 border-on-surface">
+			<span aria-live="polite" data-selection-said className="sr-only">
+				{firstDay && lastDay
+					? selected.length === 1
+						? `Selected ${formatLong(firstDay)}`
+						: `Selected ${selected.length} days, ${formatLong(firstDay)} to ${formatLong(lastDay)}`
+					: ""}
+			</span>
 			<table
 				ref={grid}
 				aria-label={`Month calendar, ${title}`}
 				onKeyDown={onKeyDown}
+				onBlur={(event) => {
+					// The focus gone from the calendar takes a selection made by keyboard with it.
+					if (!event.currentTarget.contains(event.relatedTarget)) hold(null);
+				}}
+				{...drag}
 				className="w-full table-fixed border-collapse"
 			>
 				<thead>
@@ -163,10 +265,17 @@ export function CalendarMonth({
 											aria-current={isToday ? "date" : undefined}
 											data-row={row}
 											data-col={col}
+											data-day={day}
+											data-selected={selected.includes(day) ? day : undefined}
+											// A drag across days selects them; the link itself is not dragged.
+											draggable={false}
 											{...itemProps(day)}
 											className={cx(
-												"flex min-h-18 flex-col gap-1 p-1 outline-none state-layer transition-control hover:state-hover focus-visible:focus-indicator-inner medium:min-h-24 medium:p-2",
+												"flex min-h-18 flex-col gap-1 p-1 outline-none select-none state-layer transition-control hover:state-hover focus-visible:focus-indicator-inner medium:min-h-24 medium:p-2",
 												muted ? "text-on-surface-variant" : "text-on-surface",
+												// Outlined, and not amber, which stays for today and what runs. The
+												// outline is the day's own and fades in: nothing moves.
+												selected.includes(day) && "inset-ring-2 inset-ring-outline",
 											)}
 										>
 											<span className="flex items-center justify-between gap-1">

@@ -45,7 +45,10 @@ import { timerAction, trackDayPath } from "./views";
  * starts at the day shown on the Timesheet and at today anywhere else. With no
  * hours on today the action is "Start timer", which runs from now; with hours,
  * `1.5`, `1,5` or `1:30`, it is "Save entry", one entry of that length on the
- * date. Opened from a slot of the calendar (TS-062) it has a start too.
+ * date. Opened from a slot of the calendar (TS-062) it has a start too, and
+ * from a drag on the calendar (TS-161) the hours dragged over as well. A drag
+ * across days names them in place of the date: one entry is saved on each, or
+ * none at all when a day refuses.
  *
  * The rules of the date chosen are read with it (`timesheet.day.ts`): a locked
  * day, a day that takes no time (a public holiday, whole-day leave) and a day
@@ -71,6 +74,10 @@ export interface TrackTimeRequest {
 	day?: Day;
 	/** `09:30`, where a slot of the calendar was chosen. */
 	start?: string;
+	/** The length dragged over on the calendar, as the Hours field takes it: `2:30` (TS-161). */
+	hours?: string;
+	/** The days dragged across on the calendar, earliest first, where there is more than one (TS-161). */
+	days?: readonly Day[];
 }
 
 const TrackTimeContext = createContext<(request?: TrackTimeRequest) => void>(() => {});
@@ -190,7 +197,9 @@ function TrackTimeSheet({
 	const { load } = fetcher;
 	// No day asked for is today; the Timesheet on screen knows which day that is.
 	const [date, setDate] = useState<string>(request.day ?? page?.data.today ?? "");
-	const [hours, setHours] = useState("");
+	const [hours, setHours] = useState(request.hours ?? "");
+	// Several days take hours each: a timer runs on one day, today.
+	const days = request.days !== undefined && request.days.length > 1 ? request.days : null;
 	const [projectId, setProjectId] = useState<string | null>(null);
 
 	// The day's rules: from the page when it shows the day, read again behind
@@ -227,12 +236,13 @@ function TrackTimeSheet({
 	const createsProjects = useCreatesProjects();
 	const active = (shown?.projects ?? []).filter((p) => !p.archived);
 	const isToday = current !== undefined && current.day === current.today;
-	const timerAllowed = isToday && request.start === undefined;
+	const timerAllowed = isToday && request.start === undefined && days === null;
 	const startsTimer = timerAllowed && hours.trim() === "";
 	const rule = current?.rule ?? undefined;
 	const lockReason = current?.lockReason ?? null;
 	const closed = lockReason ? null : refusalOfDay(rule);
-	const overtime = lockReason === null && takesOvertimeOnly(rule);
+	// Overtime is tracked a day at a time: several days take regular hours.
+	const overtime = lockReason === null && days === null && takesOvertimeOnly(rule);
 	// Time on a project whose part of a returned week is approved or waiting is refused (TS-117b).
 	const part =
 		current && projectId !== null ? closedPartOf(current.heldWeeks, current.day, projectId) : null;
@@ -250,7 +260,9 @@ function TrackTimeSheet({
 			title="Track time"
 			intent="track"
 			action={timerAction(slug)}
-			submitLabel={startsTimer ? "Start timer" : "Save entry"}
+			submitLabel={
+				startsTimer ? "Start timer" : days ? `Save ${days.length} entries` : "Save entry"
+			}
 			isSubmitDisabled={
 				current === undefined ||
 				active.length === 0 ||
@@ -308,19 +320,27 @@ function TrackTimeSheet({
 						description={
 							timerAllowed
 								? `As 1.5, 1,5 or 1:30. Leave it empty to start a timer${overtime ? " of overtime" : ""}.`
-								: "As 1.5, 1,5 or 1:30. A timer runs today only."
+								: days
+									? "As 1.5, 1,5 or 1:30, on each day."
+									: "As 1.5, 1,5 or 1:30. A timer runs today only."
 						}
 					/>
 					{overtime && <input type="hidden" name="overtime" value="true" />}
+					{days && <input type="hidden" name="day" value={days[0]} />}
+					{days?.map((day) => (
+						<input key={day} type="hidden" name="days" value={day} />
+					))}
 					<div className="grid grid-cols-2 gap-4">
-						<TextField
-							label="Date"
-							name="day"
-							type="date"
-							value={date}
-							onChange={setDate}
-							isRequired
-						/>
+						{days === null && (
+							<TextField
+								label="Date"
+								name="day"
+								type="date"
+								value={date}
+								onChange={setDate}
+								isRequired
+							/>
+						)}
 						{request.start !== undefined && (
 							<TextField
 								label="Start"
@@ -331,8 +351,18 @@ function TrackTimeSheet({
 							/>
 						)}
 					</div>
+					{days && (
+						<p className="text-body-medium text-on-surface-variant">
+							{days.length <= 7
+								? `${days.length} days: ${new Intl.ListFormat("en-GB").format(days.map(formatDay))}.`
+								: `${days.length} days between ${formatDay(days[0] as Day)} and ${formatDay(days.at(-1) as Day)}.`}
+							<span className="block">
+								One entry is saved on each day, or none if a day takes no more.
+							</span>
+						</p>
+					)}
 					<DayNote
-						day={current?.day}
+						day={days === null ? current?.day : undefined}
 						near={current ? nearWord(current.day, current.day, current.today) : null}
 						formatDay={formatDay}
 						lock={lockReason ? lockSentence(lockReason, null, formatDay) : partWhy}
