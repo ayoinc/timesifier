@@ -28,6 +28,12 @@ export interface FilledSeed {
 	invoice: string;
 	/** An estimate with lines. */
 	estimate: string;
+	/** A draft invoice with one line. */
+	draft: string;
+	/** A project with a person on its team. */
+	project: string;
+	/** A recurring invoice with a line. */
+	recurring: string;
 }
 
 /**
@@ -59,7 +65,8 @@ export function filledSeed(org: string, owner: string): FilledSeed {
 		["Margaret Hamilton", "member"],
 		["Wolfeschlegelsteinhausenbergerdorff-Featherstonehaugh, Maximilian", "member"],
 		["Tim Berners-Lee", "member"],
-		["Hedy Lamarr", "member"],
+		// A second owner, so that the first may leave.
+		["Hedy Lamarr", "owner"],
 	].map(([name, role]) => ({ id: randomUUID(), name: name ?? "", role: role ?? "member" }));
 	for (const person of people) {
 		row("users", {
@@ -450,6 +457,20 @@ export function filledSeed(org: string, owner: string): FilledSeed {
 		});
 	});
 	out.push(`update invoices set status = 'sent' where id = ${text(shown)};`);
+	const draft = ids[6] ?? "";
+	row("invoice_lines", {
+		id: text(randomUUID()),
+		...stamped,
+		invoice_id: text(draft),
+		position: 0,
+		kind: text("manual"),
+		description: text("Licence for the typeface, one year"),
+		project_id: null,
+		quantity_milli: 1000,
+		unit_price_minor: 9_999_999,
+		amount_minor: 9_999_999,
+		tax_id: null,
+	});
 	const payment = (invoice: number, amount: number, on: string, method: string) =>
 		row("payments", {
 			id: text(randomUUID()),
@@ -513,13 +534,14 @@ export function filledSeed(org: string, owner: string): FilledSeed {
 		});
 	});
 
+	const recurring = randomUUID();
 	[
 		[0, "monthly", "2027-01-01"],
 		[2, "quarterly", "2027-01-01"],
 		[4, "yearly", "2027-04-01"],
-	].forEach(([who, frequency, next]) => {
+	].forEach(([who, frequency, next], index) => {
 		row("recurring_invoices", {
-			id: text(randomUUID()),
+			id: text(index === 0 ? recurring : randomUUID()),
 			...stamped,
 			client_id: text(client(Number(who))),
 			frequency: text(String(frequency)),
@@ -528,6 +550,15 @@ export function filledSeed(org: string, owner: string): FilledSeed {
 			currency: text("GBP"),
 			subject: text("Monthly retainer"),
 		});
+	});
+	row("recurring_invoice_lines", {
+		id: text(randomUUID()),
+		...stamped,
+		recurring_invoice_id: text(recurring),
+		position: 0,
+		description: text("Monthly retainer, twenty hours"),
+		quantity_milli: 20_000,
+		unit_price_minor: 9500,
 	});
 	[
 		[0, 250_000],
@@ -571,5 +602,72 @@ export function filledSeed(org: string, owner: string): FilledSeed {
 		});
 	}
 
-	return { statements: out, invoice: shown, estimate: estimateIds[1] ?? "" };
+	// One of each thing whose removal cannot be undone, for the destructive set.
+	row("saved_reports", {
+		id: text(randomUUID()),
+		...stamped,
+		owner_id: owner,
+		name: text("Kestrel Rail, this month"),
+		query: text(`view=time&range=custom&from=${FILLED_FROM}&to=${FILLED_TO}&group=project`),
+		shared: 0,
+	});
+	row("api_tokens", {
+		id: text(randomUUID()),
+		organisation_id: org,
+		name: text("Payroll export"),
+		token_hash: text(randomUUID()),
+		prefix: text("tsf_audt"),
+		scopes: text('["time:read"]'),
+		created_by: owner,
+		created_at: now,
+	});
+	row("webhooks", {
+		id: text(randomUUID()),
+		...stamped,
+		url: text("https://hooks.example.com/timesifier"),
+		events: text('["time_entry.created"]'),
+		secret_hash: text(randomUUID()),
+		created_by: owner,
+	});
+	row("calendar_feeds", {
+		id: text(randomUUID()),
+		organisation_id: org,
+		user_id: owner,
+		kind: text("person"),
+		token_hash: text(randomUUID()),
+		created_at: now,
+	});
+	row("organisation_domains", {
+		id: text(randomUUID()),
+		organisation_id: org,
+		domain: text(`northline-${randomUUID().slice(0, 8)}.example`),
+		token: text(randomUUID()),
+		verified_at: now,
+		created_at: now,
+	});
+	row("public_holidays", {
+		id: text(randomUUID()),
+		...stamped,
+		day: text("2027-01-01"),
+		name: text("New Year's Day"),
+	});
+	row("project_members", {
+		id: text(randomUUID()),
+		...stamped,
+		project_id: text(project(0)),
+		user_id: everyone[1] ?? owner,
+		role: text("member"),
+		starts_on: text(FILLED_FROM),
+		source_kind: text("manual"),
+		created_by: owner,
+	});
+
+	return {
+		statements: out,
+		invoice: shown,
+		estimate: estimateIds[1] ?? "",
+		draft,
+		project: project(0),
+		recurring,
+	};
 }

@@ -69,6 +69,11 @@ export interface MenuItemProps {
 	icon?: ReactNode;
 	/** Shown, but cannot be chosen. */
 	isDisabled?: boolean;
+	/**
+	 * The item opens the confirmation of an action that cannot be undone, a
+	 * deletion: its label is the error colour, as an `outlined-danger` button's is.
+	 */
+	isDestructive?: boolean;
 	/** Makes the item a link to this address, followed by the router when one is provided. */
 	href?: string;
 	/** Keeps the menu open when this item is chosen, for an action that may fail and say so in the menu. */
@@ -76,7 +81,15 @@ export interface MenuItemProps {
 }
 
 /** One action in a `Menu`. */
-export function MenuItem({ id, children, icon, isDisabled, href, keepsOpen }: MenuItemProps) {
+export function MenuItem({
+	id,
+	children,
+	icon,
+	isDisabled,
+	isDestructive,
+	href,
+	keepsOpen,
+}: MenuItemProps) {
 	return (
 		<AriaMenuItem
 			id={id}
@@ -84,8 +97,9 @@ export function MenuItem({ id, children, icon, isDisabled, href, keepsOpen }: Me
 			isDisabled={isDisabled}
 			href={href}
 			shouldCloseOnSelect={keepsOpen ? false : undefined}
+			data-destructive={isDestructive || undefined}
 			className={
-				"flex min-h-11 cursor-pointer select-none items-center gap-3 rounded-extra-small px-4 text-label-large text-on-surface outline-none state-layer transition-control " +
+				"flex min-h-11 cursor-pointer select-none items-center gap-3 rounded-extra-small px-4 text-label-large text-on-surface outline-none state-layer transition-control data-destructive:text-error " +
 				"data-hovered:state-hover data-focused:state-hover data-focus-visible:state-focus data-focus-visible:focus-indicator-inner data-pressed:state-pressed " +
 				"data-disabled:cursor-not-allowed data-disabled:text-disabled"
 			}

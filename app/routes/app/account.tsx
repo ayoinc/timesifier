@@ -540,7 +540,7 @@ export default function Account({ loaderData }: Route.ComponentProps) {
 				className="max-w-200"
 			>
 				{!onlyOwner && (
-					<Button variant="outlined" onPress={() => setTask("leave")}>
+					<Button variant="outlined-danger" onPress={() => setTask("leave")}>
 						Leave organisation
 					</Button>
 				)}
@@ -581,6 +581,7 @@ export default function Account({ loaderData }: Route.ComponentProps) {
 			<FormSheet
 				title={`Leave ${organisation.name}?`}
 				intent="leave"
+				submitVariant="danger"
 				submitLabel="Leave"
 				isOpen={task === "leave"}
 				onClose={close}

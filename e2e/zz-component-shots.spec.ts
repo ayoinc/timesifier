@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
@@ -35,10 +35,16 @@ const PHASE = process.env.SHOT_PHASE;
  * `SHOT_SET=filled` photographs the tables and lists of an organisation with
  * weeks of work in it (zz-filled-seed.ts), into `before2` and `after2`.
  */
-const FILLED = process.env.SHOT_SET === "filled";
+/**
+ * `SHOT_SET=destructive` opens, in the same organisation, each control that
+ * starts an action which cannot be undone and the sheet that asks first, at
+ * 1280px in both schemes, into `after3`. Nothing is confirmed.
+ */
+const DESTRUCTIVE = process.env.SHOT_SET === "destructive";
+const FILLED = process.env.SHOT_SET === "filled" || DESTRUCTIVE;
 const OUT = join(
 	process.env.SHOT_DIR ?? join(tmpdir(), "timesifier-component-shots"),
-	`${PHASE ?? ""}${FILLED ? "2" : ""}`,
+	`${PHASE ?? ""}${DESTRUCTIVE ? "3" : FILLED ? "2" : ""}`,
 );
 /** Only the pages whose name matches, where given: `SHOT_ONLY='^(projects|team)'`. */
 const ONLY = process.env.SHOT_ONLY ? new RegExp(process.env.SHOT_ONLY) : null;
@@ -63,9 +69,12 @@ const DAY = "2026-11-04";
 
 const SESSION = join(tmpdir(), `timesifier-component-shots-${randomUUID()}.json`);
 let slug = "";
-/** The filled set's invoice and estimate with lines. */
+/** The filled set's invoice and estimate with lines, its draft invoice and a project with a team. */
 let invoice = "";
 let estimate = "";
+let draft = "";
+let project = "";
+let recurring = "";
 
 const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 const TURNSTILE_STAND_IN = `{
@@ -119,7 +128,7 @@ test.beforeAll(async ({ browser, baseURL }) => {
 	const user = `(select id from users where email = '${email}')`;
 	if (FILLED) {
 		const seed = filledSeed(org, user);
-		({ invoice, estimate } = seed);
+		({ invoice, estimate, draft, project, recurring } = seed);
 		// In parts: a command line holds only so much.
 		for (let at = 0; at < seed.statements.length; at += 150) {
 			execute(seed.statements.slice(at, at + 150).join(" "));
@@ -541,7 +550,174 @@ async function attempt(what: string, run: () => Promise<void>) {
 	}
 }
 
-for (const size of ["d", "m"] as const) {
+interface Destroyer {
+	name: string;
+	to: () => string;
+	/** The button of the menu that holds it, where it is a menu's item. */
+	menu?: RegExp;
+	/** The control itself: a button's or a menu item's accessible name. */
+	opener: RegExp;
+}
+
+const DESTROYERS: Destroyer[] = [
+	{
+		name: "expense-delete",
+		to: () => `${destinationPath(slug, "expenses")}?week=${FILLED_WEEK}`,
+		opener: /^Delete /,
+	},
+	{
+		name: "invoice-payment-delete",
+		to: () => `${destinationPath(slug, "invoices")}/${invoice}`,
+		opener: /^Delete .+ of /,
+	},
+	{
+		name: "invoice-void",
+		to: () => `${destinationPath(slug, "invoices")}/${invoice}`,
+		menu: /^More actions for invoice/,
+		opener: /^Void$/,
+	},
+	{
+		name: "draft-delete",
+		to: () => `${destinationPath(slug, "invoices")}/${draft}`,
+		menu: /^More actions for invoice/,
+		opener: /^Delete draft$/,
+	},
+	{
+		name: "draft-line-remove",
+		to: () => `${destinationPath(slug, "invoices")}/${draft}`,
+		menu: /^Actions for Licence/,
+		opener: /^Remove$/,
+	},
+	{
+		name: "member-remove",
+		to: () => `/app/${slug}/team/members`,
+		menu: /^Actions for Alan Turing/,
+		opener: /^Remove from organisation$/,
+	},
+	{
+		name: "team-delete",
+		to: () => `${destinationPath(slug, "team")}?show=teams`,
+		opener: /^Delete Studio/,
+	},
+	{ name: "account-leave", to: () => accountPath(slug), opener: /^Leave organisation$/ },
+	{
+		name: "saved-report-delete",
+		to: () => `${destinationPath(slug, "reports")}/saved`,
+		menu: /^Actions for Kestrel Rail/,
+		opener: /^Delete$/,
+	},
+	{
+		name: "token-revoke",
+		to: () => destinationPath(slug, "integrations"),
+		opener: /^Revoke Payroll export$/,
+	},
+	{
+		name: "webhook-delete",
+		to: () => destinationPath(slug, "integrations"),
+		menu: /^Actions for https:\/\/hooks/,
+		opener: /^Delete$/,
+	},
+	{ name: "feed-revoke", to: () => `${accountPath(slug)}/calendar`, opener: /^Revoke my feed/ },
+	{
+		name: "domain-remove",
+		to: () => `${destinationPath(slug, "settings")}/sign-in`,
+		opener: /^Remove northline-/,
+	},
+	{
+		name: "holiday-remove",
+		to: () => destinationPath(slug, "settings"),
+		opener: /^Remove New Year's Day/,
+	},
+	{
+		name: "project-team-remove",
+		to: () => `${destinationPath(slug, "projects")}/${project}?tab=team`,
+		menu: /^Actions for Grace Hopper/,
+		opener: /^Remove$/,
+	},
+	{
+		name: "estimate-line-remove",
+		to: () => `${destinationPath(slug, "estimates")}/${estimate}`,
+		opener: /^Remove Design/,
+	},
+	{
+		name: "estimate-delete",
+		to: () => `${destinationPath(slug, "estimates")}/${estimate}`,
+		opener: /^Delete estimate$/,
+	},
+	{
+		name: "recurring-line-remove",
+		to: () => `${destinationPath(slug, "invoices")}/recurring/${recurring}`,
+		opener: /^Remove Monthly retainer/,
+	},
+	{
+		name: "recurring-stop",
+		to: () => `${destinationPath(slug, "invoices")}/recurring/${recurring}`,
+		opener: /^Stop recurring invoice$/,
+	},
+];
+
+for (const scheme of DESTRUCTIVE ? (["light", "dark"] as const) : []) {
+	test(`destructive actions ask first, ${scheme}`, async ({ browser, baseURL }) => {
+		test.setTimeout(600_000);
+		await withPage(browser, baseURL, "d", scheme, async (page) => {
+			// With SHOT_ONLY, what the other steps saw before is kept.
+			const kept = join(OUT, `seen-${scheme}.json`);
+			const seen: Record<string, unknown> =
+				ONLY && existsSync(kept) ? JSON.parse(readFileSync(kept, "utf8")) : {};
+			// A control that is not there is a finding in seconds, not at the test's end.
+			page.setDefaultTimeout(8000);
+			for (const each of DESTROYERS) {
+				if (ONLY && !ONLY.test(each.name)) continue;
+				await attempt(`${each.name} ${scheme}`, async () => {
+					await page.goto(each.to());
+					await settle(page);
+					if (each.menu) {
+						const trigger = page.getByRole("button", { name: each.menu }).first();
+						await trigger.scrollIntoViewIfNeeded();
+						await trigger.click();
+						await expect(page.getByRole("menu")).toBeVisible();
+					}
+					const opener = each.menu
+						? page.getByRole("menuitem", { name: each.opener })
+						: page.getByRole("button", { name: each.opener }).first();
+					await opener.scrollIntoViewIfNeeded();
+					// The pointer rests away from it: a hovered control is drawn under a state layer.
+					await page.mouse.move(0, 0);
+					await page.waitForTimeout(600);
+					const colour = await opener.evaluate((element) => getComputedStyle(element).color);
+					await page.screenshot({ path: join(OUT, `${each.name}-1-opener-${scheme}.png`) });
+					await opener.click();
+					const sheet = page.getByRole("dialog");
+					await expect(sheet).toBeVisible();
+					await page.mouse.move(0, 0);
+					await page.waitForTimeout(1200);
+					const confirm = sheet.locator('button[type="submit"]');
+					seen[each.name] = {
+						opener: colour,
+						asks: true,
+						title: await sheet.getByRole("heading").first().textContent(),
+						says: (await sheet.locator("form p").first().textContent())?.trim(),
+						confirm: await confirm.textContent(),
+						confirmFill: await confirm.evaluate(
+							(element) => getComputedStyle(element).backgroundColor,
+						),
+						cancel: await sheet
+							.locator('button[slot="close"], button:not([type="submit"])')
+							.first()
+							.textContent(),
+					};
+					await page.screenshot({ path: join(OUT, `${each.name}-2-sheet-${scheme}.png`) });
+					// Given up, never confirmed: the sheet goes and the page is as it was.
+					await page.keyboard.press("Escape");
+					await expect(sheet).toHaveCount(0);
+				});
+			}
+			writeFileSync(kept, JSON.stringify(seen, null, "\t"));
+		});
+	});
+}
+
+for (const size of DESTRUCTIVE ? [] : (["d", "m"] as const)) {
 	for (const scheme of ["light", "dark"] as const) {
 		test(`pages at ${size} ${scheme}`, async ({ browser, baseURL }) => {
 			test.setTimeout(600_000);

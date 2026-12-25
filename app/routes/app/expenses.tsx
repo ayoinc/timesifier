@@ -614,7 +614,7 @@ export default function Expenses({ loaderData }: Route.ComponentProps) {
 														Change
 													</Button>
 													<Button
-														variant="text"
+														variant="outlined-danger"
 														aria-label={`Delete ${e.title}, ${e.day}`}
 														onPress={() => open("delete", e)}
 													>
@@ -718,6 +718,7 @@ export default function Expenses({ loaderData }: Route.ComponentProps) {
 					<FormSheet
 						title="Delete this expense?"
 						intent="delete"
+						submitVariant="danger"
 						submitLabel="Delete"
 						isOpen={task === "delete"}
 						onClose={close}

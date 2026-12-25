@@ -353,6 +353,46 @@ test("an estimate is sent to the client's contact, accepted on its link signed o
 	await expect(page.getByRole("link", { name: "Open its invoice" })).toBeVisible();
 });
 
+test("an estimate's line and the estimate itself go only once a sheet is answered", async ({
+	page,
+}) => {
+	await signIn(page, newPerson().email);
+	const { slug } = await createOrganisation(page);
+	await createClient(page, slug);
+	await startEstimate(page, slug, "Signage");
+	await addEstimateLine(page, "Wayfinding survey", "300");
+	const document = page.getByRole("region", { name: "Draft" });
+
+	// Cancelled, the line stays.
+	await page.getByRole("button", { name: "Remove Wayfinding survey" }).click();
+	const remove = page.getByRole("dialog", { name: "Remove the line?" });
+	await expect(remove).toContainText("Wayfinding survey. It comes off the total.");
+	await remove.getByRole("button", { name: "Cancel" }).click();
+	await expect(remove).toBeHidden();
+	await expect(document).toContainText("Wayfinding survey");
+
+	// Answered, it goes and the page says so.
+	await page.getByRole("button", { name: "Remove Wayfinding survey" }).click();
+	await remove.getByRole("button", { name: "Remove line" }).click();
+	await expect(remove).toBeHidden();
+	await expect(page.getByRole("main").getByText("Line removed.")).toBeVisible();
+	await expect(document).not.toContainText("Wayfinding survey");
+
+	// The estimate the same.
+	const number = (
+		(await page.getByRole("heading", { level: 1, name: /^Estimate / }).textContent()) ?? ""
+	).replace(/^Estimate /, "");
+	await page.getByRole("button", { name: "Delete estimate" }).click();
+	const deletion = page.getByRole("dialog", { name: `Delete estimate ${number}?` });
+	await deletion.getByRole("button", { name: "Cancel" }).click();
+	await expect(deletion).toBeHidden();
+	await expect(page.getByRole("heading", { level: 1, name: `Estimate ${number}` })).toBeVisible();
+	await page.getByRole("button", { name: "Delete estimate" }).click();
+	await deletion.getByRole("button", { name: "Delete estimate" }).click();
+	await expect(page).toHaveURL(new RegExp(`${estimatesPath(slug)}$`));
+	await expect(page.getByRole("main")).not.toContainText(number);
+});
+
 /** What axe says of text that a scrolled container clips. */
 const PARTLY_SCROLLED_AWAY = "elmPartiallyObscured";
 
