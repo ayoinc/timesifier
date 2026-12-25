@@ -32,7 +32,10 @@ export function Ledger({ heading, note, on = "surface", children }: LedgerProps)
 		>
 			<p className="flex items-baseline justify-between gap-4 px-4 pt-4 pb-3 text-label-large @sm:px-5">
 				<span className="min-w-0">{heading}</span>
-				{note && <span className="shrink-0 text-on-surface-variant whitespace-nowrap">{note}</span>}
+				{/* A count of none is a note too: `0 &&` would draw a bare 0, outside the span. */}
+				{(note || note === 0) && (
+					<span className="shrink-0 text-on-surface-variant whitespace-nowrap">{note}</span>
+				)}
 			</p>
 			{children}
 		</div>
@@ -94,7 +97,7 @@ export function LedgerRow({
 				<span className="block text-body-large">{title}</span>
 				{detail && <span className="block text-body-medium text-on-surface-variant">{detail}</span>}
 			</span>
-			{value && <span className="text-title-large tabular-nums">{value}</span>}
+			{(value || value === 0) && <span className="text-title-large tabular-nums">{value}</span>}
 			{aside && (
 				<span className="basis-full text-body-medium whitespace-nowrap text-on-surface-variant tabular-nums @sm:order-first @sm:w-24 @sm:shrink-0 @sm:basis-auto">
 					{aside}
@@ -130,7 +133,7 @@ export function LedgerTotal({ label, value, className }: LedgerTotalProps) {
 			 * Leave's "0 days taken · 0 days booked · 0 days pending", wraps against the end.
 			 */}
 			<span className="flex-1 text-label-large">{label}</span>
-			<span className="text-right text-title-large tabular-nums">{value}</span>
+			<span className="text-end text-title-large tabular-nums">{value}</span>
 		</p>
 	);
 }
