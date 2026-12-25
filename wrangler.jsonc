@@ -160,6 +160,10 @@
 	"send_email": [{ "name": "EMAIL" }],
 	// Browser error reports (TS-107d, app/routes/browser-errors.ts): at most 20 a
 	// minute from one client address, counted in each Cloudflare location apart.
+	// A minute is a counted one, not any 60 seconds: locally the count starts
+	// again as each minute of the clock does, so a burst across that turn may
+	// have up to 40 logged, and Cloudflare calls its own count approximate. It
+	// keeps a flood out of the log; nothing depends on it being exact.
 	// https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
 	"ratelimits": [
 		{
