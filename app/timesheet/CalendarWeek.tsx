@@ -60,6 +60,14 @@ import { dayPath } from "./views";
 
 /** A day's hours as drawn: 288 rows of five minutes. Classes, not a `style`, place each block (docs/security.md). */
 const DAY_HEIGHT = { compact: "h-144", detailed: "h-576" } as const;
+/**
+ * The shortest selection whose block holds its label, two lines of
+ * `label-small`: two hours of the compact week, at 24px an hour, and one slot
+ * of the week in detail, at 96px. A shorter one has its label beside it.
+ */
+const HOLDS_LABEL_MINUTES = { compact: 120, detailed: 30 } as const;
+/** A label beside its block stands above it, or below where the day starts too soon above. */
+const LABEL_BELOW_BEFORE_MINUTES = 120;
 
 /** Where the week opens: an hour before the working day starts, or the earliest entry if it is earlier. */
 const OPENS_AT_MINUTES = GRID_DAY_STARTS_AT_MINUTES - 60;
@@ -515,7 +523,7 @@ export function CalendarWeek({
 													className={cx(
 														// An outline and no fill: amber stays for today and what runs,
 														// and the focus on a slot under it shows through.
-														"m-px flex items-start overflow-hidden rounded-small border-2 border-outline text-label-small text-on-surface tabular-nums",
+														"relative m-px flex items-start rounded-small border-2 border-outline text-label-small text-on-surface tabular-nums",
 														// It fades in, growing a little where motion is allowed.
 														"transition duration-short3 ease-standard starting:opacity-0 motion-safe:starting:scale-95 motion-reduce:transition-opacity",
 														placement(
@@ -524,10 +532,28 @@ export function CalendarWeek({
 														),
 													)}
 												>
-													{/* Its span stands on the paper, clear of the hour lines under it. */}
-													<span className="flex flex-wrap gap-x-1 bg-surface px-1">
-														<span>{words.times},</span>
-														<span className="whitespace-nowrap">{words.length}</span>
+													{/* Its span stands on the paper, clear of the hour lines under it:
+													    the times, then the length, each on a line of its own. A block
+													    too short for the two has them just above it, or below. */}
+													<span
+														data-selection-label
+														className={cx(
+															"flex flex-col bg-surface px-1 whitespace-nowrap",
+															selection.minutes < HOLDS_LABEL_MINUTES[zoom] &&
+																"absolute left-0 rounded-small border border-outline",
+															selection.minutes < HOLDS_LABEL_MINUTES[zoom] &&
+																(selection.span.from < LABEL_BELOW_BEFORE_MINUTES
+																	? "top-full mt-1"
+																	: "bottom-full mb-1"),
+														)}
+													>
+														<span className="max-expanded:hidden">{words.times}</span>
+														{/* The narrow day has no room for the words between the times. */}
+														<span className="expanded:hidden">
+															{clockOfMinutes(selection.span.from)}–
+															{clockOfMinutes(selection.span.to)}
+														</span>
+														<span>{words.length}</span>
 													</span>
 												</span>
 											</div>

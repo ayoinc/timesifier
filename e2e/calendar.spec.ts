@@ -573,6 +573,15 @@ test.describe("by touch at 390px", () => {
 		await expect.poll(scrolled).toBeGreaterThan(before + 50);
 		await expect(selected(grid)).toHaveCount(0);
 		await expect(trackSheet(page)).toBeHidden();
+		// The hours come to rest: a finger put down while they still run on from the
+		// swipe goes on scrolling them, as in any list.
+		await expect
+			.poll(async () => {
+				const at = await scrolled();
+				await page.waitForTimeout(150);
+				return (await scrolled()) - at;
+			})
+			.toBe(0);
 
 		// A finger at rest: after 300ms the slot under it is selected, and moving it extends the selection.
 		await noon.scrollIntoViewIfNeeded();
@@ -625,6 +634,89 @@ async function holdOnMonth(page: Page, slug: string, monday: string) {
 	await expect(selected(grid)).toHaveCount(3);
 }
 
+/** The edges of what `target` draws, in the window. */
+async function edges(target: Locator) {
+	const box = await target.boundingBox();
+	if (!box) throw new Error("Nothing is drawn to measure.");
+	return { left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height };
+}
+
+for (const viewport of [COMPACT, MEDIUM]) {
+	test.describe(`at ${viewport.width}px`, () => {
+		test.use({ viewport, chosenScheme: "light" });
+
+		test("the label of what is selected is two whole lines, the times and the length, in the block or beside one too short for it", async ({
+			page,
+		}) => {
+			const { slug, day } = await personWithTime(page);
+			const monday = weekBefore(day);
+			/** Selects the one slot from `from` on Monday by keyboard, and measures its label. */
+			const oneSlot = async (grid: Locator, from: string) => {
+				await slot(grid, await dayInWords(dayLink(grid, monday)), from).focus();
+				await page.keyboard.press("Shift+ArrowDown");
+				await page.keyboard.press("Shift+ArrowUp");
+				const block = selected(grid);
+				await expect(block).toHaveCount(1);
+				const label = block.locator("[data-selection-label]");
+				await label.evaluate((chip) => chip.scrollIntoView({ block: "center" }));
+				// Two lines show, neither wrapped nor cut: each is one line high and as wide as its text.
+				const lines = label.locator("span").filter({ visible: true });
+				await expect(lines).toHaveCount(2);
+				for (const line of await lines.all()) {
+					const fits = await line.evaluate((text) => {
+						const whole = document.createRange();
+						whole.selectNodeContents(text);
+						return {
+							oneLine: new Set([...whole.getClientRects()].map((box) => box.top)).size === 1,
+							cut: text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight,
+						};
+					});
+					expect(fits, (await line.textContent()) ?? "").toEqual({ oneLine: true, cut: false });
+				}
+				// The label is whole within its day's column, which nothing clips it to.
+				const chip = await edges(label);
+				const column = await edges(grid.locator(`[data-day-hours="${monday}"]`));
+				expect(chip.left).toBeGreaterThanOrEqual(column.left);
+				expect(chip.right).toBeLessThanOrEqual(column.right);
+				expect(chip.top).toBeGreaterThanOrEqual(column.top);
+				expect(chip.bottom).toBeLessThanOrEqual(column.bottom);
+				return { chip, block: await edges(block), lines: await lines.allInnerTexts() };
+			};
+
+			// The compact week: an hour is 24px, too short for two lines.
+			await openShell(page, `${organisationPath(slug)}?view=calendar&zoom=compact&date=${monday}`);
+			const compact = weekGrid(page);
+			const above = await oneSlot(compact, "09:00");
+			expect(above.lines).toEqual([
+				viewport === COMPACT ? "09:00–10:00" : "09:00 to 10:00",
+				"1:00",
+			]);
+			expect(above.chip.bottom, "the label stands above its block").toBeLessThanOrEqual(
+				above.block.top,
+			);
+			if (SHOTS) {
+				mkdirSync(SHOTS, { recursive: true });
+				await page.screenshot({
+					path: join(SHOTS, `week-one-slot-${viewport.width}-light.png`),
+				});
+			}
+			await page.keyboard.press("Escape");
+			// At the top of the day there is no room above: it stands below.
+			const below = await oneSlot(compact, "00:00");
+			expect(below.chip.top, "the label stands below its block").toBeGreaterThanOrEqual(
+				below.block.bottom,
+			);
+
+			// The week in detail: one slot of half an hour holds the label.
+			const detailed = await openWeek(page, slug, monday);
+			const inside = await oneSlot(detailed, "09:00");
+			expect(inside.lines[1]).toBe("0:30");
+			expect(inside.chip.top).toBeGreaterThanOrEqual(inside.block.top);
+			expect(inside.chip.bottom).toBeLessThanOrEqual(inside.block.bottom);
+		});
+	});
+}
+
 for (const viewport of [COMPACT, MEDIUM]) {
 	for (const scheme of ["light", "dark"] as const) {
 		test.describe(`at ${viewport.width}px in the ${scheme} scheme`, () => {
@@ -656,7 +748,8 @@ for (const viewport of [COMPACT, MEDIUM]) {
 					"week",
 				).toEqual([]);
 				await expect(selected(weekGrid(page))).toHaveCount(3);
-				for (const said of await selected(weekGrid(page)).locator("span span").all()) {
+				const lines = selected(weekGrid(page)).locator("[data-selection-label] span");
+				for (const said of await lines.filter({ visible: true }).all()) {
 					expect(await contrast(said), "the span of what is selected").toBeGreaterThanOrEqual(4.5);
 				}
 				if (SHOTS) {

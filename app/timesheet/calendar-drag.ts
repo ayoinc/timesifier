@@ -19,7 +19,8 @@ import {
  * finger's selection has started the calendar does not scroll under it.
  * Releasing ends the selection (`onRelease`), and the click that would follow
  * it is not passed on; Escape, or the browser taking the pointer away, drops
- * it (`onDrop`).
+ * it (`onDrop`). A browser whose page is too busy to answer a finger's move
+ * in time scrolls instead and takes the pointer: the selection is dropped.
  */
 
 /** How long a finger rests on a cell before it selects, in milliseconds. */
