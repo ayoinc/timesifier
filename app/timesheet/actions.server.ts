@@ -21,6 +21,7 @@ import { startTimer, stopTimer } from "~/time/entries.server";
 import { formatDay, formatDuration } from "~/time/format";
 import {
 	addHours,
+	addHoursOnDays,
 	deleteEntry,
 	editEntry,
 	type NotWritten,
@@ -83,6 +84,9 @@ export const WorkPackageId = z
 	.optional()
 	.transform((value) => (value === undefined ? undefined : value === "" ? null : value));
 
+/** The most days one drag on the calendar holds: the six weeks a month's calendar shows. */
+const MOST_DAYS = 42;
+
 export const TimesheetForm = z.discriminatedUnion("intent", [
 	z.object({
 		intent: z.literal("track"),
@@ -92,6 +96,13 @@ export const TimesheetForm = z.discriminatedUnion("intent", [
 		hours: Hours.default(""),
 		/** When the entry starts, where a slot of the calendar was chosen (TS-062). */
 		start: Clock.optional(),
+		/** The days dragged across on the calendar (TS-161): with more than one, an entry on each or none. */
+		days: z
+			.union([Day, z.array(Day).max(MOST_DAYS)])
+			.optional()
+			.transform((value) =>
+				value === undefined ? [] : [...new Set(Array.isArray(value) ? value : [value])].sort(),
+			),
 		taskId: Id.optional(),
 		workPackageId: WorkPackageId,
 		tagIds: TagIds,
@@ -158,19 +169,16 @@ const REFUSALS: Record<Exclude<NotWritten, "limit" | "invoiced">, [string, numbe
  * and an invoice its number and who can let the entry go (TR-09). A word for
  * projects is the organisation's own (TS-115a).
  */
-const refusal = (
-	refused:
-		| { reason: Exclude<NotWritten, "limit" | "invoiced"> }
-		| { reason: "limit" | "day-full" | "invoiced"; message: string },
-	terms: Terms,
-) => {
-	if (refused.reason === "limit" || refused.reason === "invoiced") {
-		return declined(refused.message, 409);
-	}
-	if (refused.reason === "day-full") return declined(refused.message);
+type Refused =
+	| { reason: Exclude<NotWritten, "limit" | "invoiced"> }
+	| { reason: "limit" | "day-full" | "invoiced"; message: string };
+const refusalWords = (refused: Refused, terms: Terms): [string, number] => {
+	if (refused.reason === "limit" || refused.reason === "invoiced") return [refused.message, 409];
+	if (refused.reason === "day-full") return [refused.message, 400];
 	const [problem, status] = REFUSALS[refused.reason];
-	return declined(inTerms(problem, terms), status);
+	return [inTerms(problem, terms), status];
 };
+const refusal = (refused: Refused, terms: Terms) => declined(...refusalWords(refused, terms));
 
 /** A typed day and time as an instant in `zone`, or null when the clocks skip that time. */
 function typedInstant(date: Day, clock: string, zone: string) {
@@ -182,6 +190,9 @@ const SKIPPED = "That time does not exist on that day: the clocks change then.";
 const NOT_TODAY = "Type the hours worked on that day. A timer runs today only.";
 const NO_HOURS = "Type more than no hours, or leave them empty to start a timer.";
 const FROM_START = "Type the hours worked from that time.";
+const EACH_DAY = "Type the hours worked on each day.";
+const OVERTIME_ONE_DAY = "Overtime is tracked a day at a time.";
+const NONE_SAVED = "No entry was saved on any day.";
 
 export async function timesheetAction(request: Request, membership: Membership) {
 	const input = await parseRequest(request, TimesheetForm);
@@ -210,8 +221,10 @@ export async function timesheetAction(request: Request, membership: Membership) 
 		// at the time chosen on the calendar, or else as hours typed into the
 		// week's grid are (`gridEntryStart`).
 		case "track": {
+			const several = input.days.length > 1;
 			if (input.hours.trim() === "" && input.start !== undefined) return declined(FROM_START);
 			if (input.hours.trim() === "") {
+				if (several) return declined(EACH_DAY);
 				if (input.day !== dayOf(now, zone)) return declined(NOT_TODAY);
 				const started = await startTimer(scope, {
 					userId: user.id,
@@ -230,6 +243,37 @@ export async function timesheetAction(request: Request, membership: Membership) 
 			const hours = TypedHours.safeParse(input.hours);
 			if (!hours.success) return declined(hours.error.issues[0]?.message ?? "Type hours as 1.5.");
 			if (hours.data === 0) return declined(input.start === undefined ? NO_HOURS : FROM_START);
+			// Several days dragged across on the calendar (TS-161): the same hours
+			// on each, from the same time where one was chosen, or on none.
+			if (several) {
+				if (input.overtime) return declined(OVERTIME_ONE_DAY);
+				const each = [];
+				for (const day of input.days) {
+					const from = input.start === undefined ? undefined : typedInstant(day, input.start, zone);
+					if (from === null) return declined(`${formatDay(day)}: ${SKIPPED} ${NONE_SAVED}`);
+					each.push({
+						projectId: input.projectId,
+						description: input.description,
+						day,
+						minutes: hours.data,
+						startedAt: from,
+						zone,
+						now,
+						taskId: input.taskId,
+						workPackageId: input.workPackageId,
+						tagIds: input.tagIds,
+					});
+				}
+				const added = await addHoursOnDays(scope, user.id, each);
+				if (!added.ok) {
+					const [problem, status] = refusalWords(added, terms);
+					return declined(`${formatDay(added.day)}: ${problem} ${NONE_SAVED}`, status);
+				}
+				return {
+					...done(`${added.entries.length} entries saved.`),
+					changed: added.entries.map((entry) => entry.id),
+				};
+			}
 			const startedAt =
 				input.start === undefined ? undefined : typedInstant(input.day, input.start, zone);
 			if (startedAt === null) return declined(SKIPPED);

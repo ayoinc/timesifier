@@ -402,6 +402,47 @@ export async function addHours(
 	hours: DayHours,
 	source: ActivitySource = "web",
 ) {
+	const ready = await hoursToAdd(scope, userId, hours, source);
+	if (!ready.ok) return ready;
+	const [[entry]] = await scope.batch([ready.insert, ...ready.rest]);
+	return { ok: true as const, entry };
+}
+
+/**
+ * Adds one entry for each of `each`, the same hours on several days chosen on
+ * the calendar (TS-161), or none at all: every day is checked as `addHours`
+ * checks one, the first that refuses is answered with its day, and the
+ * entries are written in one batch, which D1 runs as one transaction.
+ */
+export async function addHoursOnDays(
+	scope: OrganisationScope,
+	userId: string,
+	each: readonly DayHours[],
+	source: ActivitySource = "web",
+) {
+	const ready = [];
+	for (const hours of each) {
+		const one = await hoursToAdd(scope, userId, hours, source);
+		if (!one.ok) return { ...one, day: hours.day };
+		ready.push(one);
+	}
+	const [first, ...others] = ready;
+	if (!first) return { ok: true as const, entries: [] };
+	await scope.batch([
+		first.insert,
+		...first.rest,
+		...others.flatMap((one) => [one.insert, ...one.rest]),
+	]);
+	return { ok: true as const, entries: ready.map((one) => one.added) };
+}
+
+/** Checks hours as `addHours` does and, where they are taken, gives what writes them: the entry, then its tags and its row in the activity log. */
+async function hoursToAdd(
+	scope: OrganisationScope,
+	userId: string,
+	hours: DayHours,
+	source: ActivitySource,
+) {
 	const { projectId, description, day, minutes, zone, now } = hours;
 	if (!(await findActiveProject(scope, projectId))) return refuse("no-project");
 	if ((await lockedDays(scope, userId, [day], [projectId])).size > 0) return refuse("locked");
@@ -439,19 +480,22 @@ export async function addHours(
 		spentOn: day,
 		overtime,
 	};
-	const [[entry]] = await scope.batch([
-		scope.timeEntries.statements.insert(added),
-		...entryTagStatements(scope, added.id, [], hours.tagIds ?? []),
-		recordStatement(
-			scope,
-			userId,
-			"time_entry.created",
-			subject(userId, added.id),
-			changes(null, added, ENTRY_FIELDS),
-			source,
-		),
-	]);
-	return { ok: true as const, entry };
+	return {
+		ok: true as const,
+		added,
+		insert: scope.timeEntries.statements.insert(added),
+		rest: [
+			...entryTagStatements(scope, added.id, [], hours.tagIds ?? []),
+			recordStatement(
+				scope,
+				userId,
+				"time_entry.created",
+				subject(userId, added.id),
+				changes(null, added, ENTRY_FIELDS),
+				source,
+			),
+		],
+	};
 }
 
 export interface CellHours {

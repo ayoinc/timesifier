@@ -967,16 +967,16 @@ Asked for by the owner on 2026-12-24 ("multiple select drags for time logging").
 **Owns:** `app/timesheet/CalendarWeek.tsx`, `app/timesheet/CalendarMonth.tsx`, a new `app/timesheet/selection.ts` (the arithmetic, no DOM), their tests, `e2e/calendar.spec.ts`.
 **Interfaces:** takes `freeSlots`, `gridEntryStart` and `placeOnDay` from `app/time/grid.ts`; gives Track time a start and a length where it gave a start.
 
-- [ ] Pressing on a free slot of the week calendar and dragging down or up selects whole slots of that day from the first to the one under the pointer; releasing opens Track time with the start and the hours filled in (browser test).
-- [ ] The selection never covers an entry, a locked or submitted day, or time past the day's end: it stops at the last free slot before one (property test of `selection.ts` against random days of entries, in London and Auckland, on days of 23 and 25 hours).
-- [ ] Dragging across to other days selects the same span on each day it reaches that is free and open; releasing opens Track time once, naming the days, and saving makes one entry a day or none at all (worker test: a day that refuses leaves no entry on any).
-- [ ] On the month calendar, dragging across days selects them and opens Track time for those days with hours asked for (browser test).
-- [ ] By keyboard: Shift with an arrow key extends the selection a slot or a day, Enter opens Track time, Escape drops the selection and leaves the focus where it started (browser test).
-- [ ] By touch: a press held 300ms starts a selection and a shorter one scrolls as now; the calendar still scrolls with one finger at 390px (browser test with touch).
-- [ ] A click without a drag does what it does today.
-- [ ] The selection's span is read out as it changes (`aria-live="polite"`), and axe with WCAG 2.2 AA finds nothing at 390px and 1280px in both schemes with a selection held.
-- [ ] With reduced motion requested the block appears and goes without movement.
-- [ ] `docs/navigation.md` (the Timesheet row) says how to drag.
+- [x] Pressing on a free slot of the week calendar and dragging down or up selects whole slots of that day from the first to the one under the pointer; releasing opens Track time with the start and the hours filled in (browser test).
+- [x] The selection never covers an entry, a locked or submitted day, or time past the day's end: it stops at the last free slot before one (property test of `selection.ts` against random days of entries, in London and Auckland, on days of 23 and 25 hours).
+- [x] Dragging across to other days selects the same span on each day it reaches that is free and open; releasing opens Track time once, naming the days, and saving makes one entry a day or none at all (worker test: a day that refuses leaves no entry on any).
+- [x] On the month calendar, dragging across days selects them and opens Track time for those days with hours asked for (browser test).
+- [x] By keyboard: Shift with an arrow key extends the selection a slot or a day, Enter opens Track time, Escape drops the selection and leaves the focus where it started (browser test).
+- [x] By touch: a press held 300ms starts a selection and a shorter one scrolls as now; the calendar still scrolls with one finger at 390px (browser test with touch).
+- [x] A click without a drag does what it does today.
+- [x] The selection's span is read out as it changes (`aria-live="polite"`), and axe with WCAG 2.2 AA finds nothing at 390px and 1280px in both schemes with a selection held.
+- [x] With reduced motion requested the block appears and goes without movement.
+- [x] `docs/navigation.md` (the Timesheet row) says how to drag.
 
 Screenshots at 390px and 1280px in both schemes go to the owner before merge.
 

@@ -1,9 +1,12 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
 import { organisationPath } from "../app/shell/destinations";
 import { newPerson, ownAddress, signIn, TIME_WITH_TURNS } from "./auth";
 import { SIGNED_OUT } from "./auth-state";
 import {
+	contrast,
 	DIGIT_CHANGING,
 	EMPTY_INPUT,
 	OVER_SEVERAL_ELEMENTS,
@@ -11,6 +14,7 @@ import {
 	UNDER_AN_OVERLAY,
 } from "./axe";
 import { expect, openShell, takenOver, test } from "./fixtures";
+import { movement, watchForMovement } from "./motion";
 import { createOrganisation } from "./organisation";
 import { createProject, mondayOf, pastWeekday, workEveryDay, zoneIsTheBrowsers } from "./timesheet";
 
@@ -19,10 +23,16 @@ import { createProject, mondayOf, pastWeekday, workEveryDay, zoneIsTheBrowsers }
 // the zoom by its control and by - and +, Previous, Today and Next, a block
 // that opens its entry and a slot that tracks time from its start, the
 // keyboard alone, and axe at 390px and 1280px in both schemes.
+// A drag on it to log time (TS-161): down or up a day of the week, across to
+// other days, across the days of the month, by keyboard and by a finger at
+// rest, with what is selected read out, and still with reduced motion.
 // Each test is a new person with an organisation of their own.
+// With TS161_SHOTS set to a folder, a held selection is photographed there.
 
 const COMPACT = { width: 390, height: 844 };
 const MEDIUM = { width: 1280, height: 800 };
+
+const SHOTS = process.env.TS161_SHOTS;
 
 test.use({ storageState: SIGNED_OUT });
 test.describe.configure({ timeout: TIME_WITH_TURNS });
@@ -76,6 +86,52 @@ async function focusIn(container: Locator) {
 	await expect
 		.poll(() => container.evaluate((element) => element.contains(document.activeElement)))
 		.toBe(true);
+}
+
+/** The day `days` after `day`, both as `2026-11-11`. */
+function addDays(day: string, days: number): string {
+	const at = new Date(`${day}T00:00:00Z`);
+	at.setUTCDate(at.getUTCDate() + days);
+	return at.toISOString().slice(0, 10);
+}
+
+/**
+ * The Monday of the week before the one `day` is in: its Monday to Friday are
+ * working days that have all passed, whatever day the test runs on, so each
+ * takes time, as a day of this week may not yet.
+ */
+const weekBefore = (day: string) => addDays(mondayOf(day), -7);
+/** The free slot of the week calendar on the day written `words`, from `from`. */
+const slot = (grid: Locator, words: string, from: string) =>
+	grid.getByRole("button", { name: `New entry, ${words}, from ${from}` });
+/** The outlined blocks of what is selected, one for each day. */
+const selected = (grid: Locator) => grid.locator("[data-selected]");
+/** What the calendar says of the selection to assistive technology. */
+const selectionSaid = (page: Page) => page.locator("[data-selection-said]");
+
+/** The middle of `target`, in the window. */
+async function middle(target: Locator) {
+	const box = await target.boundingBox();
+	if (!box) throw new Error("Nothing is drawn to point at.");
+	return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** Presses the mouse on `from`, brought into view, and moves it to `to`, without letting go. */
+async function dragTo(page: Page, from: Locator, to: Locator) {
+	await from.scrollIntoViewIfNeeded();
+	const start = await middle(from);
+	const end = await middle(to);
+	await page.mouse.move(start.x, start.y);
+	await page.mouse.down();
+	await page.mouse.move(end.x, end.y, { steps: 8 });
+}
+
+/** Opens the week calendar of the week of `date` and waits for it to stand at its working hours. */
+async function openWeek(page: Page, slug: string, date: string) {
+	await openShell(page, `${organisationPath(slug)}?view=calendar&date=${date}`);
+	const grid = weekGrid(page);
+	await expect.poll(() => grid.locator("..").evaluate((box) => box.scrollTop)).toBeGreaterThan(0);
+	return grid;
 }
 
 /** A day's date as the calendar writes it for assistive technology: `Wednesday 11 November`. */
@@ -306,10 +362,316 @@ test("with the keyboard alone: arrows move between days, Enter opens a day, a sl
 	await expect(page).toHaveURL(/\?day=\d{4}-\d{2}-\d{2}$/);
 });
 
+test("a press on a free slot dragged down or up selects whole slots of the day, stops before an entry, and opens Track time with the start and the hours; Escape drops it, and a click is still a click", {
+	tag: "@clock",
+}, async ({ page }) => {
+	const { slug, day } = await personWithTime(page);
+	const grid = await openWeek(page, slug, day);
+	const words = await dayInWords(dayLink(grid, day));
+
+	// Up from 12:00 towards 08:00: the entry from 09:00 to 11:00 is in the way.
+	await dragTo(page, slot(grid, words, "12:00"), slot(grid, words, "08:00"));
+	await expect(selected(grid)).toHaveCount(1);
+	await expect(selected(grid)).toContainText("11:00 to 12:30");
+	await expect(selected(grid)).toContainText("1:30");
+	await expect(selectionSaid(page)).toHaveText(`Selected ${words}, 11:00 to 12:30, 1:30`);
+	// Escape drops it, and letting go then opens nothing.
+	await page.keyboard.press("Escape");
+	await expect(selected(grid)).toHaveCount(0);
+	await expect(selectionSaid(page)).toHaveText("");
+	await page.mouse.up();
+	await expect(trackSheet(page)).toBeHidden();
+
+	// Down from 11:30 to 13:30: five slots of half an hour.
+	await dragTo(page, slot(grid, words, "11:30"), slot(grid, words, "13:30"));
+	await expect(selected(grid)).toContainText("11:30 to 14:00");
+	await expect(selectionSaid(page)).toHaveText(`Selected ${words}, 11:30 to 14:00, 2:30`);
+	await page.mouse.up();
+	const sheet = trackSheet(page);
+	await expect(sheet.getByLabel("Start")).toHaveValue("11:30");
+	await expect(sheet.getByRole("textbox", { name: "Hours" })).toHaveValue("2:30");
+	await expect(selected(grid)).toHaveCount(0);
+	await sheet.getByRole("button", { name: "Save entry" }).click();
+	await expect(sheet).toBeHidden();
+	await expect(grid.getByRole("button", { name: "Site, 11:30–14:00, 2:30, edit" })).toBeVisible();
+	await expect(dayLink(grid, day)).toContainText("4:30");
+
+	// A press let go where it was made is the click it always was: a start, and no hours.
+	await slot(grid, words, "14:30").click();
+	await expect(sheet.getByLabel("Start")).toHaveValue("14:30");
+	await expect(sheet.getByRole("textbox", { name: "Hours" })).toHaveValue("");
+});
+
+test("dragged across to other days, the same span is selected on each that has it free, and Track time opens once, names the days and saves an entry on each", {
+	tag: "@clock",
+}, async ({ page }) => {
+	const { slug, day } = await personWithTime(page);
+	const monday = weekBefore(day);
+	const grid = await openWeek(page, slug, monday);
+	const [mondayWords, tuesdayWords, wednesdayWords] = await Promise.all(
+		[0, 1, 2].map((ahead) => dayInWords(dayLink(grid, addDays(monday, ahead)))),
+	);
+	if (!mondayWords || !tuesdayWords || !wednesdayWords) throw new Error("The week has no days.");
+
+	// Tuesday has an hour from 11:00, so it cannot take 10:00 to 12:00.
+	await slot(grid, tuesdayWords, "11:00").click();
+	const sheet = trackSheet(page);
+	await sheet.getByRole("textbox", { name: "Hours" }).fill("1");
+	await sheet.getByRole("button", { name: "Save entry" }).click();
+	await expect(sheet).toBeHidden();
+	await expect(grid.getByRole("button", { name: "Site, 11:00–12:00, 1:00, edit" })).toBeVisible();
+
+	await dragTo(page, slot(grid, mondayWords, "10:00"), slot(grid, wednesdayWords, "11:30"));
+	await expect(selected(grid)).toHaveCount(2);
+	for (const block of await selected(grid).all()) {
+		await expect(block).toContainText("10:00 to 12:00");
+	}
+	await expect(selectionSaid(page)).toHaveText(
+		`Selected 2 days, ${mondayWords} to ${wednesdayWords}, 10:00 to 12:00, 2:00 each`,
+	);
+	await page.mouse.up();
+	await expect(page.getByRole("dialog")).toHaveCount(1);
+	await expect(sheet).toContainText(`2 days: ${mondayWords} and ${wednesdayWords}.`);
+	await expect(sheet.getByLabel("Start")).toHaveValue("10:00");
+	await expect(sheet.getByRole("textbox", { name: "Hours" })).toHaveValue("2:00");
+	await sheet.getByRole("button", { name: "Save 2 entries" }).click();
+	await expect(sheet).toBeHidden();
+	await expect(grid.getByRole("button", { name: "Site, 10:00–12:00, 2:00, edit" })).toHaveCount(2);
+	await expect(dayLink(grid, monday)).toContainText("2:00");
+	await expect(dayLink(grid, addDays(monday, 2))).toContainText("2:00");
+	await expect(grid.getByRole("columnheader", { name: "Week total 5:00" })).toBeVisible();
+});
+
+test("on the month, a drag across days selects them and opens Track time for those days, which asks for the hours; a click still opens the day", {
+	tag: "@clock",
+}, async ({ page }) => {
+	const { slug, day } = await personWithTime(page);
+	const monday = weekBefore(day);
+	const wednesday = addDays(monday, 2);
+	await openShell(page, `${organisationPath(slug)}?view=calendar&scale=month&date=${monday}`);
+	const grid = monthGrid(page);
+
+	await dragTo(page, dayLink(grid, monday), dayLink(grid, wednesday));
+	await expect(selected(grid)).toHaveCount(3);
+	await expect(selectionSaid(page)).toHaveText(/^Selected 3 days, Monday .* to Wednesday /);
+	await page.mouse.up();
+	await expect(page).toHaveURL(/scale=month/);
+	const sheet = trackSheet(page);
+	await expect(sheet).toContainText(/3 days: Monday .*, Tuesday .* and Wednesday .*\./);
+	await expect(sheet.getByLabel("Start")).toHaveCount(0);
+	const hours = sheet.getByRole("textbox", { name: "Hours" });
+	await expect(hours).toHaveValue("");
+	await expect(hours).toHaveAttribute("required", "");
+	await hours.fill("1");
+	await sheet.getByRole("button", { name: "Save 3 entries" }).click();
+	await expect(sheet).toBeHidden();
+	for (const ahead of [0, 1, 2]) {
+		await expect(dayLink(grid, addDays(monday, ahead))).toContainText("1:00");
+	}
+
+	// A press let go on the day it was made on opens that day.
+	await dayLink(grid, monday).click();
+	await expect(page).toHaveURL(new RegExp(`\\?day=${monday}$`));
+});
+
+test("by keyboard, Shift with an arrow extends the selection a slot or a day, Enter opens Track time, and Escape drops it with the focus where it started", {
+	tag: "@clock",
+}, async ({ page }) => {
+	const { slug, day } = await personWithTime(page);
+	const monday = weekBefore(day);
+	const grid = await openWeek(page, slug, monday);
+	const mondayWords = await dayInWords(dayLink(grid, monday));
+	const tuesdayWords = await dayInWords(dayLink(grid, addDays(monday, 1)));
+	const from = slot(grid, mondayWords, "09:00");
+
+	await from.focus();
+	await page.keyboard.press("Shift+ArrowDown");
+	await expect(selectionSaid(page)).toHaveText(`Selected ${mondayWords}, 09:00 to 10:00, 1:00`);
+	await page.keyboard.press("Shift+ArrowDown");
+	await expect(selected(grid)).toContainText("09:00 to 10:30");
+	await page.keyboard.press("Shift+ArrowUp");
+	await expect(selected(grid)).toContainText("09:00 to 10:00");
+	await page.keyboard.press("Shift+ArrowRight");
+	await expect(selected(grid)).toHaveCount(2);
+	await expect(selectionSaid(page)).toHaveText(
+		`Selected 2 days, ${mondayWords} to ${tuesdayWords}, 09:00 to 10:00, 1:00 each`,
+	);
+	await expect(from).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(selected(grid)).toHaveCount(0);
+	await expect(from).toBeFocused();
+
+	// Up from the slot, and Enter: the hour before it and its own half hour.
+	await page.keyboard.press("Shift+ArrowUp");
+	await page.keyboard.press("Shift+ArrowUp");
+	await expect(selected(grid)).toContainText("08:00 to 09:30");
+	await page.keyboard.press("Enter");
+	const sheet = trackSheet(page);
+	await expect(sheet.getByLabel("Start")).toHaveValue("08:00");
+	await expect(sheet.getByRole("textbox", { name: "Hours" })).toHaveValue("1:30");
+	await focusIn(sheet);
+	await page.keyboard.press("Escape");
+	await expect(sheet).toBeHidden();
+	// Enter with nothing selected opens the slot as before: a start, and no hours.
+	await expect(from).toBeFocused();
+	await page.keyboard.press("Enter");
+	await expect(sheet.getByLabel("Start")).toHaveValue("09:00");
+	await expect(sheet.getByRole("textbox", { name: "Hours" })).toHaveValue("");
+	await focusIn(sheet);
+	await page.keyboard.press("Escape");
+	await expect(sheet).toBeHidden();
+
+	// The month: a day further with each press, Escape, then Enter.
+	await openShell(page, `${organisationPath(slug)}?view=calendar&scale=month&date=${monday}`);
+	const month = monthGrid(page);
+	const first = dayLink(month, monday);
+	await first.focus();
+	await page.keyboard.press("Shift+ArrowRight");
+	await page.keyboard.press("Shift+ArrowRight");
+	await expect(selected(month)).toHaveCount(3);
+	await expect(selectionSaid(page)).toHaveText(/^Selected 3 days, Monday .* to Wednesday /);
+	await page.keyboard.press("Escape");
+	await expect(selected(month)).toHaveCount(0);
+	await expect(first).toBeFocused();
+	await expect(page).toHaveURL(/scale=month/);
+	await page.keyboard.press("Shift+ArrowRight");
+	await expect(selected(month)).toHaveCount(2);
+	await page.keyboard.press("Enter");
+	await expect(sheet).toContainText(/2 days: Monday .* and Tuesday .*\./);
+	await expect(page).toHaveURL(/scale=month/);
+});
+
+test.describe("by touch at 390px", () => {
+	test.use({ viewport: COMPACT, hasTouch: true });
+
+	test("a finger that moves at once scrolls the calendar as before; one held 300ms selects, and the calendar stays put under it; a tap is still a tap", {
+		tag: "@clock",
+	}, async ({ page, browserName }) => {
+		// The finger is Chromium's own, through its debugging protocol: Playwright has a tap and no more.
+		test.skip(browserName !== "chromium", "The touch is sent through Chromium's protocol.");
+		const { slug, day } = await personWithTime(page);
+		const monday = weekBefore(day);
+		const grid = await openWeek(page, slug, monday);
+		const scroller = grid.locator("..");
+		const words = await dayInWords(dayLink(grid, monday));
+		const client = await page.context().newCDPSession(page);
+		const finger = (type: "touchStart" | "touchMove" | "touchEnd", at?: { x: number; y: number }) =>
+			client.send("Input.dispatchTouchEvent", {
+				type,
+				touchPoints: at ? [{ x: Math.round(at.x), y: Math.round(at.y) }] : [],
+			});
+		const scrolled = () => scroller.evaluate((box) => box.scrollTop);
+
+		// One finger, moving as soon as it lands: the hours scroll, and nothing is selected.
+		const noon = slot(grid, words, "12:00");
+		await noon.scrollIntoViewIfNeeded();
+		const swipe = await middle(noon);
+		const before = await scrolled();
+		await finger("touchStart", swipe);
+		for (const up of [30, 60, 90, 120]) await finger("touchMove", { x: swipe.x, y: swipe.y - up });
+		await finger("touchEnd");
+		await expect.poll(scrolled).toBeGreaterThan(before + 50);
+		await expect(selected(grid)).toHaveCount(0);
+		await expect(trackSheet(page)).toBeHidden();
+
+		// A finger at rest: after 300ms the slot under it is selected, and moving it extends the selection.
+		await noon.scrollIntoViewIfNeeded();
+		const rest = await middle(noon);
+		const held = await scrolled();
+		await finger("touchStart", rest);
+		await expect(selected(grid)).toContainText("12:00 to 12:30");
+		// Two slots of half an hour down: 48px each in the week in detail.
+		await finger("touchMove", { x: rest.x, y: rest.y + 48 });
+		await finger("touchMove", { x: rest.x, y: rest.y + 96 });
+		await expect(selected(grid)).toContainText("12:00 to 13:30");
+		await expect(selectionSaid(page)).toHaveText(`Selected ${words}, 12:00 to 13:30, 1:30`);
+		expect(await scrolled()).toBe(held);
+		await finger("touchEnd");
+		const sheet = trackSheet(page);
+		await expect(sheet.getByLabel("Start")).toHaveValue("12:00");
+		await expect(sheet.getByRole("textbox", { name: "Hours" })).toHaveValue("1:30");
+		await focusIn(sheet);
+		await page.keyboard.press("Escape");
+		await expect(sheet).toBeHidden();
+
+		// A tap opens the slot as before: a start, and no hours.
+		await noon.tap();
+		await expect(sheet.getByLabel("Start")).toHaveValue("12:00");
+		await expect(sheet.getByRole("textbox", { name: "Hours" })).toHaveValue("");
+	});
+});
+
+/** A selection of three days held by keyboard on the week of `monday`, then on its month: what axe scans and the screenshots show. */
+async function holdOnWeek(page: Page, slug: string, monday: string) {
+	const grid = await openWeek(page, slug, monday);
+	await slot(grid, await dayInWords(dayLink(grid, monday)), "09:00").focus();
+	for (const key of [
+		"Shift+ArrowDown",
+		"Shift+ArrowDown",
+		"Shift+ArrowRight",
+		"Shift+ArrowRight",
+	]) {
+		await page.keyboard.press(key);
+	}
+	await expect(selected(grid)).toHaveCount(3);
+	await expect(selected(grid).first()).toContainText("09:00 to 10:30");
+}
+async function holdOnMonth(page: Page, slug: string, monday: string) {
+	await openShell(page, `${organisationPath(slug)}?view=calendar&scale=month&date=${monday}`);
+	const grid = monthGrid(page);
+	await dayLink(grid, monday).focus();
+	await page.keyboard.press("Shift+ArrowRight");
+	await page.keyboard.press("Shift+ArrowRight");
+	await expect(selected(grid)).toHaveCount(3);
+}
+
 for (const viewport of [COMPACT, MEDIUM]) {
 	for (const scheme of ["light", "dark"] as const) {
 		test.describe(`at ${viewport.width}px in the ${scheme} scheme`, () => {
 			test.use({ viewport, chosenScheme: scheme });
+
+			test("axe finds nothing with a selection held on the week and on the month", async ({
+				page,
+			}) => {
+				const { slug, day } = await personWithTime(page);
+				const monday = weekBefore(day);
+				const shot = async (name: string) => {
+					if (!SHOTS) return;
+					mkdirSync(SHOTS, { recursive: true });
+					await page.screenshot({
+						path: join(SHOTS, `${name}-${viewport.width}-${scheme}.png`),
+					});
+				};
+
+				await holdOnWeek(page, slug, monday);
+				// The block's span lies over the slots under it, where axe measures no
+				// contrast: it is measured here, against the paper it stands on.
+				expect(
+					await problems(page, [
+						EMPTY_INPUT,
+						PARTLY_SCROLLED_AWAY,
+						DIGIT_CHANGING,
+						OVER_SEVERAL_ELEMENTS,
+					]),
+					"week",
+				).toEqual([]);
+				await expect(selected(weekGrid(page))).toHaveCount(3);
+				for (const said of await selected(weekGrid(page)).locator("span span").all()) {
+					expect(await contrast(said), "the span of what is selected").toBeGreaterThanOrEqual(4.5);
+				}
+				if (SHOTS) {
+					// Into the middle of the window, clear of the navigation at its foot.
+					await selected(weekGrid(page))
+						.first()
+						.evaluate((block) => block.scrollIntoView({ block: "center" }));
+				}
+				await shot("week-selection");
+
+				await holdOnMonth(page, slug, monday);
+				expect(await problems(page), "month").toEqual([]);
+				await expect(selected(monthGrid(page))).toHaveCount(3);
+				await shot("month-selection");
+			});
 
 			test("axe finds nothing on the week in detail and compact, with an entry and Track time open, and the month; nothing overflows the window", async ({
 				page,
@@ -348,6 +710,43 @@ for (const viewport of [COMPACT, MEDIUM]) {
 		});
 	}
 }
+
+test.describe("with reduced motion requested", () => {
+	test.use({ reducedMotion: "reduce" });
+
+	test("the selection appears and goes without movement, on the week and on the month", {
+		tag: "@clock",
+	}, async ({ page }) => {
+		const { slug, day } = await personWithTime(page);
+		const monday = weekBefore(day);
+		await watchForMovement(page);
+		await holdOnWeek(page, slug, monday);
+		await page.keyboard.press("Escape");
+		await expect(selected(weekGrid(page))).toHaveCount(0);
+		expect(await movement(page), "week").toEqual([]);
+		await holdOnMonth(page, slug, monday);
+		await page.keyboard.press("Escape");
+		await expect(selected(monthGrid(page))).toHaveCount(0);
+		expect(await movement(page), "month").toEqual([]);
+	});
+});
+
+test.describe("with motion allowed", () => {
+	test.use({ reducedMotion: "no-preference" });
+
+	// The same selections and the same watcher: this is what shows the test above can fail.
+	test("the watcher sees the week's selection grow in", {
+		tag: "@clock",
+	}, async ({ page }) => {
+		const { slug, day } = await personWithTime(page);
+		const monday = weekBefore(day);
+		await watchForMovement(page);
+		await holdOnWeek(page, slug, monday);
+		expect(await movement(page)).toContainEqual(
+			expect.stringMatching(/scale on <span> "09:00 to 10:30/),
+		);
+	});
+});
 
 /** What axe says of text that a scrolled container clips. */
 const PARTLY_SCROLLED_AWAY = "elmPartiallyObscured";
