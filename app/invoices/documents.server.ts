@@ -139,8 +139,14 @@ export function totalsOf(
 	});
 }
 
+/** The totals a document stores. */
+export type StoredTotals = Pick<
+	InvoiceTotals,
+	"subtotalMinor" | "discountMinor" | "taxMinor" | "totalMinor"
+>;
+
 /** The stored totals of a document, from `totalsOf`. */
-export function storedTotals(totals: InvoiceTotals) {
+export function storedTotals(totals: InvoiceTotals): StoredTotals {
 	return {
 		subtotalMinor: totals.subtotalMinor,
 		discountMinor: totals.discountMinor,
@@ -177,6 +183,11 @@ export interface DocumentWords {
 	discountBasisPoints: number;
 	lines: (PricedLine & { description: string; quantityMilli: number; unitPriceMinor: number })[];
 	taxes: readonly TaxRow[];
+	/**
+	 * The totals stored when the document was issued; a draft has none. An
+	 * issued document prints these, whatever its taxes' rates have become since.
+	 */
+	stored?: StoredTotals;
 	/** Rows after the total: paid, written off, balance due. */
 	after?: [string, number][];
 	locale: string;
@@ -185,11 +196,18 @@ export interface DocumentWords {
 /**
  * A document in words, for the page and for the PDF alike: every amount
  * formatted once, here.
+ *
+ * A draft is worked out from its lines and the taxes as they are now. An
+ * issued document (`stored`) prints the totals stored at issue. Its lines
+ * name their taxes but not the rates they were charged at, so each tax has
+ * its own row only while the taxes as they are now still come to the stored
+ * tax; once a rate has changed, the stored tax is printed as one row.
  */
 export function printedDocument(words: DocumentWords): PrintedDocument {
 	const { currency, locale } = words;
 	const money = (minor: number) => formatMoney(minor, currency, locale);
-	const totals = totalsOf(words.lines, words.discountBasisPoints, words.taxes);
+	const now = totalsOf(words.lines, words.discountBasisPoints, words.taxes);
+	const totals = words.stored ?? now;
 	const taxById = new Map(words.taxes.map((tax) => [tax.id, tax]));
 	const rows: [string, string][] = [["Subtotal", money(totals.subtotalMinor)]];
 	if (totals.discountMinor > 0 || words.discountBasisPoints > 0) {
@@ -198,10 +216,14 @@ export function printedDocument(words: DocumentWords): PrintedDocument {
 			money(-totals.discountMinor),
 		]);
 	}
-	for (const tax of totals.taxes) {
-		const row = taxById.get(tax.id);
-		const name = row ? `${row.name} (${percentText(row.rateBasisPoints)})` : "Tax";
-		rows.push([name, money(tax.amountMinor)]);
+	if (now.taxMinor === totals.taxMinor) {
+		for (const tax of now.taxes) {
+			const row = taxById.get(tax.id);
+			const name = row ? `${row.name} (${percentText(row.rateBasisPoints)})` : "Tax";
+			rows.push([name, money(tax.amountMinor)]);
+		}
+	} else {
+		rows.push(["Tax", money(totals.taxMinor)]);
 	}
 	rows.push([`Total (${currency})`, money(totals.totalMinor)]);
 	for (const [label, minor] of words.after ?? []) rows.push([label, money(minor)]);

@@ -45,7 +45,8 @@ export async function addTax(scope: OrganisationScope, tax: TaxInput): Promise<R
 
 /**
  * Changes a tax's name, rate or kind. Invoices already issued keep their
- * totals, which are stored; drafts take the new rate the next time they change.
+ * totals, which are stored and printed; drafts take the new rate, and store
+ * it when they next change or are issued.
  */
 export async function changeTax(
 	scope: OrganisationScope,

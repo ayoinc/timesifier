@@ -4,6 +4,7 @@ import { type OrganisationScope, organisationScope } from "~/db";
 import {
 	addEstimateLine,
 	createEstimate,
+	estimateSentStatement,
 	findEstimate,
 	printedEstimate,
 } from "~/estimates/estimates.server";
@@ -22,6 +23,7 @@ import { addContact, contactsOf, fillTemplate, SUBJECTS } from "~/invoices/mail.
 import { PLAIN_ART, pdfFilename, pdfOf } from "~/invoices/pdf";
 import {
 	addTax,
+	changeTax,
 	MOST_ACTIVE_TAXES,
 	saveInvoiceDetails,
 	TOO_MANY_TAXES,
@@ -266,6 +268,134 @@ describe("tax", () => {
 			["Levy (2.5%)", "£30.83"],
 			["Total (GBP)", "£1,318.96"],
 		]);
+	});
+});
+
+// An issued invoice is a legal document: what it says never changes, whatever
+// the organisation's settings become afterwards.
+describe("an issued document after the settings change", () => {
+	const DETAILS = {
+		legalName: "Acme Ltd",
+		address: "1 High Street\nLondon",
+		taxNumber: "GB123456789",
+		paymentTermsDays: 30,
+		defaultNotes: null,
+		lateReminderAfterDays: null,
+		lateReminderEveryDays: null,
+	};
+
+	/** £1,000.00 bearing VAT at 20%, issued: tax £200.00, total £1,200.00. */
+	async function issuedWithVat() {
+		await saveInvoiceDetails(scope, DETAILS);
+		const vat = await tax("VAT", 2000);
+		const id = await draft([manual(100_000, "Design")], { taxIds: [vat, null] });
+		expect((await issueInvoice(scope, owner.user.id, id))?.ok).toBe(true);
+		return { id, vat };
+	}
+
+	it("prints the tax and the total it was issued with when the tax's rate changes", async () => {
+		const { id, vat } = await issuedWithVat();
+		const before = await stored(id);
+		expect([before.taxMinor, before.totalMinor]).toEqual([20_000, 120_000]);
+		expect((await printed(id, "en-GB")).totals).toEqual([
+			["Subtotal", "£1,000.00"],
+			["VAT (20%)", "£200.00"],
+			["Total (GBP)", "£1,200.00"],
+			["Balance due", "£1,200.00"],
+		]);
+
+		expect(
+			(await changeTax(scope, vat, { name: "VAT", rateBasisPoints: 2500, compound: false }))?.ok,
+		).toBe(true);
+
+		const after = await stored(id);
+		expect([after.subtotalMinor, after.discountMinor, after.taxMinor, after.totalMinor]).toEqual([
+			100_000, 0, 20_000, 120_000,
+		]);
+		const document = await printed(id, "en-GB");
+		// The rate the tax was charged at is not stored, so the row is not named
+		// with the new one: the stored tax is one row.
+		expect(document.totals).toEqual([
+			["Subtotal", "£1,000.00"],
+			["Tax", "£200.00"],
+			["Total (GBP)", "£1,200.00"],
+			["Balance due", "£1,200.00"],
+		]);
+		const served = await open(`${INVOICES}/${id}/pdf`, owner);
+		expect(served.status).toBe(200);
+		const pdf = pdfText(new Uint8Array(await served.arrayBuffer()));
+		expect(pdf).toContain("£1,200.00");
+		expect(pdf).toContain("£200.00");
+		expect(pdf).not.toContain("£250.00");
+		expect(pdf).not.toContain("£1,250.00");
+		const page = plain(textOf(await (await open(`${INVOICES}/${id}`, owner)).text()));
+		expect(page).not.toContain("£1,250.00");
+	});
+
+	it("is issued with the totals its draft showed, when the rate changed after the draft was saved", async () => {
+		const vat = await tax("VAT", 2000);
+		const id = await draft([manual(100_000, "Design")], { taxIds: [vat, null] });
+		await changeTax(scope, vat, { name: "VAT", rateBasisPoints: 2500, compound: false });
+		const shown = (await printed(id, "en-GB")).totals;
+		expect(shown).toContainEqual(["Total (GBP)", "£1,250.00"]);
+
+		expect((await issueInvoice(scope, owner.user.id, id))?.ok).toBe(true);
+		const row = await stored(id);
+		expect([row.taxMinor, row.totalMinor]).toEqual([25_000, 125_000]);
+		expect((await printed(id, "en-GB")).totals).toEqual([...shown, ["Balance due", "£1,250.00"]]);
+	});
+
+	it("prints a sent estimate with the total it was quoted at when the tax's rate changes", async () => {
+		const vat = await tax("VAT", 2000);
+		const made = await createEstimate(scope, owner.user.id, {
+			clientId,
+			currency: "GBP",
+			issuedOn: TODAY,
+			poNumber: null,
+			subject: "Website",
+			notes: null,
+			discountBasisPoints: 0,
+		});
+		if (!made?.ok) throw new Error("no estimate");
+		await addEstimateLine(scope, owner.user.id, made.id, {
+			description: "Design",
+			quantityMilli: 1000,
+			unitPriceMinor: 100_000,
+			taxId: vat,
+			secondTaxId: null,
+		});
+		await scope.batch([estimateSentStatement(scope, made.id, new Date(NOW))]);
+		await changeTax(scope, vat, { name: "VAT", rateBasisPoints: 2500, compound: false });
+
+		const row = await findEstimate(scope, made.id);
+		if (!row) throw new Error("no estimate");
+		expect(row.totalMinor).toBe(120_000);
+		expect((await printedEstimate(scope, "Acme", row, "en-GB")).totals).toEqual([
+			["Subtotal", "£1,000.00"],
+			["Tax", "£200.00"],
+			["Total (GBP)", "£1,200.00"],
+		]);
+	});
+
+	// Known defect, kept here until it is fixed: the tax's name and rate, and
+	// the organisation's legal name, address and tax number, are not stored
+	// with the document, so it prints them as they are now. Storing them needs
+	// a migration, which follows TS-160. When it lands this test passes: change
+	// `it.fails` to `it`.
+	it.fails("names its tax and the organisation as they were at issue", async () => {
+		const { id, vat } = await issuedWithVat();
+		const before = await printed(id, "en-GB");
+		expect(before.from).toEqual(["Acme Ltd", "1 High Street", "London", "Tax number GB123456789"]);
+
+		await changeTax(scope, vat, { name: "Sales tax", rateBasisPoints: 2500, compound: false });
+		await saveInvoiceDetails(scope, {
+			...DETAILS,
+			legalName: "Acme Holdings plc",
+			address: "2 Low Road\nLeeds",
+			taxNumber: "GB999999999",
+		});
+
+		expect(await printed(id, "en-GB")).toEqual(before);
 	});
 });
 
