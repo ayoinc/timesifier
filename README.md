@@ -93,6 +93,8 @@ After `pnpm db:generate`, run `pnpm format` (it tidies the snapshot files drizzl
 
 Every pull request is checked and gets a preview URL as a comment. Merging to `main` deploys to production; nothing is deployed from a laptop. The steps, the pipeline's token and the rollback command are in `docs/architecture.md`.
 
+**Exception, from 25 December 2026, by the owner's instruction:** while the pipeline cannot deploy, a commit already merged to `main` may be deployed from the owner's machine. It is done from a clean checkout of that commit, with the pipeline's own steps in the pipeline's order: `node scripts/deploy-config.ts --write`, `pnpm build`, the migrations, `wrangler deploy`, then `scripts/smoke.sh` against production. The D1 time-travel bookmark is noted before the migrations. The rule above, and the one on migrations, return when a merge to `main` deploys by itself again; this paragraph is removed then.
+
 ## Deploying your own
 
 The repository holds nothing of the deployment at `timesifier.com`: no domain, database id, key or address. A deployment is a Cloudflare account, a fork, and the settings below. `docs/security.md`, "Secrets", says what reads each one and what happens without it.
