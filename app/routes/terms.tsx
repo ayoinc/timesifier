@@ -11,14 +11,19 @@ import {
 	rootOrigin,
 	TERMS_PATH,
 } from "~/landing/Site";
-import { NOTICE_DAYS, PLAN_DETAILS, PLANS, priceInWords } from "~/plans/plans";
+import { LIABILITY_CAP, TERMS_VERSION } from "~/landing/trust";
+import { NOTICE_DAYS, PLAN_DETAILS, PLANS, pounds, priceInWords } from "~/plans/plans";
 
 import type { Route } from "./+types/terms";
 
 // The terms. Like the privacy notice, they say what the application does and
 // what it expects, and no more: the limits are the ones docs/security.md gives,
 // the roles the ones in app/organisations/roles.ts and access.ts. Nothing here
-// is a legal promise that the repository cannot back.
+// is a legal promise that the repository cannot back. The clauses on money
+// (TS-162: who the terms are for, price changes, cancelling and refunds,
+// liability, and the law) are the owner's decisions of 25 December 2026, in
+// docs/decisions.md, entry 95; their wording is signed off by the owner or a
+// solicitor before it changes.
 
 export function meta({ matches }: Route.MetaArgs) {
 	return pageMeta({
@@ -26,7 +31,7 @@ export function meta({ matches }: Route.MetaArgs) {
 		path: TERMS_PATH,
 		title: "Terms · Timesifier",
 		description:
-			"What Timesifier is today, how accounts, organisations and roles work, the limits on its use, and how to leave.",
+			"What Timesifier is today, how accounts, organisations and roles work, the limits on its use, what is paid, and how to leave.",
 	});
 }
 
@@ -35,16 +40,13 @@ export function loader() {
 	return { operator: deploymentOperator(env) };
 }
 
-/** This version of the terms. */
-const VERSION = { date: "2026-11-23", inWords: "23 November 2026" };
-
 export default function Terms({ loaderData: { operator } }: Route.ComponentProps) {
 	return (
 		<Document
 			path={TERMS_PATH}
 			title="Terms"
-			version={VERSION}
-			lead="What Timesifier is today, who runs it, what an account and an organisation are, the limits on their use, and how to leave. They change as the product does, and their date with them."
+			version={TERMS_VERSION}
+			lead="What Timesifier is today, who runs it and who it is for, what an account and an organisation are, the limits on their use, what is paid and how a plan is cancelled, what the company is liable for, and how to leave. They change as the product does, and their date with them."
 			operator={operator}
 		>
 			<DocumentSection id="what" title="What Timesifier is">
@@ -64,6 +66,18 @@ export default function Terms({ loaderData: { operator } }: Route.ComponentProps
 					<OperatorDetails operator={operator} />
 				</p>
 				<p>These terms are between you and that company.</p>
+			</DocumentSection>
+
+			<DocumentSection id="business" title="Who Timesifier is for">
+				<p>
+					Timesifier is for organisations that use it in the course of a business, a trade, a
+					profession or a charity. It is not offered to consumers, that is, to people who would use
+					it for purposes outside their work.
+				</p>
+				<p>
+					Whoever creates an organisation, or pays for a plan, confirms that they do so for a
+					business and that they may accept these terms for it.
+				</p>
 			</DocumentSection>
 
 			<DocumentSection id="account" title="Your account">
@@ -173,6 +187,65 @@ export default function Terms({ loaderData: { operator } }: Route.ComponentProps
 					charged before payment opens, and an organisation is told at least {NOTICE_DAYS} days
 					before its first charge. If the prices change, these terms say so first, with a new date.
 				</p>
+				<p>
+					Before a price changes, every owner of an organisation that pays it is told in writing, by
+					email, at least {NOTICE_DAYS} days ahead. The new price applies from the organisation's
+					next renewal after those days, and never inside a period already paid for. An owner who
+					does not want the new price may cancel before it applies.
+				</p>
+			</DocumentSection>
+
+			<DocumentSection id="refunds" title="Cancelling and refunds">
+				<p>
+					An owner may cancel a paid plan at any time. Cancelling takes effect at the end of the
+					period already paid for, whether a month or a year: the plan runs until then and is not
+					charged again.
+				</p>
+				<Rows>
+					<Row term="After cancelling">
+						Nothing is refunded for the period already paid for, or for any part of it that is left.
+					</Row>
+					<Row term="If the company ends the service">
+						If the company stops providing Timesifier, or ends an organisation's plan when the
+						organisation has not broken these terms, the company refunds the part of the period paid
+						for that is left, worked out by the day.
+					</Row>
+					<Row term="If the company fails to provide it">
+						If the company materially fails to provide Timesifier, the organisation may end its plan
+						by telling the company in writing, and the company refunds the part of the period paid
+						for that is left, worked out by the day.
+					</Row>
+					<Row term="A charge made in error">A charge made in error is refunded in full.</Row>
+				</Rows>
+				<p>
+					A refund goes back the way the payment was made. No other refund is given, except where
+					the law requires one.
+				</p>
+			</DocumentSection>
+
+			<DocumentSection id="liability" title="Liability">
+				<p>
+					Nothing in these terms limits or excludes the company's liability for death or personal
+					injury caused by its negligence, for fraud or fraudulent misrepresentation, or for
+					anything else the law does not allow a company to limit or exclude.
+				</p>
+				<p>Everything else in this section is subject to that.</p>
+				<Rows>
+					<Row term="The most the company owes">
+						The company's total liability to an organisation, for everything that arises from these
+						terms or from Timesifier, is limited to what the organisation paid for Timesifier in the{" "}
+						{LIABILITY_CAP.monthsInWords} months before the claim arose. For an organisation that
+						paid nothing in those months, it is limited to {pounds(LIABILITY_CAP.leastPence)}.
+					</Row>
+					<Row term="What the company does not owe">
+						The company is not liable for loss of profit, for loss of business, or for any indirect
+						or consequential loss.
+					</Row>
+				</Rows>
+				<p>
+					These limits apply however a claim arises: in contract, in tort (negligence included) or
+					otherwise.
+				</p>
 			</DocumentSection>
 
 			<DocumentSection id="leaving" title="Your data, and leaving">
@@ -192,6 +265,21 @@ export default function Terms({ loaderData: { operator } }: Route.ComponentProps
 						{PRIVACY_EMAIL}
 					</a>
 					.
+				</p>
+				<p>
+					When a paid plan ends, because an owner cancelled it or for any other reason, the
+					organisation is on {PLAN_DETAILS.free.label}. Nothing it holds is deleted because its plan
+					has ended. If it holds more people than {PLAN_DETAILS.free.label}'s{" "}
+					{PLAN_DETAILS.free.seats}, they stay, and nobody more can be invited until people leave.
+					An owner can still export everything the organisation holds, from Workspace settings, and
+					can still delete the organisation.
+				</p>
+			</DocumentSection>
+
+			<DocumentSection id="law" title="Law and disputes">
+				<p>
+					The law of England and Wales governs these terms, and any dispute or claim that arises
+					from them or from Timesifier. The courts of England and Wales alone decide such a dispute.
 				</p>
 			</DocumentSection>
 		</Document>

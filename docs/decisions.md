@@ -1603,3 +1603,23 @@ Decided on 2026-12-01, after #144. Amends the stand-ins TS-096 introduced (`docs
 | Swap to the face, stand-ins as above (chosen)          | On macOS nothing moves in WebKit or Chromium at 390px or 1280px. On Linux, 1 to 2px in WebKit and three rewrapped texts in Chromium.                                |
 | `font-display: optional`                               | Nothing can move. But a slow first visit stays in the stand-ins for the whole page, and whether a font made it in time would vary from run to run in the tests.     |
 | `text-rendering: geometricPrecision`, no baseline rows | Matches Chromium's widths on Linux, at the cost of softer text on low-resolution screens, and it changes every row of the ledger. Still not certain at every width. |
+
+### 95. The terms' clauses on money: business customers, a cap on liability, refunds by the day where the company ends or fails the service, and English law
+
+Decided by the owner on 2026-12-25, for TS-162, from the open decisions on that card. The wording on `/terms` is a builder's draft of these choices. It is not legal advice, and it does not merge until the owner or a solicitor has signed it off; the card records who and when.
+
+- **Who the terms are for.** Organisations acting in business, and not consumers. So the refund and cancellation clauses do not follow consumer law. If consumers are ever allowed to buy, a solicitor rewrites those clauses first.
+- **Liability.** The company's total liability to an organisation is what the organisation paid in the twelve months before the claim (`LIABILITY_CAP` in `app/landing/trust.tsx`), and £100 for one that paid nothing in them, which is the card's proposal for an organisation on Free. Left out: loss of profit, loss of business, and indirect or consequential loss. Never limited: death or personal injury caused by negligence, fraud, and anything the law does not let a company limit.
+- **Cancelling and refunds.** An owner may cancel at any time, and the plan runs to the end of the period paid for. Nothing is refunded for that period. Where the company ends the service, or materially fails to provide it, it refunds the part of the paid period that is left, by the day. A charge made in error is refunded in full, as the card proposed. The card's other proposal, a full refund of a yearly plan cancelled within 14 days, was not chosen.
+- **Price changes.** `NOTICE_DAYS` (30) days' notice in writing, by email to every owner, in force from the next renewal and never inside a period paid for; an owner may cancel before it applies.
+- **Law.** The law of England and Wales, and the courts of England and Wales.
+- **Left as the code is.** The terms promise no level of service. Nothing more is said of non-payment than that the organisation is on Free. Nothing is deleted because a plan has ended; whether an organisation left unused is ever deleted stays open, and the terms say nothing of it.
+
+The company the terms are with is the deployment's, from its `OPERATOR_` settings, as on every public page; the terms hold no company's name of their own.
+
+| Option                                                             | Evidence                                                                                                                                        |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| A cap of twelve months' fees, with a small floor for Free (chosen) | The middle of what is usual for software sold to businesses. A cap of nothing for an organisation on Free risks being read as no remedy at all. |
+| No cap                                                             | The company would carry a risk with no bound for a product priced by the seat.                                                                  |
+| No refunds in any case                                             | Simple, but an organisation that paid for a year would lose it if the company stopped the service.                                              |
+| Refunds by the day on any cancellation                             | Kinder, but every cancellation then needs a sum worked out and paid back by hand.                                                               |

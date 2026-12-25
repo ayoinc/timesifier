@@ -25,6 +25,22 @@ import {
  */
 export const DPA_VERSION = { date: "2026-11-30", inWords: "30 November 2026" } as const;
 
+/**
+ * This version of the terms (`/terms`), by the date it was written: the one
+ * that adds what an organisation and the company owe each other when money
+ * changes hands (TS-162; docs/decisions.md, entry 95). A new version is a new
+ * date here.
+ */
+export const TERMS_VERSION = { date: "2026-12-26", inWords: "26 December 2026" } as const;
+
+/**
+ * The limit of the company's liability to an organisation, as the terms'
+ * Liability section states it (the owner's decision of 25 December 2026): what
+ * the organisation paid in the `months` before the claim, and `leastPence`
+ * for one that paid nothing in them.
+ */
+export const LIABILITY_CAP = { months: 12, monthsInWords: "twelve", leastPence: 10_000 } as const;
+
 /** How soon after becoming aware of a personal data breach the company tells an organisation's owners, at the latest (owner's answer 2, 23 November 2026). */
 export const BREACH_NOTICE_HOURS = 48;
 

@@ -26,10 +26,12 @@ import {
 	PAY_CLASS_KEEP_YEARS,
 	TAX_YEAR_END,
 } from "~/compliance/keeping";
+import { organisationScope } from "~/db";
 import { STORED } from "~/db/personal-data";
 import * as schema from "~/db/schema";
 import { uuidv7 } from "~/db/uuidv7";
 import { MILEAGE_RATE_CURRENCY, USUAL_CATEGORIES } from "~/expenses/starter";
+import { requestExport } from "~/exports/job.server";
 import { EXPORT_KEEP_DAYS } from "~/exports/paths";
 import { IMPORT_MAX_ROWS } from "~/import/import.server";
 import { API_RATE_LIMIT } from "~/integrations/api-tokens.server";
@@ -94,6 +96,7 @@ import {
 } from "~/organisations/access";
 import { Role } from "~/organisations/roles";
 import { NOTICE_DAYS, PLAN_DETAILS, PLANS, PRICE_CURRENCY, PRICES, pounds } from "~/plans/plans";
+import { planStanding, seatForOneMore } from "~/plans/plans.server";
 import { DAILY_MAIL_CAP, MAIL_BATCH, SIGN_IN_DAYS, SUPPORT_HOURS } from "~/platform/limits";
 import { REPORT_VIEWS } from "~/reports/views";
 import { SIGN_IN_PATH } from "~/routes/auth/paths";
@@ -110,6 +113,7 @@ import {
 	captureEmail,
 	KNOWN_COOKIE,
 	ORIGIN,
+	post,
 	SESSION_COOKIE,
 	setBinding,
 	signIn,
@@ -123,7 +127,7 @@ import {
 	signInWith,
 } from "./auth/social-harness";
 import { freshDatabase } from "./db/database";
-import { createOrganisation } from "./organisations/harness";
+import { createOrganisation, seedMember, value } from "./organisations/harness";
 
 // The public pages state facts. Each test here ties one of those sentences to
 // the thing it is about, so that the code and the page cannot part company
@@ -631,6 +635,91 @@ it("Who sees what names every role, and says of each what access.ts lets it do",
 	expect(words(await page("/"))).toContain(
 		"owners, admins and Finance see everyone's time; a manager sees their own and their teams'; everyone else sees their own.",
 	);
+});
+
+it("every sentence about a refund on a public page is the terms' own", async () => {
+	const terms = await page(TERMS_PATH);
+	const section = terms.match(/<section id="refunds"[\s\S]*?<\/section>/)?.[0];
+	expect(section).toBeDefined();
+	const refunds = words(section ?? "");
+	expect(refunds).toMatch(/refund/i);
+
+	// The terms speak of a refund in that section alone, and where the page lists its parts.
+	const elsewhere = words(terms.replace(section ?? "", "")).replaceAll(
+		"Cancelling and refunds",
+		"",
+	);
+	expect(elsewhere).not.toMatch(/refund|money back|reimburse/i);
+
+	// No other public page promises one: what it says of a refund, the section says in the same words.
+	for (const path of PUBLIC_PAGES.filter((path) => path !== TERMS_PATH)) {
+		const sentences = words(await page(path)).match(/[^.!?]*(?:refund|money back)[^.!?]*[.!?]/gi);
+		for (const sentence of sentences ?? []) {
+			expect(refunds, `${path}: ${sentence}`).toContain(sentence.trim());
+		}
+	}
+});
+
+it("what the terms say happens to data after cancelling is what the plan and the export do", async () => {
+	const leaving = await part(TERMS_PATH, "leaving");
+	const { label, seats } = PLAN_DETAILS.free;
+	expect(leaving).toContain(
+		`When a paid plan ends, because an owner cancelled it or for any other reason, the organisation is on ${label}.`,
+	);
+	expect(leaving).toContain("Nothing it holds is deleted because its plan has ended.");
+	expect(leaving).toContain(
+		`If it holds more people than ${label}'s ${seats}, they stay, and nobody more can be invited until people leave.`,
+	);
+	expect(leaving).toContain(
+		"An owner can still export everything the organisation holds, from Workspace settings, and can still delete the organisation.",
+	);
+
+	// An organisation whose plan has ended, holding one person more than Free's seats.
+	await freshDatabase();
+	const mailbox = captureEmail();
+	const ada = await signIn(mailbox, "ada@example.com");
+	const organisation = await createOrganisation(ada.cookie, "Acme");
+	await env.DB.prepare(
+		"update organisations set plan = 'team', seats = null, trial_ends_at = ? where id = ?",
+	)
+		.bind(Date.now() + 86_400_000, organisation.id)
+		.run();
+	for (let more = 0; more < seats; more += 1) {
+		await seedMember(organisation.id, "member", `member-${more}@example.com`);
+	}
+	const held = () =>
+		value("select count(*) from memberships where organisation_id = ?", organisation.id);
+	expect(await held()).toBe(seats + 1);
+	await env.DB.prepare("update organisations set trial_ends_at = ? where id = ?")
+		.bind(Date.now() - 1000, organisation.id)
+		.run();
+
+	// It is on Free, and everyone it held is still in it.
+	const now = new Date();
+	expect(await planStanding(organisation.id, now)).toMatchObject({
+		plan: "free",
+		seats,
+		used: seats + 1,
+		standing: "over",
+	});
+	expect(await held()).toBe(seats + 1);
+	// Nobody more can be invited.
+	expect(await seatForOneMore(organisation.id, now)).toBe(false);
+	// An owner can still export everything it holds: the export asks nothing of the plan.
+	const exported = await requestExport(
+		organisationScope(env.DB, organisation.id),
+		ada.user.id,
+		now,
+	);
+	expect(exported.ok).toBe(true);
+	// And can still delete it.
+	const deleted = await post(
+		"/organization/delete",
+		{ organizationId: organisation.id },
+		{ cookie: ada.cookie },
+	);
+	expect(deleted.status).toBe(200);
+	expect(await value("select count(*) from organisations where id = ?", organisation.id)).toBe(0);
 });
 
 it("the home page and the terms say what is built in the present tense", async () => {
