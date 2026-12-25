@@ -58,6 +58,47 @@ const entryRows = (page: Page) =>
 const snackbar = (page: Page) => page.locator("[data-snackbar]");
 const dayTimer = (page: Page) => main(page).getByRole("timer", { name: "Elapsed" });
 
+declare global {
+	interface Window {
+		__transitions?: { started: number; ended: number; hold: boolean; release: () => void };
+	}
+}
+
+/**
+ * Counts the view transitions the page starts and ends, and, while `hold` is
+ * set, holds each one where it starts: the browser has been asked for it and
+ * has not yet let React change the page, until `release` is called. Call
+ * before the page is opened.
+ */
+async function watchViewTransitions(page: Page) {
+	await page.addInitScript(() => {
+		const start = document.startViewTransition?.bind(document);
+		if (!start) return;
+		const { promise: released, resolve: release } = Promise.withResolvers<void>();
+		const transitions = { started: 0, ended: 0, hold: false, release };
+		window.__transitions = transitions;
+		document.startViewTransition = ((
+			options?: ViewTransitionUpdateCallback | StartViewTransitionOptions,
+		) => {
+			const update = typeof options === "function" ? options : options?.update;
+			const held = transitions.hold;
+			const transition = start({
+				...(typeof options === "object" ? options : {}),
+				update: async () => {
+					if (held) await released;
+					await update?.();
+				},
+			});
+			transitions.started++;
+			const ended = () => {
+				transitions.ended++;
+			};
+			transition.finished.then(ended, ended);
+			return transition;
+		}) as typeof document.startViewTransition;
+	});
+}
+
 /** A day as the address writes it, `days` from today in the browser's zone, which is the person's. */
 function dayFrom(page: Page, days: number): Promise<string> {
 	return page.evaluate((step) => {
@@ -217,6 +258,57 @@ test.describe("at 1280px", { tag: "@clock" }, () => {
 		const cells = page.getByRole("textbox", { name: /^Site, / });
 		await expect(cells).toHaveCount(7);
 		await expect(cells.first()).toBeFocused();
+	});
+
+	// Run 51767513005: T moved to today and ? opened the list while the day was
+	// still on its way; the day began to slide as Escape was pressed, and the
+	// list stayed open. React hears no event from the moment it asks the
+	// browser for a view transition until the browser lets it change the page
+	// (app/shell/transitions.ts, `HearWhileTransitionStarts`). Here the server
+	// holds the day back until the list is open, and the browser is held at
+	// that moment of the slide for as long as the test needs.
+	test("Escape closes the list of keys while the day behind it starts to slide", async ({
+		page,
+	}) => {
+		await watchViewTransitions(page);
+		const { slug } = await trackingOrganisation(page);
+		// The page opened again with every answer held: it keeps no day but
+		// today, so the day before comes from the server and slides in then.
+		const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+		await page.route("**/*.data*", async (route) => {
+			await answered;
+			await route.continue().catch(() => undefined);
+		});
+		await openShell(page, organisationPath(slug));
+		await page.getByRole("heading", { level: 1, name: "Timesheet" }).focus();
+		/** The view transitions started, and how many of them are still under way. */
+		const transitions = () =>
+			page.evaluate(() => {
+				const { started = 0, ended = 0 } = window.__transitions ?? {};
+				return { started, underWay: started - ended };
+			});
+		const { started: before } = await transitions();
+
+		await page.keyboard.press("[");
+		await page.keyboard.press("?");
+		const shortcuts = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+		await expect
+			.poll(() => shortcuts.evaluate((dialog) => dialog.contains(document.activeElement)))
+			.toBe(true);
+		expect(await transitions()).toEqual({ started: before, underWay: 0 });
+
+		// The answer comes: the day before starts to slide in behind the list, and is held there.
+		await page.evaluate(() => {
+			if (window.__transitions) window.__transitions.hold = true;
+		});
+		answer();
+		await expect.poll(transitions).toEqual({ started: before + 1, underWay: 1 });
+		await page.keyboard.press("Escape");
+		await expect(shortcuts).toBeHidden();
+
+		await page.evaluate(() => window.__transitions?.release());
+		await expect(page).toHaveURL(new RegExp(`day=${await dayFrom(page, -1)}$`));
+		await expect.poll(async () => (await transitions()).underWay).toBe(0);
 	});
 
 	test("the day title opens the month: days with time say so, a day opens, and Back to today returns", async ({

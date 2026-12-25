@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef } from "react";
+import { flushSync } from "react-dom";
 
 // How a change of destination moves. React's <ViewTransition> starts the browser's
 // view transition and puts these class names on its parts; app/app.css holds the
@@ -54,6 +55,41 @@ export function finishRunningTransition() {
 	// "Transition was skipped". That is what was asked for, not an error.
 	activeViewTransition.ready.catch(() => {});
 	activeViewTransition.skipTransition();
+}
+
+/** The input React must hear: a key and a press, down and up. A click follows a press it heard. */
+const HEARD = ["keydown", "keyup", "pointerdown", "pointerup"] as const;
+
+/**
+ * Lets React hear a key or a press that lands while a view transition starts
+ * (design rule 8). React stops listening to every event from the moment it asks
+ * the browser for a transition until the browser, a frame or more later, lets
+ * it change the page; a slow device makes that longer. A key pressed then is
+ * lost: Escape left the list of keys open while the day behind it began to
+ * slide (run 51767513005). An update React must draw at once makes it finish
+ * the change it was holding, without the animation, and listen again; so the
+ * first listener the input reaches asks for one while a transition is under
+ * way, and React then hears the same event. The update belongs to this
+ * component, which draws nothing, so nothing else is drawn again. Where the
+ * browser cannot say whether a transition is under way, every key and press
+ * asks. Rendered once, by the root of the application.
+ */
+export function HearWhileTransitionStarts(): null {
+	const [, drawAtOnce] = useReducer((count: number) => count + 1, 0);
+	useEffect(() => {
+		if (typeof document.startViewTransition !== "function") return;
+		const hear = () => {
+			const { activeViewTransition } = document as Document & {
+				activeViewTransition?: ViewTransition | null;
+			};
+			if (activeViewTransition !== null) flushSync(drawAtOnce);
+		};
+		for (const type of HEARD) window.addEventListener(type, hear, true);
+		return () => {
+			for (const type of HEARD) window.removeEventListener(type, hear, true);
+		};
+	}, []);
+	return null;
 }
 
 /**
