@@ -230,13 +230,16 @@ function Grid({
 	return (
 		<>
 			{/* Relative, so the grid's visually hidden words are placed inside the
-			    scroller and clipped by it, not out past the window's edge (audit W02). */}
-			<div className="relative mt-6 overflow-x-auto rounded-large border-2 border-on-surface">
+			    scroller and clipped by it, not out past the window's edge (audit W02).
+			    The grid is wider than a compact window and scrolls sideways in its
+			    frame; the names stay at the start as the days pass (`NAME_COLUMN`),
+			    above the days and, the frame being its own layer, under the shell's bars. */}
+			<div className="relative isolate mt-6 overflow-x-auto rounded-large border-2 border-on-surface">
 				<table className="w-full min-w-180 border-collapse text-body-large">
 					<caption className="sr-only">{`Hours by ${terms.project} and day`}</caption>
 					<thead>
 						<tr className="border-b border-outline-variant text-label-large">
-							<th scope="col" className="px-4 py-3 text-start">
+							<th scope="col" className={cx(NAME_COLUMN, "px-4 py-3 text-start")}>
 								{terms.Project}
 							</th>
 							{days.map((day, index) => {
@@ -246,18 +249,20 @@ function Grid({
 										key={day}
 										scope="col"
 										aria-current={day === data.today ? "date" : undefined}
-										className={cx("px-2 py-3 text-end", todayColumn(day))}
+										className={cx("relative px-2 py-3 text-end", todayColumn(day))}
 									>
+										{/* The heading's cell is the link's target: its `after:` covers the cell. */}
 										<Link
 											to={dayPath(slug, day)}
-											className="rounded-extra-small underline-offset-4 outline-none hover:underline focus-visible:focus-indicator"
+											className="rounded-extra-small underline-offset-4 outline-none after:absolute after:inset-0 hover:underline focus-visible:focus-indicator"
 										>
 											{formatDay(day)}
 										</Link>
 										{marked?.label && (
 											<span
+												title={marked.label}
 												className={cx(
-													"ms-auto block max-w-24 truncate text-label-small font-normal",
+													"relative ms-auto block max-w-24 truncate text-label-small font-normal",
 													day === data.today ? undefined : "text-on-surface-variant",
 												)}
 											>
@@ -298,7 +303,13 @@ function Grid({
 								key={rowKey(lineKey(row.projectId, row.workPackageId), row.overtime)}
 								data-row={rowKey(lineKey(row.projectId, row.workPackageId), row.overtime)}
 							>
-								<th scope="row" className="max-w-60 px-4 py-2 text-start font-normal">
+								<th
+									scope="row"
+									className={cx(
+										NAME_COLUMN,
+										"max-w-60 px-4 py-2 text-start font-normal max-medium:max-w-44",
+									)}
+								>
 									{row.overtime ? (
 										<span className="flex items-center gap-2 ps-4">
 											<span className="sr-only">{nameOf(row)}, </span>
@@ -343,7 +354,7 @@ function Grid({
 					</tbody>
 					<tfoot>
 						<tr className="border-t-2 border-on-surface">
-							<th scope="row" className="px-4 py-3 text-start text-label-large">
+							<th scope="row" className={cx(NAME_COLUMN, "px-4 py-3 text-start text-label-large")}>
 								Day total
 							</th>
 							{sheet.days.map((each) => {
@@ -392,7 +403,10 @@ function Grid({
 							</td>
 						</tr>
 						<tr className="text-on-surface-variant">
-							<th scope="row" className="px-4 pb-3 text-start text-label-large font-normal">
+							<th
+								scope="row"
+								className={cx(NAME_COLUMN, "px-4 pb-3 text-start text-label-large font-normal")}
+							>
 								Expected
 							</th>
 							{away.days.map((each) => (
@@ -418,16 +432,39 @@ function Grid({
 }
 
 /**
- * A row's name. A work package goes on a line of its own under its project,
- * so a compact window cuts neither short (TS-115b); each line is cut alone.
+ * The first column, which holds each row's name: it stays at the start of the
+ * frame while the days scroll past it. Its rule is drawn by `after:`, since a
+ * collapsed border stays with the table and not with a cell that sticks.
  */
+const NAME_COLUMN =
+	"sticky start-0 z-10 bg-surface after:absolute after:inset-y-0 after:end-0 after:w-px after:bg-outline-variant";
+
+/**
+ * A row's name. A work package goes on a line of its own under its project,
+ * so a compact window cuts neither short (TS-115b); each line is cut alone,
+ * and a pointer resting on it reads the whole of it. In a compact window the
+ * column is narrower, to leave the days room, and a project's name takes two
+ * lines before it is cut.
+ */
+const NAME_LINE = "block truncate max-medium:line-clamp-2 max-medium:whitespace-normal";
 function RowName({ name }: { name: string }) {
 	const at = name.lastIndexOf(" › ");
-	if (at < 0) return <span className="block truncate">{name}</span>;
+	if (at < 0) {
+		return (
+			<span title={name} className={NAME_LINE}>
+				{name}
+			</span>
+		);
+	}
 	return (
 		<>
-			<span className="block truncate">{name.slice(0, at)}</span>
-			<span className="block truncate text-body-medium text-on-surface-variant">
+			<span title={name.slice(0, at)} className={NAME_LINE}>
+				{name.slice(0, at)}
+			</span>
+			<span
+				title={name.slice(at)}
+				className="block truncate text-body-medium text-on-surface-variant"
+			>
 				{name.slice(at)}
 			</span>
 		</>

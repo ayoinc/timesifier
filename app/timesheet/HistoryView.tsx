@@ -41,6 +41,8 @@ export function HistoryView({
 							<LedgerRow
 								key={row.startsOn}
 								className={cx(
+									// The row is the link's target: its `after:` covers the row.
+									"relative",
 									isCurrent &&
 										"-mx-4 bg-primary-container px-4 text-on-primary-fixed @sm:-mx-5 @sm:px-5",
 								)}
@@ -48,7 +50,7 @@ export function HistoryView({
 									<Link
 										to={weekPath(slug, row.startsOn)}
 										aria-current={isCurrent ? "date" : undefined}
-										className="rounded-extra-small underline-offset-4 outline-none hover:underline focus-visible:focus-indicator"
+										className="rounded-extra-small underline-offset-4 outline-none after:absolute after:inset-0 hover:underline focus-visible:focus-indicator"
 									>
 										{label}
 									</Link>
