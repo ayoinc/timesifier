@@ -1,7 +1,9 @@
 import { eq } from "drizzle-orm";
+import { useState } from "react";
 import { Link, redirect } from "react-router";
 import * as z from "zod";
 
+import { Button } from "~/components/Button";
 import { Checkbox } from "~/components/Checkbox";
 import { DownloadLink } from "~/components/DownloadLink";
 import { TextField } from "~/components/TextField";
@@ -39,6 +41,7 @@ import { Day } from "~/time/calendar";
 import { formatDayAndTime } from "~/time/format";
 import { inTerms, termsOf } from "~/workspace/work-model";
 import type { Route } from "./+types/estimates.$estimate";
+import { FormSheet } from "./FormSheet";
 import { useTerms } from "./useOrganisation";
 
 // An estimate (TS-077): its lines and details while undecided, sending it
@@ -257,6 +260,11 @@ export async function action({ request, context, params }: Route.ActionArgs) {
 export default function EstimatePage({ loaderData }: Route.ComponentProps) {
 	const { estimate, printed, lines, taxes, contacts, makes } = loaderData;
 	const terms = useTerms();
+	// What a sheet asks about before it is done: a line to remove, or the estimate to delete.
+	const [removing, setRemoving] = useState<{ id: string; description: string } | null>(null);
+	const [lineAsked, setLineAsked] = useState(false);
+	const [deleting, setDeleting] = useState(false);
+	const [said, setSaid] = useState("");
 	return (
 		<>
 			<p>
@@ -285,18 +293,24 @@ export default function EstimatePage({ loaderData }: Route.ComponentProps) {
 									const line = lines[index];
 									if (!line) return null;
 									return (
-										<ActionForm
-											intent="remove-line"
-											hidden={{ lineId: line.id }}
-											variant="text"
-											submitLabel="Remove"
-											submitName={`Remove ${line.description}`}
-										/>
+										<Button
+											variant="outlined-danger"
+											aria-label={`Remove ${line.description}`}
+											onPress={() => {
+												setRemoving(line);
+												setLineAsked(true);
+											}}
+										>
+											Remove
+										</Button>
 									);
 								}
 							: undefined
 					}
 				/>
+				<p role="status" className="mt-2 text-body-medium text-on-surface-variant empty:hidden">
+					{said}
+				</p>
 			</Section>
 
 			{estimate.open && (
@@ -423,14 +437,40 @@ export default function EstimatePage({ loaderData }: Route.ComponentProps) {
 
 			{!estimate.invoice && (
 				<Section id="delete" heading="Delete">
-					<ActionForm
-						intent="delete"
-						submitLabel="Delete estimate"
-						variant="outlined-danger"
-						className="mt-4"
-					/>
+					<div className="mt-4">
+						<Button variant="outlined-danger" onPress={() => setDeleting(true)}>
+							Delete estimate
+						</Button>
+					</div>
 				</Section>
 			)}
+
+			<FormSheet
+				title="Remove the line?"
+				intent="remove-line"
+				submitVariant="danger"
+				submitLabel="Remove line"
+				isOpen={lineAsked}
+				onClose={() => setLineAsked(false)}
+				onDone={setSaid}
+			>
+				<input type="hidden" name="lineId" value={removing?.id ?? ""} />
+				<p className="wrap-anywhere">{removing?.description}. It comes off the total.</p>
+			</FormSheet>
+
+			<FormSheet
+				title={`Delete estimate ${estimate.number}?`}
+				intent="delete"
+				submitVariant="danger"
+				submitLabel="Delete estimate"
+				isOpen={deleting}
+				onClose={() => setDeleting(false)}
+			>
+				<p>
+					It goes with its lines, and the link its client was sent stops working. The Activity log
+					keeps that it was deleted.
+				</p>
+			</FormSheet>
 		</>
 	);
 }

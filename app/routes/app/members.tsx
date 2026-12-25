@@ -300,7 +300,9 @@ export default function Members({ loaderData }: Route.ComponentProps) {
 														<MenuItem id="role">Change role</MenuItem>
 													) : null}
 													{each.canRemove ? (
-														<MenuItem id="remove">Remove from organisation</MenuItem>
+														<MenuItem id="remove" isDestructive>
+															Remove from organisation
+														</MenuItem>
 													) : null}
 													{each.canMarkContractor ? (
 														<MenuItem id="contractor">
@@ -347,6 +349,7 @@ export default function Members({ loaderData }: Route.ComponentProps) {
 			<FormSheet
 				title={`Remove ${member?.name ?? "this member"}?`}
 				intent="remove"
+				submitVariant="danger"
 				submitLabel="Remove"
 				isOpen={task === "remove"}
 				onClose={close}

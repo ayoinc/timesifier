@@ -266,7 +266,7 @@ export default function Integrations({ loaderData }: Route.ComponentProps) {
 											action={
 												each.revokedAt === null ? (
 													<Button
-														variant="text"
+														variant="outlined-danger"
 														aria-label={`Revoke ${each.name}`}
 														onPress={() => {
 															setToken(each);
@@ -335,7 +335,9 @@ export default function Integrations({ loaderData }: Route.ComponentProps) {
 												) : (
 													<MenuItem id="webhook-on">Switch on</MenuItem>
 												)}
-												<MenuItem id="webhook-delete">Delete</MenuItem>
+												<MenuItem id="webhook-delete" isDestructive>
+													Delete
+												</MenuItem>
 											</Menu>
 										</MenuTrigger>
 									</div>
@@ -445,6 +447,7 @@ export default function Integrations({ loaderData }: Route.ComponentProps) {
 			<FormSheet
 				title={`Revoke ${token?.name ?? "this token"}?`}
 				intent="token-revoke"
+				submitVariant="danger"
 				submitLabel="Revoke token"
 				isOpen={task === "token-revoke"}
 				onClose={close}
@@ -534,6 +537,7 @@ export default function Integrations({ loaderData }: Route.ComponentProps) {
 			<FormSheet
 				title={`Delete ${hook?.url ?? "this webhook"}?`}
 				intent="webhook-delete"
+				submitVariant="danger"
 				submitLabel="Delete webhook"
 				isOpen={task === "webhook-delete"}
 				onClose={close}

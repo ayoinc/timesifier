@@ -335,6 +335,7 @@ export default function SignInSettings({ loaderData, params }: Route.ComponentPr
 			<FormSheet
 				title={task?.kind === "remove" ? `Remove ${task.domain}?` : "Remove the domain?"}
 				intent="remove-domain"
+				submitVariant="danger"
 				submitLabel="Remove"
 				isOpen={task?.kind === "remove"}
 				onClose={close}
@@ -410,7 +411,11 @@ function DomainRows({
 							>
 								Check now
 							</Button>
-							<Button variant="text" aria-label={`Remove ${domain.domain}`} onPress={onRemove}>
+							<Button
+								variant="outlined-danger"
+								aria-label={`Remove ${domain.domain}`}
+								onPress={onRemove}
+							>
 								Remove
 							</Button>
 						</span>

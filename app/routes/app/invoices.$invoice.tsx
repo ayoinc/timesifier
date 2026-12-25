@@ -404,7 +404,9 @@ export default function Invoice({ loaderData }: Route.ComponentProps) {
 								<MenuItem id="details">Edit details</MenuItem>
 								<MenuItem id="add-line">Add a line</MenuItem>
 								<MenuItem id="issue">Issue without sending</MenuItem>
-								<MenuItem id="delete">Delete draft</MenuItem>
+								<MenuItem id="delete" isDestructive>
+									Delete draft
+								</MenuItem>
 							</>
 						) : (
 							<>
@@ -413,7 +415,11 @@ export default function Invoice({ loaderData }: Route.ComponentProps) {
 								{invoice.owed && retainers.length > 0 && (
 									<MenuItem id="draw">Pay from retainer</MenuItem>
 								)}
-								{!isVoid && <MenuItem id="void">Void</MenuItem>}
+								{!isVoid && (
+									<MenuItem id="void" isDestructive>
+										Void
+									</MenuItem>
+								)}
 							</>
 						)}
 					</Menu>
@@ -438,7 +444,9 @@ export default function Invoice({ loaderData }: Route.ComponentProps) {
 											</Button>
 											<Menu onAction={(id) => open(id as Task, each.id)}>
 												<MenuItem id="change-line">Edit</MenuItem>
-												<MenuItem id="delete-line">Remove</MenuItem>
+												<MenuItem id="delete-line" isDestructive>
+													Remove
+												</MenuItem>
 											</Menu>
 										</MenuTrigger>
 									);
@@ -470,7 +478,7 @@ export default function Invoice({ loaderData }: Route.ComponentProps) {
 											value={each.amount}
 											action={
 												<Button
-													variant="text"
+													variant="outlined-danger"
 													onPress={() => open("delete-payment", each.id)}
 													aria-label={`Delete ${each.title.toLowerCase()} of ${each.amount}`}
 												>
@@ -583,6 +591,7 @@ export default function Invoice({ loaderData }: Route.ComponentProps) {
 			<FormSheet
 				title="Remove the line?"
 				intent="delete-line"
+				submitVariant="danger"
 				submitLabel="Remove line"
 				isOpen={task === "delete-line"}
 				onClose={close}
@@ -702,6 +711,7 @@ export default function Invoice({ loaderData }: Route.ComponentProps) {
 			<FormSheet
 				title="Delete the payment?"
 				intent="delete-payment"
+				submitVariant="danger"
 				submitLabel="Delete payment"
 				isOpen={task === "delete-payment"}
 				onClose={close}
@@ -741,6 +751,7 @@ export default function Invoice({ loaderData }: Route.ComponentProps) {
 			<FormSheet
 				title={`Void invoice ${invoice.number}?`}
 				intent="void"
+				submitVariant="danger"
 				submitLabel="Void invoice"
 				isOpen={task === "void"}
 				onClose={close}
@@ -754,6 +765,7 @@ export default function Invoice({ loaderData }: Route.ComponentProps) {
 			<FormSheet
 				title={`Delete draft ${invoice.number}?`}
 				intent="delete"
+				submitVariant="danger"
 				submitLabel="Delete draft"
 				isOpen={task === "delete"}
 				onClose={close}

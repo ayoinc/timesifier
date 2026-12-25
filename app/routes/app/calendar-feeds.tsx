@@ -131,7 +131,7 @@ export default function CalendarFeeds({ loaderData }: Route.ComponentProps) {
 											detail={`Made ${each.created}.`}
 											action={
 												<Button
-													variant="text"
+													variant="outlined-danger"
 													aria-label={`Revoke ${each.kind === "team" ? `the feed of ${each.team}` : "my feed"} made ${each.created}`}
 													onPress={() => {
 														setFeed(each);
@@ -175,6 +175,7 @@ export default function CalendarFeeds({ loaderData }: Route.ComponentProps) {
 			<FormSheet
 				title="Revoke this feed?"
 				intent="feed-revoke"
+				submitVariant="danger"
 				submitLabel="Revoke feed"
 				isOpen={task === "feed-revoke"}
 				onClose={close}
