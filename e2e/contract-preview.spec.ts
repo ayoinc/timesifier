@@ -125,15 +125,19 @@ for (const viewport of [
 				await expect(give.getByLabel("First day")).not.toHaveValue("");
 				await tabTo(page, give.getByRole("textbox", { name: "Job title" }));
 				await page.keyboard.type("Designer");
+				// Scanned before any preview is held: while one waits, the pending bar
+				// runs across the top without end, and the scan waits for every
+				// animation to finish. Scanned after, it passed only where the scan
+				// began before the bar had appeared (CI on #164).
+				expect(
+					await problems(page, [UNDER_AN_OVERLAY, OVER_SEVERAL_ELEMENTS, EMPTY_INPUT]),
+					"the Give sheet",
+				).toEqual([]);
 				await tabTo(page, give.getByRole("textbox", { name: /^Pay, in / }));
 				// The preview the pay asks for is held until the Give has answered.
 				hold.arm();
 				await page.keyboard.type("18000");
 				await expect.poll(() => hold.state.previews).toBeGreaterThan(0);
-				expect(
-					await problems(page, [UNDER_AN_OVERLAY, OVER_SEVERAL_ELEMENTS, EMPTY_INPUT]),
-					"the Give sheet",
-				).toEqual([]);
 				await tabTo(page, give.getByRole("button", { name: "Give contract" }));
 				await page.keyboard.press("Enter");
 
