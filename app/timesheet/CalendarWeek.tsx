@@ -645,8 +645,10 @@ function Block({
 	);
 	const content = (
 		<>
+			{/* What a block cuts short, a resting pointer reads whole; pressing it opens the entry. */}
 			<span
 				aria-hidden="true"
+				title={[name, project, times, length].filter(Boolean).join(" · ")}
 				className={cx("text-label-medium", roomy ? "line-clamp-3 wrap-anywhere" : "truncate")}
 			>
 				{name}
@@ -657,7 +659,11 @@ function Block({
 				</span>
 			)}
 			{roomy && (
-				<span aria-hidden="true" className="truncate text-label-small">
+				<span
+					aria-hidden="true"
+					title={`${times}${project ? ` · ${project}` : ""}`}
+					className="truncate text-label-small"
+				>
 					{times}
 					{project ? ` · ${project}` : ""}
 				</span>

@@ -316,9 +316,10 @@ export function CalendarMonth({
 											{words && (
 												<span
 													aria-hidden="true"
-													title={rule?.closedReason ?? undefined}
+													title={rule?.closedReason ?? words.text}
 													className={cx(
-														"truncate text-label-small",
+														// In a compact window a day is 42px wide: the words take the cell's own padding too.
+														"truncate text-label-small max-medium:-mx-0.5",
 														words.over ? "text-error" : "text-on-surface-variant",
 													)}
 												>

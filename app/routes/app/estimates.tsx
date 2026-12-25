@@ -18,6 +18,7 @@ import { estimatePath } from "~/invoices/paths";
 import { codedName } from "~/lib/codes";
 import { CurrencyCode, formatMoney } from "~/money/money";
 import { destination } from "~/shell/destinations";
+import { TEXT_LINK } from "~/shell/links";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
 import { Day } from "~/time/calendar";
 import { formatDay } from "~/time/format";
@@ -61,13 +62,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			id: e.id,
 			to: estimatePath(organisation.slug, e.id),
 			title: `${e.number} · ${codedName(e.clientCode, e.clientName)}`,
-			detail: [
-				ESTIMATE_LABELS[EstimateStatus.parse(e.status)],
-				e.subject,
-				`Issued ${formatDay(e.issuedOn, "short")}`,
-			]
-				.filter(Boolean)
-				.join(" · "),
+			// Its state stands in the row's first column, as an invoice's does.
+			state: ESTIMATE_LABELS[EstimateStatus.parse(e.status)],
+			detail: [e.subject, `Issued ${formatDay(e.issuedOn)}`].filter(Boolean).join(" · "),
 			total: formatMoney(e.totalMinor, e.currency, locale),
 		})),
 	};
@@ -107,14 +104,12 @@ export default function Estimates({ loaderData }: Route.ComponentProps) {
 								<LedgerRow
 									key={estimate.id}
 									title={
-										<Link
-											to={estimate.to}
-											className="wrap-anywhere underline-offset-2 hover:underline"
-										>
+										<Link to={estimate.to} className={`${TEXT_LINK} wrap-anywhere`}>
 											{estimate.title}
 										</Link>
 									}
 									detail={estimate.detail}
+									aside={estimate.state}
 									value={estimate.total}
 								/>
 							))}

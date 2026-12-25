@@ -16,6 +16,7 @@ import { invoiceFunds, openRetainer, retainersOf } from "~/invoices/retainers.se
 import { CurrencyCode, formatMoney } from "~/money/money";
 import { parseMoney } from "~/money/typed";
 import { notFound } from "~/organisations/membership.server";
+import { TEXT_LINK } from "~/shell/links";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
 import { formatDay } from "~/time/format";
 import type { Route } from "./+types/invoices.retainers";
@@ -86,7 +87,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 				.map((m) => ({
 					id: m.id,
 					title: m.kind === "deposit" ? "Funds paid in" : "Drawn for an invoice",
-					detail: formatDay(m.occurredOn, "short"),
+					detail: formatDay(m.occurredOn),
 					amount: formatMoney(
 						m.kind === "deposit" ? m.amountMinor : -m.amountMinor,
 						retainer.currency,
@@ -161,7 +162,7 @@ export default function Retainers({ loaderData }: Route.ComponentProps) {
 											key={each.id}
 											title={
 												each.invoice ? (
-													<Link to={each.invoice} className="underline-offset-2 hover:underline">
+													<Link to={each.invoice} className={TEXT_LINK}>
 														{each.title}
 													</Link>
 												) : (

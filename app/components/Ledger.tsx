@@ -86,25 +86,39 @@ export function LedgerRow({
 	children,
 	className,
 }: LedgerRowProps) {
+	// A figure of none is a figure: `0 &&` would draw a bare 0.
+	const hasValue = Boolean(value) || value === 0;
 	return (
 		<li className={cx("flex flex-wrap items-baseline gap-x-4 py-3", className)}>
 			{/*
 			 * The text keeps at least 8rem before anything sits beside it: where the
 			 * figure and the actions leave less, they wrap under it, and the actions
 			 * keep to the row's end, as a list's trailing actions do on a phone.
+			 * A row with no figure keeps 12rem: the room is the text's, and two
+			 * actions go under a name on a phone rather than fold it into a column.
+			 * A row with a figure and an action has three things to seat: in a
+			 * narrow sheet the action always goes under, so the text is never the
+			 * one squeezed between them.
 			 */}
-			<span className="min-w-0 flex-1 basis-32">
+			<span className={cx("min-w-0 flex-1", hasValue ? "basis-32" : "basis-48")}>
 				<span className="block text-body-large">{title}</span>
 				{detail && <span className="block text-body-medium text-on-surface-variant">{detail}</span>}
 			</span>
-			{(value || value === 0) && <span className="text-title-large tabular-nums">{value}</span>}
+			{hasValue && <span className="text-title-large tabular-nums">{value}</span>}
 			{aside && (
 				<span className="basis-full text-body-medium whitespace-nowrap text-on-surface-variant tabular-nums @sm:order-first @sm:w-24 @sm:shrink-0 @sm:basis-auto">
 					{aside}
 				</span>
 			)}
 			{action && (
-				<span className="ms-auto flex shrink-0 items-center gap-2 self-center">{action}</span>
+				<span
+					className={cx(
+						"ms-auto flex shrink-0 items-center gap-2 self-center",
+						hasValue && "@max-sm:basis-full @max-sm:justify-end",
+					)}
+				>
+					{action}
+				</span>
 			)}
 			{children && <div className="basis-full">{children}</div>}
 		</li>
