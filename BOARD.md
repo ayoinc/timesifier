@@ -1064,13 +1064,13 @@ Asked for by the journey plan: "one rehearsed restore and an alert on errors". T
 **Interfaces:** gives four log lines of fixed shape that monitors count; takes TS-166's alerts address as the destination. Built before TS-166, it uses the platform owner's address and TS-166 moves it.
 **What counts:**
 
-| What happened | The line | Alert when |
-| --- | --- | --- |
-| An error nothing caught, on the server | `error: <Name> at <route pattern>` (as now) | 1 or more in 5 minutes |
-| A scheduled run that threw | `scheduled: <duty> failed: <Name>` | 1 or more in 5 minutes |
-| A Stripe event the webhook could not handle | `webhook: stripe <event type> failed: <Name>` | 1 or more in 5 minutes |
-| An email that was not sent | `email: send failed` (as now) | 1 or more in 5 minutes |
-| Requests answered 5xx | Cloudflare's own count | more than 5% over 5 minutes |
+| What happened                               | The line                                      | Alert when                  |
+| ------------------------------------------- | --------------------------------------------- | --------------------------- |
+| An error nothing caught, on the server      | `error: <Name> at <route pattern>` (as now)   | 1 or more in 5 minutes      |
+| A scheduled run that threw                  | `scheduled: <duty> failed: <Name>`            | 1 or more in 5 minutes      |
+| A Stripe event the webhook could not handle | `webhook: stripe <event type> failed: <Name>` | 1 or more in 5 minutes      |
+| An email that was not sent                  | `email: send failed` (as now)                 | 1 or more in 5 minutes      |
+| Requests answered 5xx                       | Cloudflare's own count                        | more than 5% over 5 minutes |
 
 **Open decisions (owner):**
 
@@ -1145,15 +1145,15 @@ The owner's instruction of 2026-12-25, and the journey plan's fourth step: "ask 
 **Interfaces:** gives `START_QUESTIONS`, a list other cards add a question to: each entry names its question, its answers, the default, and the columns each answer writes. It writes only through the functions Workspace settings already uses, so no setting has two writers.
 **The questions:**
 
-| Question | Answers (the default first) | What it presets |
-| --- | --- | --- |
-| How do you work? (as now) | Client projects; internal work; both | `work_model`, and who tracks to a project |
-| Which days do people work? | Monday to Friday; some weekends too; every day | The default work schedule's week (TS-097), and `non_working_days` |
-| Do people work overtime? | No; yes; yes, when it is approved | `overtime_policy`: `none`, `allowed`, `approval` |
-| Fixed hours or shifts? (from TS-141) | Fixed hours; shifts | `rota` |
-| Do people work at sites? (from TS-140) | No; yes | `sites` |
-| Do people clock in and out? (from TS-143a) | No; yes | `clocking` and `clocking_from` |
-| Check location at clock-in? (from TS-145) | No; yes | Nothing: the answer opens the setting after sign-up, where an owner must confirm the assessment first |
+| Question                                   | Answers (the default first)                    | What it presets                                                                                       |
+| ------------------------------------------ | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| How do you work? (as now)                  | Client projects; internal work; both           | `work_model`, and who tracks to a project                                                             |
+| Which days do people work?                 | Monday to Friday; some weekends too; every day | The default work schedule's week (TS-097), and `non_working_days`                                     |
+| Do people work overtime?                   | No; yes; yes, when it is approved              | `overtime_policy`: `none`, `allowed`, `approval`                                                      |
+| Fixed hours or shifts? (from TS-141)       | Fixed hours; shifts                            | `rota`                                                                                                |
+| Do people work at sites? (from TS-140)     | No; yes                                        | `sites`                                                                                               |
+| Do people clock in and out? (from TS-143a) | No; yes                                        | `clocking` and `clocking_from`                                                                        |
+| Check location at clock-in? (from TS-145)  | No; yes                                        | Nothing: the answer opens the setting after sign-up, where an owner must confirm the assessment first |
 
 **Open decisions (owner):**
 
