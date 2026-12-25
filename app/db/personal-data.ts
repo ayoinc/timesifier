@@ -135,6 +135,7 @@ export const STORED = [
 		rows: [
 			{ term: "Timesifier's brand", tables: ["platform_brand"] },
 			{ term: "The platform console", tables: ["platform_events", "platform_step_ups"] },
+			{ term: "Payment for a plan", tables: ["stripe_events"] },
 		],
 	},
 ] as const;

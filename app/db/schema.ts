@@ -194,13 +194,37 @@ export const organisations = sqliteTable("organisations", {
 	brandColour: text("brand_colour"),
 	/**
 	 * The organisation's plan (TS-099): `free`, `team` or `business`
-	 * (`app/plans/plans.ts`). Set by a platform owner; nothing is paid yet.
+	 * (`app/plans/plans.ts`). A platform owner sets it, or a trial; once the
+	 * organisation pays (TS-160) it is what its Stripe subscription says.
 	 */
 	plan: text("plan").notNull().default("free"),
-	/** How many people the plan holds; null for the plan's own number. */
+	/** How many people the plan holds; null for the plan's own number. Paid for, it is the subscription's quantity. */
 	seats: integer("seats"),
 	/** When a trial of `plan` ends; after it the organisation is on Free. Null when the plan is not a trial. */
 	trialEndsAt: integer("trial_ends_at", { mode: "timestamp_ms" }),
+	/**
+	 * The organisation's customer at Stripe (TS-160, decision 93), `cus_…`:
+	 * made when an owner first goes to pay, and never another organisation's.
+	 * The columns from here to `paymentNoticeAt` are nullable and carry no
+	 * CHECK, so 0053 adds them in place. `app/db/payment.ts` is their only writer.
+	 */
+	stripeCustomerId: text("stripe_customer_id").unique(),
+	/** Its subscription at Stripe, `sub_…`: the latest one, kept after it ends. */
+	stripeSubscriptionId: text("stripe_subscription_id"),
+	/** That subscription's status, in Stripe's word: `trialing`, `active`, `past_due`, `canceled`, `unpaid` and the rest. */
+	subscriptionStatus: text("subscription_status"),
+	/** How it is billed: `monthly` or `yearly`. */
+	subscriptionInterval: text("subscription_interval"),
+	/** When the period paid for ends, and the next invoice is made. */
+	subscriptionRenewsAt: integer("subscription_renews_at", { mode: "timestamp_ms" }),
+	/** When the subscription ends, where its owner has cancelled it; null while it renews. */
+	subscriptionCancelAt: integer("subscription_cancel_at", { mode: "timestamp_ms" }),
+	/**
+	 * When an organisation made before payment opened was told of it: the
+	 * instant 0053 ran. Null for one made since, which is told when it is made.
+	 * Nothing is charged before `NOTICE_DAYS` days after (`app/plans/plans.ts`).
+	 */
+	paymentNoticeAt: integer("payment_notice_at", { mode: "timestamp_ms" }),
 	/**
 	 * The version of the data processing agreement an owner accepted for the
 	 * organisation (TS-105, `DPA_VERSION` in `app/landing/trust.tsx`): its date.
@@ -252,6 +276,19 @@ export const organisations = sqliteTable("organisations", {
 	 * 10 000, are a CHECK on the column, written by hand in 0046.
 	 */
 	employerOnCostBp: integer("employer_on_cost_bp").notNull().default(0),
+});
+
+/**
+ * Stripe's events as the webhook took them (TS-160, decision 93): one row an
+ * event, by Stripe's own id, so one delivered again changes nothing. It holds
+ * the event's kind and nothing of what it carried.
+ * `app/db/payment.ts` is the only code that reads or writes it; the daily
+ * run deletes rows 30 days old, long after Stripe stops sending one again.
+ */
+export const stripeEvents = sqliteTable("stripe_events", {
+	id: text("id").primaryKey(),
+	type: text("type").notNull(),
+	createdAt: createdAt(),
 });
 
 /**

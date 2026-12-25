@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, isNull, lt, max, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, isNull, lt, max, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { SIGN_IN_DAYS } from "~/platform/limits";
@@ -132,6 +132,12 @@ export interface PlatformOrganisation {
 	plan: string;
 	seats: number | null;
 	trialEndsAt: Date | null;
+	/** What it holds at Stripe (TS-160): ids, a status and two dates, and nothing of a card or an invoice. */
+	stripeCustomerId: string | null;
+	stripeSubscriptionId: string | null;
+	subscriptionStatus: string | null;
+	subscriptionRenewsAt: Date | null;
+	subscriptionCancelAt: Date | null;
 	createdAt: Date;
 	members: number;
 	pendingInvitations: number;
@@ -181,6 +187,11 @@ export async function platformOrganisations(
 			plan: organisations.plan,
 			seats: organisations.seats,
 			trialEndsAt: organisations.trialEndsAt,
+			stripeCustomerId: organisations.stripeCustomerId,
+			stripeSubscriptionId: organisations.stripeSubscriptionId,
+			subscriptionStatus: organisations.subscriptionStatus,
+			subscriptionRenewsAt: organisations.subscriptionRenewsAt,
+			subscriptionCancelAt: organisations.subscriptionCancelAt,
 			createdAt: organisations.createdAt,
 		})
 		.from(organisations)
@@ -244,7 +255,13 @@ export function organisationOwners(database: D1Database, organisationId: string)
 		.orderBy(asc(users.name));
 }
 
-/** The plan columns of one organisation, as the console sets them. */
+/**
+ * The plan columns of one organisation, as the console sets them, and as a
+ * new organisation's trial does. Never those of an organisation whose
+ * subscription is in force (TS-160, `subscriptionInForce`): its plan and
+ * seats are what Stripe says, and the statement leaves them alone. False
+ * where nothing was changed.
+ */
 export async function setOrganisationPlan(
 	database: D1Database,
 	organisationId: string,
@@ -253,7 +270,19 @@ export async function setOrganisationPlan(
 	const changed = await drizzle(database)
 		.update(organisations)
 		.set({ ...plan, updatedAt: new Date(clock.now()) })
-		.where(eq(organisations.id, organisationId))
+		.where(
+			and(
+				eq(organisations.id, organisationId),
+				or(
+					isNull(organisations.subscriptionStatus),
+					and(
+						ne(organisations.subscriptionStatus, "trialing"),
+						ne(organisations.subscriptionStatus, "active"),
+						ne(organisations.subscriptionStatus, "past_due"),
+					),
+				),
+			),
+		)
 		.returning({ id: organisations.id });
 	return changed.length > 0;
 }

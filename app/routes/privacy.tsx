@@ -31,10 +31,10 @@ import {
 } from "~/landing/Site";
 import { IcoRegistration, R2_HOLDS, TIME_TRAVEL_DAYS } from "~/landing/trust";
 import { WhoSeesWhat } from "~/landing/WhoSees";
-
 import { setting } from "~/lib/deployment";
 import { NOTIFICATION_RETENTION_DAYS } from "~/notifications/kinds";
 import { UNVERIFY_AFTER_DAYS, WARN_AFTER_DAYS } from "~/organisations/domains.server";
+import { STRIPE_EVENT_KEEP_DAYS } from "~/plans/plans";
 import { DAILY_MAIL_CAP, MAIL_BATCH, SIGN_IN_DAYS } from "~/platform/limits";
 
 import type { Route } from "./+types/privacy";
@@ -84,7 +84,7 @@ export function loader({ request }: Route.LoaderArgs) {
 }
 
 /** This version of the notice. */
-const VERSION = { date: "2026-11-30", inWords: "30 November 2026" };
+const VERSION = { date: "2026-12-25", inWords: "25 December 2026" };
 
 const INVITATION_DAYS = INVITATION_LIFETIME_SECONDS / (24 * 60 * 60);
 
@@ -328,6 +328,17 @@ export default function Privacy({
 				open it, never the code itself, and when it was proved.
 			</>
 		),
+		"Payment for a plan": (
+			<>
+				For an organisation whose owner has gone to pay for a plan: the identifiers Stripe gives its
+				customer and its subscription, how that subscription stands, how often it is billed, and
+				when it renews or ends, all kept with the organisation. No card number, bank detail or
+				billing address reaches Timesifier: an owner gives those to Stripe on Stripe's own pages.
+				And the identifier and kind of each event Stripe sends about a subscription, so that one
+				sent twice is acted on once: nothing else of the event, and each is deleted after{" "}
+				{STRIPE_EVENT_KEEP_DAYS} days.
+			</>
+		),
 		"Support access": (
 			<>
 				Each time an owner of the organisation grants Timesifier support access: who granted it,
@@ -443,6 +454,13 @@ export default function Privacy({
 				<p>
 					Cloudflare, for everything the application does. Every service Timesifier runs on is
 					Cloudflare’s. Cloudflare, Inc. is a company in the United States.
+				</p>
+				<p>
+					Stripe, for payment, and only for an organisation whose owner goes to pay for a plan.
+					Timesifier gives Stripe the organisation's name and its identifier here, the plan chosen
+					and the number of people paid for. The owner gives Stripe, on Stripe's own pages, their
+					card, their billing address and any VAT number; Timesifier never receives them. Stripe
+					takes the payment and works out the VAT under its own terms and privacy policy.
 				</p>
 				<p>
 					Mail sent to {PRIVACY_EMAIL}, {SECURITY_EMAIL}, {HELLO_EMAIL} or any other address at{" "}

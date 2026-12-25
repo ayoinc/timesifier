@@ -13,8 +13,23 @@
 export const CONSOLE_COLUMNS: Readonly<Record<string, readonly string[]>> = {
 	// Who has an account, since when, whether it is closed, and its two mail choices.
 	users: ["id", "name", "email", "created_at", "closed_at", "newsletter", "announcements"],
-	// Which organisations exist, on which plan, and since when.
-	organisations: ["id", "name", "slug", "plan", "seats", "trial_ends_at", "created_at"],
+	// Which organisations exist, on which plan, and since when; and what each
+	// holds at Stripe (TS-160): its customer, its subscription, and that
+	// subscription's status and dates.
+	organisations: [
+		"id",
+		"name",
+		"slug",
+		"plan",
+		"seats",
+		"trial_ends_at",
+		"created_at",
+		"stripe_customer_id",
+		"stripe_subscription_id",
+		"subscription_status",
+		"subscription_renews_at",
+		"subscription_cancel_at",
+	],
 	// Who belongs where, in which role: the people a seat counts and the owners to talk to.
 	memberships: ["organisation_id", "user_id", "role"],
 	// Waiting invitations take seats, and an account's page lists the ones addressed to it.
