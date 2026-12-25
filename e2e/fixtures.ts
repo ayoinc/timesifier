@@ -18,12 +18,13 @@ const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?
  * frame, and then nobody in the run can sign in, so a run does not depend on
  * it unless it is asked to.
  */
-const REAL_TURNSTILE = process.env.E2E_TURNSTILE === "real" && E2E_NOW === undefined;
+export const REAL_TURNSTILE = process.env.E2E_TURNSTILE === "real" && E2E_NOW === undefined;
 
 /**
  * Turnstile's API as RobotCheck calls it, standing in for Cloudflare's script.
  * Each check passes at once with the dummy token Cloudflare's test site keys
- * give, which the server's test secret accepts. The page still asks for the
+ * give, which the server's test secret accepts; with a site key of Cloudflare's
+ * that fails every check ("2x…") it fails as the widget does. The page still asks for the
  * script at Cloudflare's address, so the policy that lets it in is still held
  * to. Cloudflare's widget gives no token to a page whose clock is not now, so
  * under E2E_NOW there is no other way to sign in.
@@ -31,7 +32,11 @@ const REAL_TURNSTILE = process.env.E2E_TURNSTILE === "real" && E2E_NOW === undef
  */
 const TURNSTILE_STAND_IN = `{
 	const widgets = new Map();
-	const pass = (id) => setTimeout(() => widgets.get(id)?.callback?.("XXXX.DUMMY.TOKEN.XXXX"));
+	const pass = (id) => setTimeout(() => {
+		const options = widgets.get(id);
+		if (options?.sitekey?.startsWith("2x")) options["error-callback"]?.("600010");
+		else options?.callback?.("XXXX.DUMMY.TOKEN.XXXX");
+	});
 	window.turnstile = {
 		render(container, options) {
 			const id = "stand-in-" + (widgets.size + 1);

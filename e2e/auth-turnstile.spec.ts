@@ -10,7 +10,7 @@ import {
 
 import { openAuthPage } from "./auth";
 import { SIGNED_OUT } from "./auth-state";
-import { expect, test } from "./fixtures";
+import { expect, REAL_TURNSTILE, test } from "./fixtures";
 import { homeOrganisation, homePath } from "./organisation";
 
 // Turnstile on the page: which pages may load it, where its widget runs, and
@@ -56,6 +56,7 @@ test.describe("the pages that send a code", () => {
 	test("the widget runs on the view that sends a code, and leaves our markup alone", async ({
 		page,
 	}) => {
+		test.skip(!REAL_TURNSTILE, "Cloudflare's own widget runs only with E2E_TURNSTILE=real");
 		const loaded: string[] = [];
 		page.on("request", (request) => {
 			if (request.url().startsWith(TURNSTILE)) loaded.push(request.url());
