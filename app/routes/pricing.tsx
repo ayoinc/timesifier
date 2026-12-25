@@ -23,6 +23,7 @@ import {
 	pounds,
 	TRIAL_DAYS,
 	TRIAL_PLAN,
+	VAT_WORDS,
 } from "~/plans/plans";
 
 import type { Route } from "./+types/pricing";
@@ -39,7 +40,7 @@ export function meta({ matches }: Route.MetaArgs) {
 		origin: rootOrigin(matches),
 		path: PRICING_PATH,
 		title: "Pricing · Timesifier",
-		description: `Free for up to 5 people, Team for 25 and Business for 100, priced a person a month in pounds, excluding VAT. A new organisation tries ${PLAN_DETAILS[TRIAL_PLAN].label} for ${TRIAL_DAYS} days with no card.`,
+		description: `Free for up to 5 people, Team for 25 and Business for 100, priced a person a month in pounds${VAT_WORDS.description} A new organisation tries ${PLAN_DETAILS[TRIAL_PLAN].label} for ${TRIAL_DAYS} days with no card.`,
 	});
 }
 
@@ -89,7 +90,7 @@ export default function Pricing({ loaderData: { operator, providers } }: Route.C
 			lead={
 				<p>
 					An organisation pays by the number of people it holds. Every plan has everything
-					Timesifier does. Prices are in pounds sterling and exclude VAT.
+					Timesifier does. {VAT_WORDS.prices}
 				</p>
 			}
 			operator={operator}
@@ -128,9 +129,8 @@ export default function Pricing({ loaderData: { operator, providers } }: Route.C
 					})}
 				</ul>
 				<p className="mt-6 text-body-medium text-on-surface-variant">
-					Excluding VAT, which is added at the rate in force. A person is anyone the organisation
-					holds: its members, and the people invited who have not yet joined. Billed yearly, a plan
-					is paid for twelve months at once:{" "}
+					{VAT_WORDS.note} A person is anyone the organisation holds: its members, and the people
+					invited who have not yet joined. Billed yearly, a plan is paid for twelve months at once:{" "}
 					{PAID_PLANS.map(
 						(plan) => `${PLAN_DETAILS[plan].label} is ${chargeInWords(plan, "yearly")}`,
 					).join(" and ")}

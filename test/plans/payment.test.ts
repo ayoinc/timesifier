@@ -1,9 +1,14 @@
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { paymentData } from "~/db";
+import { SUB_PROCESSOR_NOTICE_DAYS } from "~/landing/trust";
+import { KIND_WORDS } from "~/notifications/kinds";
+import { sendWaitingNotifications } from "~/notifications/mail.server";
 import { NOT_ALLOWED } from "~/organisations/problems";
+import { sendPaymentNotices } from "~/plans/notice.server";
 import { startCheckout } from "~/plans/payment.server";
 import {
+	CHARGES_VAT,
 	CHECKOUT_TRIAL_LEAST_MS,
 	chargedEachPeriod,
 	checkoutTrialEnd,
@@ -178,13 +183,15 @@ describe("choosing a plan", () => {
 			"line_items[0][price]": "price_timesifier_business_yearly",
 			// Ada, and the two people invited.
 			"line_items[0][quantity]": "3",
-			// VAT is Stripe's to work out, from the address the customer gives it.
-			"automatic_tax[enabled]": "true",
 			"customer_update[address]": "auto",
 			billing_address_collection: "required",
 			success_url: "https://timesifier.example/app/acme/settings?checkout={CHECKOUT_SESSION_ID}",
 			cancel_url: "https://timesifier.example/app/acme/settings#plan",
 		});
+		// No VAT is charged (decision 94): Stripe is asked for no tax and no VAT number.
+		expect(CHARGES_VAT).toBe(false);
+		expect(asked?.params).not.toHaveProperty("automatic_tax[enabled]");
+		expect(asked?.params).not.toHaveProperty("tax_id_collection[enabled]");
 		// Every request names the key and the version of Stripe's API.
 		for (const request of stripe.requests) {
 			expect(request.authorized).toBe(true);
@@ -911,29 +918,140 @@ describe("no charge before the notice has run", () => {
 		expect(checkoutTrialEnd(fresh, new Date(made.getTime() + 31 * DAY))).toBeNull();
 	});
 
-	it("the Checkout an existing organisation opens carries the trial to that date, and one whose notice has run carries none", async () => {
-		// Acme was there before payment opened, and was told ten days ago.
-		const toldAt = Date.now() - 10 * DAY;
-		await env.DB.prepare(
-			"update organisations set created_at = ?, payment_notice_at = ? where id = ?",
-		)
-			.bind(toldAt - 200 * DAY, toldAt, acme.id)
+	it("the Checkout an organisation opens in its first 30 days carries the trial to that date, and one opened later carries none", async () => {
+		const madeAt = Date.now() - 10 * DAY;
+		await env.DB.prepare("update organisations set created_at = ? where id = ?")
+			.bind(madeAt, acme.id)
 			.run();
 
 		await choose(ada, "team", "monthly");
 
 		const [first] = stripe.to("POST", "/checkout/sessions");
 		expect(first?.params["subscription_data[trial_end]"]).toBe(
-			String(Math.floor((toldAt + NOTICE_DAYS * DAY) / 1000)),
+			String(Math.floor((madeAt + NOTICE_DAYS * DAY) / 1000)),
 		);
 
-		await env.DB.prepare("update organisations set payment_notice_at = ? where id = ?")
+		await env.DB.prepare("update organisations set created_at = ? where id = ?")
 			.bind(Date.now() - 31 * DAY, acme.id)
 			.run();
 		await choose(ada, "team", "monthly");
 
 		const [, second] = stripe.to("POST", "/checkout/sessions");
 		expect(second?.params).not.toHaveProperty("subscription_data[trial_end]");
+	});
+});
+
+// Decision 94: Stripe is a new sub-processor. An organisation that was there
+// before payment opened is given nothing to do with Stripe until 30 days
+// after its owners were told of it, in the bell and by email, once.
+describe("an organisation that was there before payment opened", () => {
+	const OPENED = new Date("2026-12-25T12:00:00Z");
+	const TOLD = new Date("2026-12-26T09:00:00Z");
+	const URL = "https://timesifier.example/app/acme/settings";
+	let grace: Person;
+	let admin: Person;
+
+	/** Acme was there, with a second owner and an admin; Bob's Globex was made since. */
+	beforeEach(async () => {
+		await env.DB.prepare(
+			"update organisations set created_at = ?, payment_notice_at = ? where id = ?",
+		)
+			.bind(OPENED.getTime() - 200 * DAY, OPENED.getTime(), acme.id)
+			.run();
+		grace = await person(mailbox, "grace@example.com");
+		await seedMembership(acme.id, grace.user.id, "owner");
+		admin = await memberOfAcme("admin");
+		await createOrganisation((await person(mailbox, "bob@example.com")).cookie, "Globex");
+	});
+
+	const notices = async () =>
+		(
+			await env.DB.prepare(
+				"select u.email as email, o.slug as slug, n.kind as kind, n.title as title, n.path as path from notifications n join users u on u.id = n.user_id join organisations o on o.id = n.organisation_id order by u.email",
+			).all()
+		).results;
+
+	it("cannot be sent to Stripe before its owners are told, and the page says so in place of the button", async () => {
+		const refused = await submit(
+			SETTINGS,
+			{ intent: "checkout", plan: "team", interval: "monthly" },
+			ada,
+			{ byScript: true },
+		);
+		expect(refused.status).toBe(409);
+		expect(await refused.text()).toContain("You can choose a plan soon.");
+		expect(stripe.requests).toHaveLength(0);
+		expect(await paying()).toMatchObject({ stripe_customer_id: null });
+
+		const page = textOf(await pageBody(await open(SETTINGS, ada)));
+		expect(page).toContain("You can choose a plan soon.");
+		expect(page).toContain("is given 30 days' notice of it by email");
+		expect(page).not.toContain("Choose a plan");
+	});
+
+	it("has its owners told once, in the bell and in one email each, and nobody else; an organisation made since is told nothing", async () => {
+		expect(await sendPaymentNotices(TOLD)).toBe(1);
+		// Again, and again: nobody is told twice.
+		expect(await sendPaymentNotices(new Date(TOLD.getTime() + 60 * 60_000))).toBe(0);
+
+		const from = "Monday 25 January 2027";
+		expect(await notices()).toEqual(
+			["ada@example.com", "grace@example.com"].map((email) => ({
+				email,
+				slug: "acme",
+				kind: "payment-opened",
+				title: `From ${from} you can pay for a plan, on Stripe's pages.`,
+				path: "/settings#plan",
+			})),
+		);
+		expect(await value("select count(*) from notifications where user_id = ?", admin.user.id)).toBe(
+			0,
+		);
+
+		await sendWaitingNotifications(new Date());
+		await sendWaitingNotifications(new Date());
+		const sent = mailbox.sent().filter((m) => m.subject === KIND_WORDS["payment-opened"].subject);
+		expect(sent.map(({ to }) => to).sort()).toEqual(["ada@example.com", "grace@example.com"]);
+		for (const message of sent) {
+			// What a notice of a new sub-processor must say: who, from when, and what an owner who objects may do.
+			expect(message.text).toContain("Stripe, which takes the payment, is a new sub-processor");
+			expect(message.text).toContain(`From ${from}`);
+			expect(message.text).toContain("Nothing is charged before Sunday 24 January 2027.");
+			expect(message.text).toContain("may export everything and delete the organisation first");
+			expect(message.text).toContain("https://timesifier.example/app/acme/settings#plan");
+		}
+	}, 60_000);
+
+	it("is sent to Stripe from 30 days after its owners were told, and not a moment sooner", async () => {
+		await sendPaymentNotices(TOLD);
+		const opens = new Date(TOLD.getTime() + SUB_PROCESSOR_NOTICE_DAYS * DAY);
+		expect(SUB_PROCESSOR_NOTICE_DAYS).toBe(30);
+		const choice = { plan: "team", interval: "monthly" } as const;
+
+		const early = await startCheckout(acme.id, choice, URL, new Date(opens.getTime() - 1));
+		expect(early).toMatchObject({ ok: false });
+		expect(stripe.requests).toHaveLength(0);
+
+		const page = textOf(await pageBody(await open(SETTINGS, ada)));
+		expect(page).toContain("You can choose a plan from Monday 25 January 2027.");
+
+		const then = await startCheckout(acme.id, choice, URL, opens);
+		expect(then).toMatchObject({ ok: true });
+		// Its 30 days without a charge ran from the day payment opened, and are over: no trial.
+		const [asked] = stripe.to("POST", "/checkout/sessions");
+		expect(asked?.params).not.toHaveProperty("subscription_data[trial_end]");
+	});
+
+	it("is given back to the next run where its owners could not be told", async () => {
+		const failing = vi.spyOn(env.DB, "batch").mockRejectedValueOnce(new Error("D1 is away"));
+		await expect(sendPaymentNotices(TOLD)).rejects.toThrow("D1 is away");
+		failing.mockRestore();
+		expect(
+			await value("select payment_notice_sent_at from organisations where id = ?", acme.id),
+		).toBeNull();
+
+		expect(await sendPaymentNotices(TOLD)).toBe(1);
+		expect(await notices()).toHaveLength(2);
 	});
 });
 

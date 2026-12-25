@@ -209,9 +209,10 @@ export const CHECKOUT_SESSION_PLACEHOLDER = "{CHECKOUT_SESSION_ID}";
 
 /**
  * Opens Checkout for a subscription of `quantity` people at `price`, and
- * returns the address of Stripe's page. Stripe works out the VAT from the
- * address the customer gives (`automatic_tax`), and keeps that address and
- * name on the customer.
+ * returns the address of Stripe's page. With `tax`, Stripe works out the VAT
+ * from the address the customer gives (`automatic_tax`) and takes a VAT
+ * number; without it neither is asked of Stripe, and no tax is added. Either
+ * way Stripe keeps the billing address and name on the customer.
  */
 export async function createCheckout(checkout: {
 	organisationId: string;
@@ -219,6 +220,8 @@ export async function createCheckout(checkout: {
 	priceId: string;
 	quantity: number;
 	trialEnd: Date | null;
+	/** Whether VAT is charged: `CHARGES_VAT`. */
+	tax: boolean;
 	successUrl: string;
 	cancelUrl: string;
 }): Promise<string> {
@@ -231,11 +234,11 @@ export async function createCheckout(checkout: {
 			client_reference_id: checkout.organisationId,
 			"line_items[0][price]": checkout.priceId,
 			"line_items[0][quantity]": checkout.quantity,
-			"automatic_tax[enabled]": true,
+			"automatic_tax[enabled]": checkout.tax ? true : undefined,
 			"customer_update[address]": "auto",
 			"customer_update[name]": "auto",
 			billing_address_collection: "required",
-			"tax_id_collection[enabled]": true,
+			"tax_id_collection[enabled]": checkout.tax ? true : undefined,
 			"subscription_data[metadata][organisation_id]": checkout.organisationId,
 			"subscription_data[trial_end]": checkout.trialEnd
 				? Math.floor(checkout.trialEnd.getTime() / 1000)

@@ -17,6 +17,9 @@ import {
 	openPortal,
 	type Refused,
 	startCheckout,
+	stripeFrom,
+	stripeWaits,
+	stripeWaitsWords,
 } from "./payment.server";
 import {
 	chargeInWords,
@@ -65,6 +68,8 @@ export interface PaymentSettingsData {
 	hasCustomer: boolean;
 	/** The day before which nothing is charged, while it is still to come. */
 	noChargeBefore: string | null;
+	/** Why no plan can be chosen yet, where Stripe's notice has not run for this organisation; else null. */
+	waits: string | null;
 	/** What an owner chooses between, with each price in words. */
 	choices: { plan: string; label: string; seats: number; prices: Record<string, string> }[];
 }
@@ -80,6 +85,7 @@ export async function paymentSettingsData(
 		at ? formatDayWithYear(dayOf(at.getTime(), organisation.timeZone)) : null;
 	const paying = subscriptionInForce(row.subscriptionStatus);
 	const free = noChargeBefore(row);
+	const from = stripeFrom(row);
 	return {
 		canPay: isOwner,
 		paying,
@@ -89,6 +95,7 @@ export async function paymentSettingsData(
 		endsOn: paying ? day(row.subscriptionCancelAt) : null,
 		hasCustomer: row.stripeCustomerId !== null,
 		noChargeBefore: free.getTime() > now.getTime() ? day(free) : null,
+		waits: stripeWaits(row, now) ? stripeWaitsWords(from instanceof Date ? day(from) : null) : null,
 		choices: PAID_PLANS.map((plan) => ({
 			plan,
 			label: PLAN_DETAILS[plan].label,

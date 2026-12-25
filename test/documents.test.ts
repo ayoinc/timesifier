@@ -21,6 +21,7 @@ import {
 	priceInWords,
 	TRIAL_DAYS,
 	TRIAL_PLAN,
+	VAT_WORDS,
 } from "~/plans/plans";
 
 import { ORIGIN, setBinding } from "./auth/harness";
@@ -147,8 +148,13 @@ it("the terms' Price section says what the pricing page says, from the same pric
 		expect(terms, plan).toContain(`${label}, up to ${seats} people ${priceInWords(plan)}.`);
 		expect(pricing, plan).toContain(`${label} Up to ${seats} people`);
 	}
-	expect(terms).toContain("excluding VAT");
-	expect(pricing).toContain("exclude VAT");
+	// No VAT is charged (decision 94): both say so, in the words of `VAT_WORDS`, and neither says prices exclude it.
+	expect(terms).toContain(VAT_WORDS.terms);
+	expect(pricing).toContain(VAT_WORDS.note);
+	for (const text of [terms, pricing]) {
+		expect(text).toContain("No VAT is charged at present: the company is not registered for VAT.");
+		expect(text).not.toMatch(/exclud\w+ VAT/);
+	}
 	for (const text of [terms, pricing]) {
 		expect(text).toContain(`told at least ${NOTICE_DAYS} days before its first charge`);
 		// The trial a new organisation starts on, from the same constants.

@@ -5,6 +5,7 @@ import { Radio, RadioGroup } from "~/components/Radio";
 import { TextField } from "~/components/TextField";
 import { FormSheet } from "~/routes/app/FormSheet";
 
+import { VAT_WORDS } from "./plans";
 import type { PaymentSettingsData } from "./settings.server";
 
 /** What the plan's row says of payment, or nothing where the organisation has never paid. */
@@ -61,6 +62,8 @@ export function PaymentControls({
 					<Button variant="filled" onPress={() => setTask("seats")}>
 						Change seats
 					</Button>
+				) : payment.waits ? (
+					<p className="max-w-160 text-body-large">{payment.waits}</p>
 				) : (
 					<Button variant="filled" onPress={() => setTask("checkout")}>
 						Choose a plan
@@ -92,8 +95,8 @@ export function PaymentControls({
 					<Radio value="yearly">Yearly, {chosen?.prices.yearly}</Radio>
 				</RadioGroup>
 				<p className="text-body-medium text-on-surface-variant">
-					Prices exclude VAT, which Stripe adds. {people}, so the plan starts with{" "}
-					{Math.max(used, 1)} {used > 1 ? "seats" : "seat"}; you can add more afterwards.{" "}
+					{VAT_WORDS.choice} {people}, so the plan starts with {Math.max(used, 1)}{" "}
+					{used > 1 ? "seats" : "seat"}; you can add more afterwards.{" "}
 					{payment.noChargeBefore
 						? `Nothing is charged before ${payment.noChargeBefore}.`
 						: "The first invoice is charged today."}{" "}

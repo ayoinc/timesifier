@@ -19,8 +19,8 @@ export const PLAN_DETAILS: Record<Plan, { label: string; seats: number }> = {
 
 /**
  * What each plan costs (the owner's answer 9, 23 November 2026; decision 64):
- * pence a person a month, billed monthly or billed yearly, in `PRICE_CURRENCY`
- * and excluding VAT, which the company is registered for. Nothing is charged
+ * pence a person a month, billed monthly or billed yearly, in `PRICE_CURRENCY`.
+ * Whether VAT is added to them is `CHARGES_VAT`. Nothing is charged
  * in an organisation's first `NOTICE_DAYS` days (`noChargeBefore`). The
  * pricing page and the terms' Price section both read these, and Stripe's
  * prices are held to them (`chargedEachPeriod`).
@@ -32,6 +32,42 @@ export const PRICES: Record<Plan, { monthly: number; billedYearly: number }> = {
 };
 
 export const PRICE_CURRENCY = "GBP";
+
+/**
+ * Whether VAT is added to the prices (the owner's decision of 25 December
+ * 2026, decision 94). False: the company is not registered for VAT, so none
+ * is charged, Checkout is opened without Stripe's tax, and every page says
+ * so. True, once the company has a VAT number: the prices exclude VAT,
+ * Stripe works it out on Checkout from the customer's address, and the pages
+ * say that instead. Everything that speaks of VAT reads this or `VAT_WORDS`.
+ */
+export const CHARGES_VAT: boolean = false;
+
+/** What the pages say of VAT, each sentence for the one place named. */
+export const VAT_WORDS = CHARGES_VAT
+	? {
+			/** After "priced a person a month in pounds", in the pricing page's description. */
+			description: ", excluding VAT.",
+			/** The pricing page's lead. */
+			prices: "Prices are in pounds sterling and exclude VAT.",
+			/** Under the pricing page's plans. */
+			note: "Excluding VAT, which is added at the rate in force.",
+			/** After "at these prices in pounds sterling", in the terms. */
+			termsPrices: ", excluding VAT:",
+			/** The terms' sentence on VAT. */
+			terms: "VAT is added at the rate in force.",
+			/** The choice of a plan in Workspace settings. */
+			choice: "Prices exclude VAT, which Stripe adds.",
+		}
+	: {
+			description: ". No VAT is charged at present.",
+			prices: "Prices are in pounds sterling. No VAT is charged at present.",
+			note: "No VAT is charged at present: the company is not registered for VAT. If that changes, this page and the terms say so first.",
+			termsPrices: ":",
+			terms:
+				"No VAT is charged at present: the company is not registered for VAT. If that changes, these terms say so first, with a new date.",
+			choice: "No VAT is charged at present.",
+		};
 
 /** The days' notice an organisation is given before its first charge. */
 export const NOTICE_DAYS = 30;
@@ -52,7 +88,7 @@ export const INTERVALS = ["monthly", "yearly"] as const;
 export type Interval = (typeof INTERVALS)[number];
 
 /**
- * What one person costs for one period, in pence, excluding VAT: the monthly
+ * What one person costs for one period, in pence, before any VAT: the monthly
  * figure for a month, and twelve times the billed-yearly figure for a year
  * (the owner's decision of 24 December 2026). Stripe's price at
  * `priceLookupKey` is this amount; Checkout is refused where it is not.

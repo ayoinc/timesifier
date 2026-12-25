@@ -12,6 +12,7 @@ import { sendWaitingNotifications } from "~/notifications/mail.server";
 import { runReminders } from "~/notifications/reminders.server";
 import { sendWaitingInvitations } from "~/onboarding/onboarding.server";
 import { recheckDomains } from "~/organisations/domains.server";
+import { sendPaymentNotices } from "~/plans/notice.server";
 import { MAIL_BATCH } from "~/platform/limits";
 import { sendWaitingMail } from "~/platform/mail.server";
 import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
@@ -31,7 +32,9 @@ import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
  * - Every hour: auto-lock (TS-065), then the lock date reaching the days that
  *   have ended since (D7: timers on them stopped, weeks auto-submitted); recurring invoices that are due are issued
  *   and overdue invoices are reminded (TS-074, TS-078). Exports of everything
- *   7 days old are deleted, file and row (TS-126). Then the reminders of
+ *   7 days old are deleted, file and row (TS-126). The owners of organisations
+ *   that were there before payment opened are told of it, once (TS-160,
+ *   decision 94). Then the reminders of
  *   running timers, the deadline and weeks waiting (TS-049): the hour's pass
  *   starts here, after the duties before it.
  * - Every day at 03:17 UTC: rows past their retention are deleted: activity
@@ -95,6 +98,7 @@ export async function scheduled(controller: ScheduledController, env: Env): Prom
 			lockReach: () => runLockReach(now),
 			billing: () => runBillingSchedule(now),
 			expiredExports: () => deleteExpiredExports(new Date(now)),
+			paymentNotices: () => sendPaymentNotices(new Date(now)),
 			reminders: () => runReminders(now),
 		});
 	}

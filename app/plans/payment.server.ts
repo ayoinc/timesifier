@@ -3,8 +3,10 @@ import * as z from "zod";
 
 import { record } from "~/activity/activity.server";
 import { organisationScope, paymentData, platformData } from "~/db";
+import { SUB_PROCESSOR_NOTICE_DAYS } from "~/landing/trust";
 
 import {
+	CHARGES_VAT,
 	chargedEachPeriod,
 	checkoutTrialEnd,
 	type Interval,
@@ -76,6 +78,38 @@ async function priceFor(plan: PaidPlan, interval: Interval): Promise<string> {
 	return price.id;
 }
 
+const DAY_MS = 86_400_000;
+
+/** An organisation's two instants of notice: when payment opened for it, and when its owners were told. */
+export interface Noticed {
+	paymentNoticeAt: Date | null;
+	paymentNoticeSentAt: Date | null;
+}
+
+/**
+ * The instant from which Stripe may be given something of an organisation
+ * that was there before payment opened (decision 94):
+ * `SUB_PROCESSOR_NOTICE_DAYS` days after its owners were told of the new
+ * sub-processor by email. Null for an organisation made since, which never
+ * waits; `"untold"` while its owners have not been told.
+ */
+export function stripeFrom(row: Noticed): Date | "untold" | null {
+	if (row.paymentNoticeAt === null) return null;
+	if (row.paymentNoticeSentAt === null) return "untold";
+	return new Date(row.paymentNoticeSentAt.getTime() + SUB_PROCESSOR_NOTICE_DAYS * DAY_MS);
+}
+
+/** Whether Stripe may not yet be given anything of this organisation. */
+export function stripeWaits(row: Noticed, now: Date): boolean {
+	const from = stripeFrom(row);
+	return from === "untold" || (from !== null && now.getTime() < from.getTime());
+}
+
+/** What an owner is told while it waits; `from` is the day it ends, where it is known. */
+export function stripeWaitsWords(from: string | null): string {
+	return `You can choose a plan ${from ? `from ${from}` : "soon"}. Stripe, which takes the payment, is new to the data processing agreement, and an organisation that was here before is given ${SUB_PROCESSOR_NOTICE_DAYS} days' notice of it by email.`;
+}
+
 /**
  * Where to send an owner to pay for `plan`: Stripe's Checkout, for as many
  * seats as the organisation uses now. The organisation's customer is made the
@@ -94,6 +128,7 @@ export async function startCheckout(
 		platformData.seatsUsed(env.DB, organisationId),
 	]);
 	if (!row) return null;
+	if (stripeWaits(row, now)) return refusal(stripeWaitsWords(null));
 	if (subscriptionInForce(row.subscriptionStatus)) {
 		return refusal(
 			"This organisation already pays for a plan. Change or cancel it in Manage payment.",
@@ -114,6 +149,7 @@ export async function startCheckout(
 		priceId,
 		quantity,
 		trialEnd: checkoutTrialEnd(row, now),
+		tax: CHARGES_VAT,
 		successUrl: `${settingsUrl}?${CHECKOUT_PARAM}=${CHECKOUT_SESSION_PLACEHOLDER}`,
 		cancelUrl: `${settingsUrl}#plan`,
 	});

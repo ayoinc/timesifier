@@ -205,6 +205,22 @@ export function exportReady(userId: string, exportId: string, keptUntil: Day): N
 	};
 }
 
+/**
+ * To an owner of an organisation that was there before payment opened, once
+ * (TS-160, decision 94): that a plan can be paid for from `from`, that
+ * Stripe is a new sub-processor, and that nothing is charged before `free`.
+ */
+export function paymentOpened(userId: string, from: Day, free: Day): NewNotification {
+	return {
+		userId,
+		kind: "payment-opened",
+		title: `From ${formatDayWithYear(from)} you can pay for a plan, on Stripe's pages.`,
+		body: `Stripe, which takes the payment, is a new sub-processor in the data processing agreement, and handles nothing of this organisation before that day or until an owner goes to pay. Nothing is charged before ${formatDayWithYear(free)}. The plan and its seats do not change unless an owner chooses one. An owner who objects may export everything and delete the organisation first.`,
+		path: `${pathBelow((slug) => destinationPath(slug, "settings"))}#plan`,
+		key: "payment-opened",
+	};
+}
+
 /** To the owner who asked for the export of everything `exportId`, and nobody else, that it could not be made (TS-126b). */
 export function exportFailed(userId: string, exportId: string): NewNotification {
 	return {
