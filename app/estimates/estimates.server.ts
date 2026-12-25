@@ -463,7 +463,10 @@ export async function projectFromEstimate(
 	return { ok: true, name };
 }
 
-/** An estimate in words, for its page, its PDF and the client's link. */
+/**
+ * An estimate in words, for its page, its PDF and the client's link. Once
+ * sent it prints its stored totals, which the client was quoted.
+ */
 export async function printedEstimate(
 	scope: OrganisationScope,
 	organisationName: string,
@@ -492,6 +495,7 @@ export async function printedEstimate(
 		discountBasisPoints: estimate.discountBasisPoints,
 		lines,
 		taxes,
+		stored: estimate.status === "draft" ? undefined : estimate,
 		locale,
 	});
 }
