@@ -225,11 +225,22 @@ describe("This week", () => {
 		expect((await ask(bob, { intent: "create", name: "Mine" })).status).toBe(404);
 	});
 
-	it("links the tabs: This week, Teams, Members and Invitations", async () => {
+	it("links the tabs: This week, Calendar, Allocation, Teams, Members and Invitations, in that order", async () => {
 		const html = await pageBody(await open(TEAM, ada));
 		expect(html).toMatch(
 			/<a(?=[^>]*href="\/app\/acme\/team")(?=[^>]*aria-current="page")[^>]*>This week/,
 		);
+		expect(html).toMatch(/href="\/app\/acme\/team\/calendar"[^>]*>Calendar/);
+		expect(html).toMatch(/href="\/app\/acme\/team\/allocation"[^>]*>Allocation/);
+		const tabs = /aria-label="Team pages"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
+		expect([...tabs.matchAll(/<a\b[^>]*>([^<]*)/g)].map((tab) => tab[1])).toEqual([
+			"This week",
+			"Calendar",
+			"Allocation",
+			"Teams",
+			"Members",
+			"Invitations",
+		]);
 		expect(html).toMatch(/href="\/app\/acme\/team\?show=teams"[^>]*>Teams/);
 		expect(html).toMatch(/href="\/app\/acme\/team\/members"[^>]*>Members/);
 		expect(html).toMatch(/href="\/app\/acme\/team\/invitations"[^>]*>Invitations/);

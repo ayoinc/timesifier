@@ -409,6 +409,8 @@ const ROLE_TABLE: Record<string, Row> = {
 	// Team › Allocation (TS-116): whoever is shown Team, and delivery and account
 	// managers; Finance, who leads no project here, gets the stranger's 404.
 	"routes/app/allocation": { page: by(200, 200, 404, 200, 404) },
+	// Team › Calendar (TS-041): whoever is shown Team, and nobody else.
+	"routes/app/team.calendar": { page: by(200, 200, 404, 200, 404) },
 	"routes/app/members": {
 		page: by(200, 200, 404, 200, 404),
 		form: {
