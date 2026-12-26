@@ -22,6 +22,7 @@ export const NOTIFICATION_KINDS = [
 	"approvals-reminder",
 	"export-ready",
 	"export-failed",
+	"payment-opened",
 ] as const;
 
 export const NotificationKind = z.enum(NOTIFICATION_KINDS);
@@ -149,6 +150,15 @@ export const KIND_WORDS: Record<NotificationKind, KindWords> = {
 		heading: "Your export could not be made",
 		reason:
 			"You got this email because you asked for this export, as an owner of the organisation on Timesifier.",
+		audience: "owners",
+	},
+	"payment-opened": {
+		label: "Paying for a plan",
+		description: "Once, when paying for a plan opened for an organisation that was already here.",
+		subject: "You can now pay for a plan on Timesifier",
+		heading: "Paying for a plan",
+		reason:
+			"You got this email because you are an owner of this organisation on Timesifier, which was here before paying for a plan opened.",
 		audience: "owners",
 	},
 };

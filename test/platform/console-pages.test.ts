@@ -179,6 +179,120 @@ describe("an organisation's plan", () => {
 	});
 });
 
+describe("an organisation that pays for its plan (TS-160)", () => {
+	const RENEWS = Date.UTC(2027, 1, 14, 12);
+
+	/** Acme as Stripe's events leave it: paying for Team, eight seats, in `status`. */
+	async function pays(status: string, cancelAt: number | null = null) {
+		await env.DB.prepare(
+			`update organisations set plan = 'team', seats = 8, trial_ends_at = null,
+				stripe_customer_id = 'cus_acme', stripe_subscription_id = 'sub_acme',
+				subscription_status = ?1, subscription_interval = 'monthly',
+				subscription_renews_at = ?2, subscription_cancel_at = ?3
+			 where id = ?4`,
+		)
+			.bind(status, RENEWS, cancelAt, organisationId)
+			.run();
+	}
+
+	const planOf = () =>
+		row("select plan, seats, trial_ends_at from organisations where id = ?", organisationId);
+
+	it("shows its Stripe customer, its subscription's status and when it renews", async () => {
+		await pays("active");
+		const owner = await platformOwner(mailbox);
+
+		const text = await readText(await open(organisationConsolePath(organisationId), owner));
+
+		expect(text).toContain("Stripe customer");
+		expect(text).toContain("cus_acme");
+		expect(text).toContain("sub_acme");
+		expect(text).toContain("active");
+		expect(text).toContain("Renews");
+		expect(text).toContain("14 February 2027");
+		expect(text).toContain("It pays for its plan");
+		// No button for what the console cannot do.
+		expect(text).not.toContain("Change the plan");
+		// And the list says it pays.
+		expect(await readText(await open(ORGANISATIONS_PATH, owner))).toContain(
+			"Team, paid at Stripe (active)",
+		);
+	});
+
+	it("says when a cancelled subscription ends", async () => {
+		await pays("active", RENEWS);
+		const owner = await platformOwner(mailbox);
+
+		const text = await readText(await open(organisationConsolePath(organisationId), owner));
+
+		expect(text).toContain("Ends");
+		expect(text).toContain("Its owners have cancelled it.");
+	});
+
+	it.each(["trialing", "active", "past_due"])(
+		"cannot change a plan whose subscription is %s, and the log keeps no step",
+		async (status) => {
+			await pays(status);
+			const owner = await platformOwner(mailbox);
+			const before = await planOf();
+
+			for (const trial of ["none", "start"]) {
+				const response = await submit(
+					organisationConsolePath(organisationId),
+					{ intent: "plan", plan: "business", seats: "500", trial, reason: "They asked." },
+					owner,
+					{ byScript: true },
+				);
+				expect(response.status).toBe(409);
+				expect(await response.text()).toContain("the console cannot");
+			}
+
+			expect(await planOf()).toEqual(before);
+			expect(await platformEvents("organisation.plan_changed")).toBe(0);
+		},
+	);
+
+	it.each(["canceled", "unpaid"])(
+		"still sets a trial for one whose subscription is %s, and keeps what it holds at Stripe",
+		async (status) => {
+			await pays(status);
+			await env.DB.prepare("update organisations set plan = 'free', seats = null where id = ?")
+				.bind(organisationId)
+				.run();
+			const owner = await platformOwner(mailbox);
+
+			const response = await submit(
+				organisationConsolePath(organisationId),
+				{ intent: "plan", plan: "business", seats: "", trial: "start", reason: "A second look." },
+				owner,
+			);
+
+			expect(response.status).toBe(200);
+			const changed = await row<{
+				plan: string;
+				trial_ends_at: number;
+				stripe_customer_id: string;
+			}>(
+				"select plan, trial_ends_at, stripe_customer_id from organisations where id = ?",
+				organisationId,
+			);
+			expect(changed?.plan).toBe("business");
+			expect(changed?.trial_ends_at).toBeGreaterThan(Date.now());
+			expect(changed?.stripe_customer_id).toBe("cus_acme");
+			const text = await readText(await open(organisationConsolePath(organisationId), owner));
+			expect(text).toContain("Change the plan");
+			expect(text).toContain(status);
+		},
+	);
+
+	it("shows nothing of Stripe for an organisation that has never gone to pay", async () => {
+		const owner = await platformOwner(mailbox);
+		const text = await readText(await open(organisationConsolePath(organisationId), owner));
+		expect(text).not.toContain("Stripe customer");
+		expect(text).toContain("It does not pay for a plan");
+	});
+});
+
 describe("the support view", () => {
 	async function grant() {
 		const now = Date.now();

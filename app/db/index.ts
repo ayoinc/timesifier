@@ -40,6 +40,8 @@ export {
 	takeReminderPass,
 	waitingNotificationEmails,
 } from "./notifications";
+// An organisation's customer and subscription at Stripe, and Stripe's events (TS-160).
+export * as paymentData from "./payment";
 // The platform console's reads and writes across organisations: metadata only (TS-099).
 export * as platformData from "./platform";
 export {

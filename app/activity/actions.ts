@@ -137,6 +137,8 @@ export const ActivityAction = z.enum([
 	"support_access.used",
 	// An owner accepted the data processing agreement for the organisation (TS-105).
 	"dpa.accepted",
+	// TS-160: the plan, the seats paid for or how the subscription stands changed, by an owner or by Stripe.
+	"plan.changed",
 	// TS-104: the organisation's sign-in policy and its verified domains.
 	"sign_in_policy.changed",
 	"organisation_domain.added",

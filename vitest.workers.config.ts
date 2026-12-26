@@ -25,6 +25,17 @@ export default defineConfig({
 					// https://developers.cloudflare.com/turnstile/troubleshooting/testing/
 					TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
 					TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+					// Not secrets: made-up values in the shape of a sandbox key and a
+					// webhook's secret (TS-160), kept too short to be either. Stripe is
+					// never reached: the tests answer for it at `fetch`
+					// (test/plans/stripe.ts).
+					STRIPE_SECRET_KEY: "sk_test_tests",
+					STRIPE_WEBHOOK_SECRET: "whsec_tests",
+					// Paying for a plan is open in the deployment under test, so every
+					// test of payment and of the pages that speak of it sees it as it
+					// is once opened. `test/plans/payment-closed.test.ts` closes it and
+					// holds what a deployment is like until then.
+					PAYMENT_OPEN: "true",
 					// The deployment under test: production, on the first host. Tests that
 					// set ENVIRONMENT to `preview` use the suffix. app/auth/hosts.ts.
 					ENVIRONMENT: "production",

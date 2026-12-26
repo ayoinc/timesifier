@@ -398,6 +398,8 @@ jobs:
           OPERATOR_ICO_REFERENCE: ${{ vars.OPERATOR_ICO_REFERENCE }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
           MICROSOFT_CLIENT_ID: ${{ vars.MICROSOFT_CLIENT_ID }}
+          # Unset keeps paying for a plan closed; `true` opens it (docs/operations.md).
+          PAYMENT_OPEN: ${{ vars.PAYMENT_OPEN }}
           # Refused if it is set at all: it is the tests' clock (decision 81).
           TEST_NOW: ${{ vars.TEST_NOW }}
           CLOUDFLARE_API_TOKEN_IS_SET: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
@@ -469,6 +471,8 @@ jobs:
           OPERATOR_ICO_REFERENCE: ${{ vars.OPERATOR_ICO_REFERENCE }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
           MICROSOFT_CLIENT_ID: ${{ vars.MICROSOFT_CLIENT_ID }}
+          # Unset keeps paying for a plan closed; `true` opens it (docs/operations.md).
+          PAYMENT_OPEN: ${{ vars.PAYMENT_OPEN }}
           # Refused if it is set at all: it is the tests' clock (decision 81).
           TEST_NOW: ${{ vars.TEST_NOW }}
           CLOUDFLARE_API_TOKEN_IS_SET: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}

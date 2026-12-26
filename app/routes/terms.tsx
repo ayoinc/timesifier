@@ -11,7 +11,16 @@ import {
 	rootOrigin,
 	TERMS_PATH,
 } from "~/landing/Site";
-import { NOTICE_DAYS, PLAN_DETAILS, PLANS, priceInWords } from "~/plans/plans";
+import { paymentOpen } from "~/lib/deployment";
+import {
+	NOTICE_DAYS,
+	PLAN_DETAILS,
+	PLANS,
+	priceInWords,
+	TRIAL_DAYS,
+	TRIAL_PLAN,
+	VAT_WORDS,
+} from "~/plans/plans";
 
 import type { Route } from "./+types/terms";
 
@@ -30,20 +39,25 @@ export function meta({ matches }: Route.MetaArgs) {
 	});
 }
 
-/** The company that runs this deployment, which the terms are with, from its settings. */
+/** The company that runs this deployment, which the terms are with, from its settings, and whether paying for a plan is open on it. */
 export function loader() {
-	return { operator: deploymentOperator(env) };
+	return { operator: deploymentOperator(env), paymentOpen: paymentOpen(env) };
 }
 
-/** This version of the terms. */
-const VERSION = { date: "2026-11-23", inWords: "23 November 2026" };
+/** This version of the terms, which says how an organisation pays (TS-160): the one in force where paying for a plan is open. */
+const VERSION = { date: "2026-12-25", inWords: "25 December 2026" };
 
-export default function Terms({ loaderData: { operator } }: Route.ComponentProps) {
+/** The version before it, in force where paying for a plan is closed: its Price section says payment has not opened. */
+const VERSION_BEFORE_PAYMENT = { date: "2026-11-23", inWords: "23 November 2026" };
+
+export default function Terms({
+	loaderData: { operator, paymentOpen: open },
+}: Route.ComponentProps) {
 	return (
 		<Document
 			path={TERMS_PATH}
 			title="Terms"
-			version={VERSION}
+			version={open ? VERSION : VERSION_BEFORE_PAYMENT}
 			lead="What Timesifier is today, who runs it, what an account and an organisation are, the limits on their use, and how to leave. They change as the product does, and their date with them."
 			operator={operator}
 		>
@@ -153,11 +167,18 @@ export default function Terms({ loaderData: { operator } }: Route.ComponentProps
 			</DocumentSection>
 
 			<DocumentSection id="price" title="Price">
-				<p>
-					Timesifier is free until payment opens. When it opens, an organisation pays by the number
-					of people it holds, members and pending invitations together, at these prices in pounds
-					sterling, excluding VAT:
-				</p>
+				{open ? (
+					<p>
+						An organisation pays by the number of people it holds, members and pending invitations
+						together, at these prices in pounds sterling{VAT_WORDS.termsPrices}
+					</p>
+				) : (
+					<p>
+						Timesifier is free until payment opens. When it opens, an organisation pays by the
+						number of people it holds, members and pending invitations together, at these prices in
+						pounds sterling, excluding VAT:
+					</p>
+				)}
 				<Rows>
 					{PLANS.map((plan) => (
 						<Row
@@ -168,11 +189,34 @@ export default function Terms({ loaderData: { operator } }: Route.ComponentProps
 						</Row>
 					))}
 				</Rows>
-				<p>
-					Every plan has every part of Timesifier. VAT is added at the rate in force. Nothing is
-					charged before payment opens, and an organisation is told at least {NOTICE_DAYS} days
-					before its first charge. If the prices change, these terms say so first, with a new date.
-				</p>
+				{open ? (
+					<>
+						<p>
+							Every plan has every part of Timesifier. {VAT_WORDS.terms} Billed yearly, a plan is
+							paid for twelve months at once. A new organisation tries{" "}
+							{PLAN_DETAILS[TRIAL_PLAN].label} for {TRIAL_DAYS} days, and no card is asked for. An
+							owner chooses a plan in Workspace settings and pays by card on the pages of Stripe,
+							which takes the payment; Timesifier never sees the card. An organisation is told at
+							least {NOTICE_DAYS} days before its first charge: one that chooses a plan sooner pays
+							nothing until those days have passed.
+						</p>
+						<p>
+							A paid plan renews each month or year until an owner cancels it, which they can do at
+							any time; it then runs to the end of the period paid for. An organisation whose plan
+							is cancelled, or whose payment fails and stays unpaid, is on {PLAN_DETAILS.free.label}
+							, which holds {PLAN_DETAILS.free.seats} people: nobody more can be invited, and
+							nothing it holds is deleted. If the prices change, these terms say so first, with a
+							new date.
+						</p>
+					</>
+				) : (
+					<p>
+						Every plan has every part of Timesifier. VAT is added at the rate in force. Nothing is
+						charged before payment opens, and an organisation is told at least {NOTICE_DAYS} days
+						before its first charge. If the prices change, these terms say so first, with a new
+						date.
+					</p>
+				)}
 			</DocumentSection>
 
 			<DocumentSection id="leaving" title="Your data, and leaving">
