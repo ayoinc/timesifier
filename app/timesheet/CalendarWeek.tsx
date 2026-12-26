@@ -205,6 +205,23 @@ export function CalendarWeek({
 		const todayHead = box.querySelector<HTMLElement>('[aria-current="date"]')?.closest("th");
 		box.scrollLeft = todayHead ? todayHead.offsetLeft - axis.current.offsetWidth : 0;
 	}, [earliest]);
+	// The heads of the days and the hours stay in place over what scrolls. What
+	// the browser brings into view, a slot the focus moves to, stops clear of
+	// them: the corner they share is as tall as the heads and as wide as the hours.
+	const corner = useRef<HTMLTableCellElement>(null);
+	useLayoutEffect(() => {
+		const box = scroller.current;
+		const over = corner.current;
+		if (!box || !over) return;
+		const pad = () => {
+			box.style.scrollPaddingTop = `${over.offsetHeight}px`;
+			box.style.scrollPaddingLeft = `${over.offsetWidth}px`;
+		};
+		pad();
+		const watch = new ResizeObserver(pad);
+		watch.observe(over);
+		return () => watch.disconnect();
+	}, []);
 
 	function onKeyDown(event: KeyboardEvent<HTMLTableElement>) {
 		const target = event.target as HTMLElement;
@@ -320,6 +337,7 @@ export function CalendarWeek({
 					<thead>
 						<tr>
 							<th
+								ref={corner}
 								scope="col"
 								className="sticky top-0 left-0 z-30 w-14 border-b-2 border-on-surface bg-surface px-1 py-3 align-middle font-normal"
 							>

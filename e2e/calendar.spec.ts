@@ -638,6 +638,63 @@ test("on the month, a drag across days selects them and opens Track time for tho
 	await expect(page).toHaveURL(new RegExp(`\\?day=${monday}$`));
 });
 
+test("by keyboard, a slot the arrows reach is brought out from under the heads of the days and the hours beside them", {
+	tag: "@clock",
+}, async ({ page }) => {
+	const { slug, day } = await personWithTime(page);
+	const monday = weekBefore(day);
+	for (const viewport of [COMPACT, MEDIUM]) {
+		await page.setViewportSize(viewport);
+		const grid = await openWeek(page, slug, monday);
+		const words = await dayInWords(dayLink(grid, addDays(monday, 4)));
+		/**
+		 * How far what has the focus reaches under the heads above it and the
+		 * hours to its left, in pixels. A head is itself among the heads.
+		 */
+		const covered = () =>
+			focused(page).evaluate((item) => {
+				const box = item.getBoundingClientRect();
+				const table = item.closest("table");
+				const head = table?.querySelector("thead th:last-child")?.getBoundingClientRect();
+				const hours = table?.querySelector("tbody th")?.getBoundingClientRect();
+				if (!head || !hours) throw new Error("The calendar has no heads or no hours.");
+				return {
+					above: item.closest("thead") ? 0 : Math.max(0, Math.round(head.bottom - box.top)),
+					left: Math.max(0, Math.round(hours.right - box.left)),
+				};
+			});
+
+		// Up from the working hours the calendar opens at, to the hours above them.
+		await slot(grid, words, "09:00").focus();
+		for (const from of ["08:30", "08:00", "07:30", "07:00", "06:30", "06:00"]) {
+			await page.keyboard.press("ArrowUp");
+			await expect(slot(grid, words, from)).toBeFocused();
+			expect(await covered(), `${from} at ${viewport.width}px`).toEqual({ above: 0, left: 0 });
+		}
+		// Back along the days from Friday, which at 390px is in view only with
+		// Monday scrolled out of it, to Monday, which the hours stand beside.
+		for (let back = 1; back <= 4; back++) {
+			await page.keyboard.press("ArrowLeft");
+			expect(await covered(), `${back} days back at ${viewport.width}px`).toEqual({
+				above: 0,
+				left: 0,
+			});
+		}
+		await expect(slot(grid, await dayInWords(dayLink(grid, monday)), "06:00")).toBeFocused();
+		// And along the heads, from the last day's to the first's.
+		await page.keyboard.press("End");
+		await expect(dayLink(grid, addDays(monday, 6))).toBeFocused();
+		for (let back = 1; back <= 6; back++) {
+			await page.keyboard.press("ArrowLeft");
+			expect(await covered(), `${back} heads back at ${viewport.width}px`).toEqual({
+				above: 0,
+				left: 0,
+			});
+		}
+		await expect(dayLink(grid, monday)).toBeFocused();
+	}
+});
+
 test("by keyboard, Shift with an arrow extends the selection a slot or a day, Enter opens Track time, and Escape drops it with the focus where it started", {
 	tag: "@clock",
 }, async ({ page }) => {
