@@ -10,7 +10,9 @@
  * the code that needs it fails, and the log names what was missing. A missing
  * `PLATFORM_OWNERS` closes the platform console to everyone; a provider whose
  * client ID or secret is missing is not offered. Without the optional
- * `OPERATOR_ICO_REFERENCE` the pages say nothing of the ICO.
+ * `OPERATOR_ICO_REFERENCE` the pages say nothing of the ICO. `ALERT_DRILL`
+ * is set only for the minutes of a monitor's drill (TS-164); without it the
+ * scheduled run writes no line of a drill.
  */
 export type Setting =
 	| "ENVIRONMENT"
@@ -29,7 +31,8 @@ export type Setting =
 	| "GOOGLE_CLIENT_ID"
 	| "GOOGLE_CLIENT_SECRET"
 	| "MICROSOFT_CLIENT_ID"
-	| "MICROSOFT_CLIENT_SECRET";
+	| "MICROSOFT_CLIENT_SECRET"
+	| "ALERT_DRILL";
 
 /** Anything that may carry the settings: the Worker's `env`, or a part of it. */
 export type Settings = { readonly [Name in Setting]?: unknown };

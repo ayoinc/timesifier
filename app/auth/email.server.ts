@@ -5,6 +5,9 @@ import { required } from "~/lib/deployment";
 /** One address: no display name, no brackets, nothing a header could be split on. */
 const ADDRESS = /^[^\s@<>",;:]+@[^\s@<>",;:]+$/;
 
+/** A code of Email Service's, such as `E_SENDER_NOT_VERIFIED`: capitals, digits and underscores. */
+const CODE = /^[A-Z0-9_]{1,64}$/;
+
 export type Email = {
 	to: string;
 	subject: string;
@@ -78,9 +81,11 @@ export async function sendEmail({
 		return true;
 	} catch (error) {
 		// Email Service puts a code such as E_SENDER_NOT_VERIFIED on the error.
-		// Its message is left out because it may quote the address.
-		const code = error instanceof Error && "code" in error ? String(error.code) : "unknown";
-		console.error(`email: send failed with ${code}`);
+		// Its message is left out because it may quote the address, and so is a
+		// code that is not shaped like one. A monitor counts this line
+		// (docs/operations.md, TS-164), written once for each message not sent.
+		const code = error instanceof Error && "code" in error ? String(error.code) : "";
+		console.error(`email: send failed with ${CODE.test(code) ? code : "unknown"}`);
 		return false;
 	}
 }

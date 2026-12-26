@@ -6,6 +6,7 @@ import { advanceExports, deleteExpiredExports } from "~/exports/job.server";
 import { dispatchWebhooks } from "~/integrations/webhooks.server";
 import { runBillingSchedule } from "~/invoices/schedule.server";
 import { recordToilExpiries } from "~/leave/toil.server";
+import { setting } from "~/lib/deployment";
 import { runAutoLock, runLockReach } from "~/locks/locks.server";
 import { deleteExpiredNotifications } from "~/notifications/bell.server";
 import { sendWaitingNotifications } from "~/notifications/mail.server";
@@ -47,6 +48,10 @@ import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
  *
  * The reminders make at most `REMINDER_QUERIES_PER_RUN` of the 1,000 queries
  * one invocation may make, and go last in theirs (decision 69).
+ *
+ * While the deployment's `ALERT_DRILL` names one of the lines the monitors
+ * count, the run of every minute writes that line once, after its duties
+ * (TS-164). No deployment sets it but for the minutes of a drill.
  */
 
 /** The triggers, as wrangler.jsonc names them. */
@@ -57,17 +62,51 @@ export const DAILY = "17 3 * * *";
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 
-/** Runs each of `duties` in turn; one that throws is logged by its name, and the rest still run. */
+/**
+ * Runs each of `duties` in turn; one that throws is logged by its name, and
+ * the rest still run. The line is one a monitor counts (docs/operations.md,
+ * TS-164): the duty and the error's name, never its message.
+ */
 async function runEach(duties: Record<string, () => Promise<unknown>>): Promise<void> {
 	for (const [name, duty] of Object.entries(duties)) {
 		try {
 			await duty();
 		} catch (error) {
 			console.error(
-				`scheduled: ${name} failed with ${error instanceof Error ? error.name : "unknown"}`,
+				`scheduled: ${name} failed: ${error instanceof Error ? error.name : "unknown"}`,
 			);
 		}
 	}
+}
+
+/** What a drill says failed: nothing did. */
+class DrillError extends Error {
+	override name = "DrillError";
+}
+
+/**
+ * The lines a drill writes as they stand, in the shapes of the code that
+ * writes the real ones: `handleError` (app/entry.server.tsx), Stripe's
+ * webhook (TS-160) and `sendEmail` (app/auth/email.server.ts). The fourth,
+ * `scheduled`, is not here: its drill is a duty that throws, and `runEach`
+ * writes the line as it does for any other.
+ */
+const DRILL_LINES: Record<string, string> = {
+	error: "error: DrillError at /drill (request none)",
+	webhook: "webhook: stripe drill failed: DrillError",
+	email: "email: send failed with DRILL",
+};
+
+/**
+ * The drill of one monitor (docs/operations.md, "Owner: Cloudflare
+ * Monitors"): the owner sets `ALERT_DRILL` to `error`, `scheduled`, `webhook`
+ * or `email`, waits for the alert, and deletes it. Any other value writes
+ * nothing. A drill sends no email, reads no row and fails no request.
+ */
+async function drill(line: string): Promise<void> {
+	if (line === "scheduled") throw new DrillError();
+	const written = DRILL_LINES[line];
+	if (written) console.error(written);
 }
 
 export async function scheduled(controller: ScheduledController, env: Env): Promise<void> {
@@ -77,6 +116,7 @@ export async function scheduled(controller: ScheduledController, env: Env): Prom
 		const hoursFirst = now % HOUR_MS < MINUTE_MS;
 		// The invitations and the mailings share one batch (TS-108).
 		let invitations = 0;
+		const drilled = setting(env, "ALERT_DRILL");
 		await runEach({
 			webhooks: () => dispatchWebhooks({ now }),
 			invitations: async () => {
@@ -86,6 +126,7 @@ export async function scheduled(controller: ScheduledController, env: Env): Prom
 			notificationEmails: () => sendWaitingNotifications(new Date(now)),
 			exports: () => advanceExports(new Date(now)),
 			...(hoursFirst ? {} : { reminders: () => runReminders(now) }),
+			...(drilled ? { drill: () => drill(drilled) } : {}),
 		});
 	}
 	if (controller.cron === HOURLY) {

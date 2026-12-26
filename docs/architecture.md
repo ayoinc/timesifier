@@ -272,7 +272,7 @@ The owner turns on a billing notification in the Cloudflare dashboard. TS-022a s
 
 ## Monitoring
 
-`/health` checks D1 and R2. Upptime (`ayoinc/timesifier-status`, status page `status.timesifier.com`) and UptimeRobot check it and the public pages every 5 minutes from outside Cloudflare. Cloudflare Monitors count the Worker's `error:`, `browser-error:` and `email: send failed` lines and the 5xx rate. Browser errors and CSP violations reach the log through `POST /browser-errors`. Each monitor, its interval, where its alert goes and the owner's setup steps are in `docs/operations.md`; decision 61.
+`/health` checks D1 and R2. Upptime (`ayoinc/timesifier-status`, status page `status.timesifier.com`) and UptimeRobot check it and the public pages every 5 minutes from outside Cloudflare. Cloudflare Monitors count the Worker's `error:`, `scheduled:`, `webhook: stripe`, `email: send failed` and `browser-error:` lines and the 5xx rate (TS-164). Browser errors and CSP violations reach the log through `POST /browser-errors`. Each monitor, its interval, where its alert goes and the owner's setup steps are in `docs/operations.md`; decision 61.
 
 ## Where data lives
 
