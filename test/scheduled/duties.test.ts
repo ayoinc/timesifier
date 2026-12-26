@@ -23,6 +23,7 @@ import { sendWaitingMail } from "~/platform/mail.server";
 import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
 import worker from "../../workers/app";
 import { DAILY, EVERY_MINUTE, HOURLY } from "../../workers/scheduled";
+import { setBinding } from "../auth/harness";
 import { freshDatabase } from "../db/database";
 
 vi.mock("~/activity/activity.server", { spy: true });
@@ -91,12 +92,69 @@ async function trigger(cron: string, scheduledTime: number) {
 }
 
 describe("the scheduled duties", () => {
+	it("a duty that throws: every duty after it still runs, and the run writes one line for it, the duty and the error's name", async () => {
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		// The first duty of each run is the one that throws.
+		const ran = stubbed(["webhooks", "autoLock", "activity"]);
+
+		await trigger(EVERY_MINUTE, HOUR_TWO + 60_000);
+		await trigger(HOURLY, HOUR_TWO);
+		await trigger(DAILY, Date.parse("2026-11-24T03:17:00Z"));
+
+		expect(ran).toEqual([
+			"webhooks",
+			"invitations",
+			"mail",
+			"notificationEmails",
+			"exports",
+			"reminders",
+			"autoLock",
+			"lockReach",
+			"billing",
+			"expiredExports",
+			"reminders",
+			"activity",
+			"notifications",
+			"contracts",
+			"records",
+			"lapsedAssignments",
+			"toilExpiries",
+			"domains",
+		]);
+		expect(error.mock.calls).toEqual([
+			["scheduled: webhooks failed: Error"],
+			["scheduled: autoLock failed: Error"],
+			["scheduled: activity failed: Error"],
+		]);
+	});
+
+	it("a drill: each value of ALERT_DRILL writes its monitor's line once in the run of every minute, after the duties, and in no other run", async () => {
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const ran = stubbed([]);
+
+		for (const line of ["error", "scheduled", "webhook", "email", "everything", ""]) {
+			setBinding("ALERT_DRILL", line);
+			await trigger(EVERY_MINUTE, HOUR_TWO + 60_000);
+			await trigger(HOURLY, HOUR_TWO);
+			await trigger(DAILY, Date.parse("2026-11-24T03:17:00Z"));
+		}
+
+		expect(error.mock.calls).toEqual([
+			["error: DrillError at /drill (request none)"],
+			["scheduled: drill failed: DrillError"],
+			["webhook: stripe drill failed: DrillError"],
+			["email: send failed with DRILL"],
+		]);
+		// No duty waits on a drill, or is skipped for one.
+		expect(ran).toHaveLength(6 * 18);
+	});
+
 	it("hourly: auto-lock failing stops none of the others, and the reminders go last", async () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		const ran = stubbed(["autoLock"]);
 		await trigger(HOURLY, HOUR_TWO);
 		expect(ran).toEqual(["autoLock", "lockReach", "billing", "expiredExports", "reminders"]);
-		expect(error).toHaveBeenCalledWith("scheduled: autoLock failed with Error");
+		expect(error).toHaveBeenCalledWith("scheduled: autoLock failed: Error");
 	});
 
 	it("hourly: the reminders failing is logged, after the others have run", async () => {
@@ -105,8 +163,8 @@ describe("the scheduled duties", () => {
 		await trigger(HOURLY, HOUR_TWO);
 		expect(ran).toEqual(["autoLock", "lockReach", "billing", "expiredExports", "reminders"]);
 		expect(error.mock.calls).toEqual([
-			["scheduled: billing failed with Error"],
-			["scheduled: reminders failed with Error"],
+			["scheduled: billing failed: Error"],
+			["scheduled: reminders failed: Error"],
 		]);
 	});
 
@@ -157,7 +215,7 @@ describe("the scheduled duties", () => {
 			"toilExpiries",
 			"domains",
 		]);
-		expect(error).toHaveBeenCalledWith("scheduled: contracts failed with Error");
+		expect(error).toHaveBeenCalledWith("scheduled: contracts failed: Error");
 		expect(vi.mocked(deleteExpiredContracts)).toHaveBeenCalledWith(
 			env.DB,
 			new Date("2026-11-24T03:17:00Z"),
@@ -177,7 +235,7 @@ describe("the scheduled duties", () => {
 			"toilExpiries",
 			"domains",
 		]);
-		expect(error).toHaveBeenCalledWith("scheduled: records failed with Error");
+		expect(error).toHaveBeenCalledWith("scheduled: records failed: Error");
 		expect(vi.mocked(deleteExpiredRecords)).toHaveBeenCalledWith(
 			env.DB,
 			new Date("2026-11-24T03:17:00Z"),
@@ -197,7 +255,7 @@ describe("the scheduled duties", () => {
 			"toilExpiries",
 			"domains",
 		]);
-		expect(error).toHaveBeenCalledWith("scheduled: lapsedAssignments failed with Error");
+		expect(error).toHaveBeenCalledWith("scheduled: lapsedAssignments failed: Error");
 		expect(vi.mocked(deleteLapsedAssignments)).toHaveBeenCalledWith(
 			env.DB,
 			new Date("2026-11-24T03:17:00Z"),
@@ -217,7 +275,7 @@ describe("the scheduled duties", () => {
 			"toilExpiries",
 			"domains",
 		]);
-		expect(error).toHaveBeenCalledWith("scheduled: toilExpiries failed with Error");
+		expect(error).toHaveBeenCalledWith("scheduled: toilExpiries failed: Error");
 		expect(vi.mocked(recordToilExpiries)).toHaveBeenCalledWith(
 			env.DB,
 			new Date("2026-11-24T03:17:00Z"),

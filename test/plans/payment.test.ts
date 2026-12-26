@@ -467,6 +467,39 @@ describe("the webhook", () => {
 		expect((await paying()).seats).toBe(3);
 	});
 
+	it("a handler that throws: the event is answered 500 so that Stripe sends it again, written to the log once, and nothing is changed", async () => {
+		const { event } = await changed();
+		const before = await paying();
+		const asked = stripe.requests.length;
+		const lines: string[] = [];
+		for (const level of ["debug", "log", "info", "warn", "error"] as const) {
+			vi.spyOn(console, level).mockImplementation((...parts: unknown[]) => {
+				lines.push(parts.map(String).join(" "));
+			});
+		}
+		// The database refuses the statement that finds the organisation.
+		const refused = vi.spyOn(paymentData, "paymentOfCustomer").mockRejectedValue(
+			Object.assign(new Error("Failed query: select * from organisations"), {
+				name: "DrizzleQueryError",
+			}),
+		);
+
+		const response = await deliver(event);
+
+		expect(response.status).toBe(500);
+		// One line, the webhook's own: the route's error line is not written beside it.
+		expect(lines).toEqual([
+			"webhook: stripe customer.subscription.updated failed: DrizzleQueryError",
+		]);
+		expect(await paying()).toEqual(before);
+		expect(stripe.requests).toHaveLength(asked);
+		// The event's id is given back, so the delivery Stripe makes next is acted on.
+		expect(await value("select count(*) from stripe_events")).toBe(0);
+		refused.mockRestore();
+		expect((await deliver(event)).status).toBe(200);
+		expect((await paying()).seats).toBe(3);
+	});
+
 	it("reads the subscription from Stripe, never from what the event says of it", async () => {
 		const { subscription } = await acmePays();
 		const event = stripeEvent("customer.subscription.updated", {
