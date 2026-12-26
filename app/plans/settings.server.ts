@@ -3,6 +3,7 @@ import { redirect } from "react-router";
 import * as z from "zod";
 
 import { paymentData } from "~/db";
+import { paymentOpen } from "~/lib/deployment";
 import { type Membership, notFound } from "~/organisations/membership.server";
 import { declined, done } from "~/organisations/outcome.server";
 import { NOT_ALLOWED } from "~/organisations/problems";
@@ -36,7 +37,16 @@ import { StripeError } from "./stripe.server";
  * Workspace settings' Plan (TS-160, decision 93): the forms that send an
  * owner to pay, change the seats paid for and open Stripe's customer portal,
  * which only an owner sends, and what the section shows of payment.
+ *
+ * All of it is there only where paying for a plan is open on the deployment
+ * (`PAYMENT_OPEN`, app/lib/deployment.ts). Where it is closed the section
+ * shows nothing of payment, each form is refused before Stripe is asked
+ * anything, and an address that names a Checkout session is the settings
+ * page's own.
  */
+
+/** What every form of the section is answered with while paying for a plan is closed. */
+export const PAYMENT_CLOSED = "Paying for a plan is not open. Nothing was changed.";
 
 export const PAYMENT_FORMS = [
 	z.object({
@@ -79,6 +89,7 @@ export async function paymentSettingsData(
 	isOwner: boolean,
 	now: Date,
 ): Promise<PaymentSettingsData | null> {
+	if (!paymentOpen(env)) return null;
 	const row = await paymentData.paymentOf(env.DB, organisation.id);
 	if (!row) return null;
 	const day = (at: Date | null) =>
@@ -115,7 +126,7 @@ export async function paymentSettingsData(
  */
 export async function checkoutReturn(request: Request, membership: Membership): Promise<void> {
 	const session = new URL(request.url).searchParams.get(CHECKOUT_PARAM);
-	if (session === null) return;
+	if (session === null || !paymentOpen(env)) return;
 	const { organisation, role, user } = membership;
 	if (role !== "owner") throw notFound();
 	let finished: boolean;
@@ -139,6 +150,8 @@ export async function paymentAction(
 	request: Request,
 	now: number,
 ) {
+	// Closed, there is nothing here for anybody, whatever their role.
+	if (!paymentOpen(env)) return declined(PAYMENT_CLOSED, 404);
 	const { organisation, role, user } = membership;
 	// Only an owner pays for the organisation, as only an owner accepts its agreement.
 	if (role !== "owner") return declined(NOT_ALLOWED, 403);

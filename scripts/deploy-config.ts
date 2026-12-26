@@ -94,6 +94,9 @@ type Variable = keyof typeof VARIABLES;
  * - The deployment's client IDs at Google and Microsoft (TS-104) go to
  *   production alone; each secret is set with `wrangler secret put`, and the
  *   provider is offered once both are there. A preview gets neither.
+ * - Whether paying for a plan is open (TS-160) is written in for production
+ *   and the previews alike, and only where it is `true`. Not set, payment is
+ *   closed, and the deploy does not ask for Stripe's two secrets.
  */
 const OPTIONAL_VARIABLES = {
 	// The company's registration with the ICO (TS-105): app/landing/operator.tsx
@@ -109,6 +112,12 @@ const OPTIONAL_VARIABLES = {
 	MICROSOFT_CLIENT_ID: {
 		is: "the Application (client) ID of production's Entra app registration",
 		valid: (value: string) => UUID.test(value),
+	},
+	// app/lib/deployment.ts, `paymentOpen`: any other value would leave payment
+	// closed without saying so, and so is refused here.
+	PAYMENT_OPEN: {
+		is: "`true`, which opens paying for a plan; leave it unset to keep payment closed",
+		valid: (value: string) => value === "true",
 	},
 };
 type OptionalVariable = keyof typeof OPTIONAL_VARIABLES;
@@ -222,6 +231,11 @@ function deploymentConfig(base: z.infer<typeof Config>, values: Values) {
 			OPERATOR_ICO_REFERENCE: values.OPERATOR_ICO_REFERENCE,
 		}),
 	};
+	// Whether paying for a plan is open (TS-160): production and the previews
+	// are told the same, so a preview shows the pages production shows.
+	const payment: Record<string, string> = values.PAYMENT_OPEN
+		? { PAYMENT_OPEN: values.PAYMENT_OPEN }
+		: {};
 	// The whole list is replaced: no value of a developer's machine is deployed.
 	// A provider's client ID goes to production alone, and only where it is set;
 	// its secret is never a variable here (TS-104).
@@ -231,29 +245,35 @@ function deploymentConfig(base: z.infer<typeof Config>, values: Values) {
 		TURNSTILE_SITE_KEY: values.TURNSTILE_SITE_KEY,
 		EMAIL_FROM: values.EMAIL_FROM,
 		...operator,
+		...payment,
 		...(values.GOOGLE_CLIENT_ID && { GOOGLE_CLIENT_ID: values.GOOGLE_CLIENT_ID }),
 		...(values.MICROSOFT_CLIENT_ID && { MICROSOFT_CLIENT_ID: values.MICROSOFT_CLIENT_ID }),
 	};
 	database.database_id = values.D1_DATABASE_ID;
 	email.allowed_sender_addresses = [values.EMAIL_FROM];
 	// Production must name its platform owners (TS-099); a preview, which shares
-	// the committed list, may not, and its console is then closed. Production
-	// must hold its key at Stripe and its webhook's secret too (TS-160): a
-	// deploy fails while either is missing, so nobody is sent to pay by a
-	// Worker that could not hear what Stripe then says.
+	// the committed list, may not, and its console is then closed. Where
+	// payment is open, production must hold its key at Stripe and its webhook's
+	// secret too (TS-160): a deploy fails while either is missing, so nobody is
+	// sent to pay by a Worker that could not hear what Stripe then says. Where
+	// payment is closed nobody is sent to pay, and neither is asked for.
 	config.secrets = {
 		required: [
 			"BETTER_AUTH_SECRET",
 			"TURNSTILE_SECRET_KEY",
 			"PLATFORM_OWNERS",
-			"STRIPE_SECRET_KEY",
-			"STRIPE_WEBHOOK_SECRET",
+			...(values.PAYMENT_OPEN ? ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"] : []),
 		],
 	};
 
 	// A preview is `<its name>-<worker>.<subdomain>.workers.dev`.
 	const hostSuffix = `-${config.name}.${values.WORKERS_DEV_SUBDOMAIN}.workers.dev`;
-	config.previews.vars = { ...config.previews.vars, PREVIEW_HOST_SUFFIX: hostSuffix, ...operator };
+	config.previews.vars = {
+		...config.previews.vars,
+		PREVIEW_HOST_SUFFIX: hostSuffix,
+		...operator,
+		...payment,
+	};
 	previewDatabase.database_id = values.D1_PREVIEW_DATABASE_ID;
 
 	const previewMigrations = {

@@ -273,6 +273,15 @@ export function seatWarning(used: number, seats: number): string | null {
 	return null;
 }
 
-/** The refusal when an invitation would take a seat there is not. */
+/** The refusal when an invitation would take a seat there is not, where an owner can pay for more. */
 export const SEATS_FULL =
 	"Every seat on this organisation's plan is taken. An owner can choose a plan with more seats in Workspace settings, or remove someone first.";
+
+/** The same refusal where paying for a plan is closed, and the console sets the seats. */
+export const SEATS_FULL_WHILE_CLOSED =
+	"Every seat on this organisation's plan is taken. Ask Timesifier for more seats, or remove someone first.";
+
+/** The refusal for this deployment, by whether paying for a plan is open on it. */
+export function seatsFull(paymentOpen: boolean): string {
+	return paymentOpen ? SEATS_FULL : SEATS_FULL_WHILE_CLOSED;
+}

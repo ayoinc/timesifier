@@ -8,6 +8,7 @@ import { Radio, RadioGroup } from "~/components/Radio";
 import { Select } from "~/components/Select";
 import { TextField } from "~/components/TextField";
 import { platformData } from "~/db";
+import { paymentOpen } from "~/lib/deployment";
 import { parseRequest } from "~/lib/validate";
 import { declined, done } from "~/organisations/outcome.server";
 import { nameOrEmail } from "~/organisations/people";
@@ -99,6 +100,8 @@ export async function loader({ params }: Route.LoaderArgs) {
 			// The seats the row sets, when it sets a number of its own rather than the plan's.
 			ownSeats: row.seats,
 		},
+		/** Whether paying for a plan is open here: while it is closed the section says nothing is paid yet. */
+		paymentOpen: paymentOpen(env),
 		/** What it holds at Stripe; null for an organisation that has never gone to pay. */
 		payment: row.stripeCustomerId
 			? {
@@ -193,7 +196,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 }
 
 export default function Organisation({ loaderData }: Route.ComponentProps) {
-	const { organisation, owners, plan, payment, support, events } = loaderData;
+	const { organisation, owners, plan, payment, paymentOpen: open, support, events } = loaderData;
 	const [changing, setChanging] = useState(false);
 	const [said, setSaid] = useState<string | null>(null);
 	const [trial, setTrial] = useState<(typeof TRIALS)[number]>(plan.trialEnds ? "until" : "none");
@@ -224,7 +227,9 @@ export default function Organisation({ loaderData }: Route.ComponentProps) {
 				lead={
 					payment?.paid
 						? "It pays for its plan: the plan and its seats are what Stripe says, and are not set here."
-						: "It does not pay for a plan: the plan, its seats and any trial are set here."
+						: open
+							? "It does not pay for a plan: the plan, its seats and any trial are set here."
+							: "Nothing is paid yet: the plan, its seats and any trial are set here."
 				}
 			>
 				<Ledger
@@ -240,7 +245,11 @@ export default function Organisation({ loaderData }: Route.ComponentProps) {
 						{plan.trialEnded && (
 							<LedgerRow
 								title="Trial ended"
-								detail="Its trial has ended, so it is on Free until it pays or a plan is set here."
+								detail={
+									open
+										? "Its trial has ended, so it is on Free until it pays or a plan is set here."
+										: "Its trial has ended, so it is on Free until a plan is set here."
+								}
 							/>
 						)}
 						{payment && (

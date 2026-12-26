@@ -31,6 +31,11 @@ export default defineConfig({
 					// (test/plans/stripe.ts).
 					STRIPE_SECRET_KEY: "sk_test_tests",
 					STRIPE_WEBHOOK_SECRET: "whsec_tests",
+					// Paying for a plan is open in the deployment under test, so every
+					// test of payment and of the pages that speak of it sees it as it
+					// is once opened. `test/plans/payment-closed.test.ts` closes it and
+					// holds what a deployment is like until then.
+					PAYMENT_OPEN: "true",
 					// The deployment under test: production, on the first host. Tests that
 					// set ENVIRONMENT to `preview` use the suffix. app/auth/hosts.ts.
 					ENVIRONMENT: "production",

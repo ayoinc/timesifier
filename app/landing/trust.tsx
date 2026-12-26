@@ -25,6 +25,22 @@ import {
  */
 export const DPA_VERSION = { date: "2026-12-25", inWords: "25 December 2026" } as const;
 
+/**
+ * The version before it, which does not name Stripe. It is the one in force
+ * on a deployment where paying for a plan is closed (`paymentOpen` in
+ * `app/lib/deployment.ts`): there no owner is asked to accept `DPA_VERSION`,
+ * and `/dpa` and `/security` list no Stripe.
+ */
+export const DPA_VERSION_BEFORE_PAYMENT = {
+	date: "2026-11-30",
+	inWords: "30 November 2026",
+} as const;
+
+/** The version of the agreement in force on a deployment, by whether paying for a plan is open on it. */
+export function dpaVersion(paymentOpen: boolean): { date: string; inWords: string } {
+	return paymentOpen ? DPA_VERSION : DPA_VERSION_BEFORE_PAYMENT;
+}
+
 /** How soon after becoming aware of a personal data breach the company tells an organisation's owners, at the latest (owner's answer 2, 23 November 2026). */
 export const BREACH_NOTICE_HOURS = 48;
 
@@ -165,14 +181,32 @@ export const SUB_PROCESSORS: readonly SubProcessor[] = [
 ];
 
 /**
+ * The sub-processors of a deployment: all of them where paying for a plan is
+ * open, and all but Stripe where it is closed, because nothing is then given
+ * to Stripe.
+ */
+export function subProcessors(paymentOpen: boolean): readonly SubProcessor[] {
+	return paymentOpen ? SUB_PROCESSORS : SUB_PROCESSORS.filter(({ id }) => id !== "stripe");
+}
+
+/** How the pages count them: "Two companies process personal data". */
+const COUNT_IN_WORDS = ["No", "One", "Two", "Three", "Four", "Five"];
+
+/** The sentence that leads the rows on /security and /dpa, with their number. */
+export function subProcessorCount(paymentOpen: boolean): string {
+	const count = subProcessors(paymentOpen).length;
+	return `${COUNT_IN_WORDS[count] ?? count} companies process personal data for Timesifier, and no others.`;
+}
+
+/**
  * The sub-processors, each with where it is, what it receives, and what binds
  * it, with its own list where it has one: the same rows on /security and /dpa.
  * The anchor of each row is its `id`.
  */
-export function SubProcessorRows() {
+export function SubProcessorRows({ paymentOpen }: { paymentOpen: boolean }) {
 	return (
 		<Rows>
-			{SUB_PROCESSORS.map((each) => (
+			{subProcessors(paymentOpen).map((each) => (
 				<Row key={each.id} term={each.name}>
 					<p id={each.id}>{each.based}. It receives:</p>
 					<ul className="mt-2 list-disc ps-6">

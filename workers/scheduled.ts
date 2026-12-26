@@ -34,7 +34,8 @@ import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
  *   and overdue invoices are reminded (TS-074, TS-078). Exports of everything
  *   7 days old are deleted, file and row (TS-126). The owners of organisations
  *   that were there before payment opened are told of it, once (TS-160,
- *   decision 94). Then the reminders of
+ *   decision 94), and only where paying for a plan is open (`PAYMENT_OPEN`):
+ *   while it is closed the duty tells nobody. Then the reminders of
  *   running timers, the deadline and weeks waiting (TS-049): the hour's pass
  *   starts here, after the duties before it.
  * - Every day at 03:17 UTC: rows past their retention are deleted: activity

@@ -1,4 +1,4 @@
-import { SEATS_FULL } from "~/plans/plans";
+import { seatsFull } from "~/plans/plans";
 
 // The words a person reads when the server refuses something they asked for
 // about an organisation. The server answers with a status and, usually, a code;
@@ -75,9 +75,6 @@ const BY_CODE = new Map([
 		"INVITATION_LIMIT_REACHED",
 		"This organisation has as many invitations waiting as it can hold. Cancel one to send another.",
 	],
-	// The plan's seats (TS-099): members and waiting invitations each take one.
-	["SEATS_FULL", SEATS_FULL],
-
 	[
 		"YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER",
 		"You are the only owner of this organisation. Make another member an owner before you leave.",
@@ -112,8 +109,13 @@ const BY_CODE = new Map([
  * A signed-in member without the permission gets 403 from most endpoints and
  * 401 from one of them. Nobody signed out reaches these pages, so both mean
  * the role does not allow it.
+ *
+ * The plan's seats (TS-099) have two sentences: what an owner can do about
+ * them depends on whether paying for a plan is open on the deployment.
  */
-export function sentenceFor({ status, code }: Refused): string {
+export function sentenceFor({ status, code }: Refused, paymentOpen: boolean): string {
+	// Members and waiting invitations each take a seat.
+	if (code === "SEATS_FULL") return seatsFull(paymentOpen);
 	const known = code === null ? undefined : BY_CODE.get(code);
 	if (known) return known;
 	if (status === 429) return TOO_MANY_ATTEMPTS;

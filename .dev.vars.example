@@ -40,3 +40,9 @@ MICROSOFT_CLIENT_SECRET=
 # variable".
 STRIPE_SECRET_KEY=
 STRIPE_WEBHOOK_SECRET=
+
+# Whether paying for a plan is open on this machine (TS-160). Not a secret:
+# it is here because this file is where a machine replaces a variable. Empty,
+# payment is closed and the pages are as they were before it was built; `true`
+# opens it. See docs/operations.md, "Opening payment".
+PAYMENT_OPEN=

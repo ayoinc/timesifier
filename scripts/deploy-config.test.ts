@@ -200,14 +200,10 @@ describe("scripts/deploy-config.ts, the check before every deploy", () => {
 	});
 });
 
-/** What a deploy to production must find among the Worker's secrets. */
-const PRODUCTION_SECRETS = [
-	"BETTER_AUTH_SECRET",
-	"TURNSTILE_SECRET_KEY",
-	"PLATFORM_OWNERS",
-	"STRIPE_SECRET_KEY",
-	"STRIPE_WEBHOOK_SECRET",
-];
+/** What a deploy to production must find among the Worker's secrets while paying for a plan is closed. */
+const PRODUCTION_SECRETS = ["BETTER_AUTH_SECRET", "TURNSTILE_SECRET_KEY", "PLATFORM_OWNERS"];
+/** And where it is open (TS-160): its key at Stripe and its webhook's secret too. */
+const PAYMENT_SECRETS = ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"];
 
 describe("scripts/deploy-config.ts --write", () => {
 	it("writes the deployment's values into the configuration and leaves the rest as it was", () => {
@@ -270,23 +266,54 @@ describe("scripts/deploy-config.ts --write", () => {
 			},
 		});
 		// Still what stops a deploy whose Worker has no secrets; production also
-		// needs its platform owners (TS-099), and its key at Stripe with its
-		// webhook's secret (TS-160).
+		// needs its platform owners (TS-099). Paying for a plan is closed, so
+		// nothing of Stripe's is asked for.
 		expect(written.secrets).toEqual({
-			required: [
-				"BETTER_AUTH_SECRET",
-				"TURNSTILE_SECRET_KEY",
-				"PLATFORM_OWNERS",
-				"STRIPE_SECRET_KEY",
-				"STRIPE_WEBHOOK_SECRET",
-			],
+			required: ["BETTER_AUTH_SECRET", "TURNSTILE_SECRET_KEY", "PLATFORM_OWNERS"],
 		});
 		// Nothing of Stripe's is written into the configuration: both are secrets.
 		expect(written.vars.STRIPE_SECRET_KEY).toBeUndefined();
 		expect(written.vars.STRIPE_WEBHOOK_SECRET).toBeUndefined();
 		expect(written.previews.vars.STRIPE_SECRET_KEY).toBeUndefined();
+		// And the switch is not written while it is not set: the Worker reads that as closed.
+		expect(written.vars).not.toHaveProperty("PAYMENT_OPEN");
+		expect(written.previews.vars).not.toHaveProperty("PAYMENT_OPEN");
 		expect(written.workers_dev).toBe(false);
 	});
+
+	it("opens paying for a plan only where PAYMENT_OPEN is true, and then requires Stripe's two secrets (TS-160)", () => {
+		const directory = checkout();
+
+		const { status } = deployConfig({ ...SETTINGS, PAYMENT_OPEN: "true" }, "--write", directory);
+		const written = readJsonc(join(directory, "wrangler.jsonc"));
+
+		expect(status).toBe(0);
+		// Production and the previews are told the same.
+		expect(written.vars.PAYMENT_OPEN).toBe("true");
+		expect(written.previews.vars.PAYMENT_OPEN).toBe("true");
+		// A deploy now fails while either secret is missing.
+		expect(written.secrets).toEqual({ required: [...PRODUCTION_SECRETS, ...PAYMENT_SECRETS] });
+		expect(written.vars.STRIPE_SECRET_KEY).toBeUndefined();
+		expect(written.vars.STRIPE_WEBHOOK_SECRET).toBeUndefined();
+	});
+
+	it.each(["false", "1", "yes", "TRUE", " true"])(
+		"refuses a PAYMENT_OPEN of %j, which would leave payment closed without saying so",
+		(value) => {
+			const directory = checkout();
+			const before = readFileSync(join(directory, "wrangler.jsonc"), "utf8");
+
+			const { status, problems } = deployConfig(
+				{ ...SETTINGS, PAYMENT_OPEN: value },
+				"--write",
+				directory,
+			);
+
+			expect(status).toBe(1);
+			expect(problems.join("\n")).toContain("PAYMENT_OPEN: the variable is not valid.");
+			expect(readFileSync(join(directory, "wrangler.jsonc"), "utf8")).toBe(before);
+		},
+	);
 
 	it("writes the company's ICO reference beside its other details only when it is set", () => {
 		const without = checkout();
@@ -390,6 +417,8 @@ describe("the committed wrangler.jsonc belongs to no deployment", () => {
 			// No key at Stripe, so nobody is sent to pay (TS-160).
 			STRIPE_SECRET_KEY: "",
 			STRIPE_WEBHOOK_SECRET: "",
+			// And paying for a plan is closed until a deployment opens it.
+			PAYMENT_OPEN: "",
 		});
 		expect(config.previews.vars.PREVIEW_HOST_SUFFIX).toBeUndefined();
 		expect(config.send_email).toEqual([{ name: "EMAIL" }]);

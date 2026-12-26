@@ -35,13 +35,21 @@ const SETUP = /auth\.setup\.ts/;
 // writes for another test, which then fails with a 500. They run after every
 // other Chromium test, one at a time.
 const SEEDS_THE_DATABASE =
-	/[\\/](?:capacity|dpa-acceptance|export-everything|ledger-row|onboarding|people|plan-payment|projects-search|reports|retention|sweep-rest|time-share|usual-and-owed|zz-component-shots|zz-fixes-shots)\.spec\.ts$/;
+	/[\\/](?:capacity|dpa-acceptance|export-everything|ledger-row|onboarding|payment-closed|people|projects-search|reports|retention|sweep-rest|time-share|usual-and-owed|zz-component-shots|zz-fixes-shots)\.spec\.ts$/;
 // The tests of company sign-in (TS-104): the pages as they are where the
 // deployment has a client at Google and at Microsoft. They run against a server
 // of their own that has both, so "Sign in with Google" and "Sign in with
 // Microsoft" stand on its sign-in page and on no other server's.
 const NEEDS_PROVIDERS = /[\\/]company-sign-in\.spec\.ts$/;
-// The server is given no key of Stripe's, and the build copies none from a
+// The tests of paying for a plan (TS-160): Workspace settings as they are where
+// the deployment has opened payment (`PAYMENT_OPEN`, docs/operations.md). The
+// first server is a deployment as every one starts, with payment closed, and
+// e2e/payment-closed.spec.ts holds what an owner sees there; these run against
+// the second server, which has it open. They write to that server's database
+// from outside, so they run one at a time and never beside the tests of
+// company sign-in: after them in one pass, and in the seeding pass of a shard.
+const NEEDS_PAYMENT = /[\\/]plan-payment\.spec\.ts$/;
+// Neither server is given a key of Stripe's, and the build copies none from a
 // checkout's `.dev.vars` (only the secrets wrangler.jsonc declares), so no
 // browser test can reach Stripe: e2e/plan-payment.spec.ts holds that.
 // What the server under test is given. None of it is a secret: the first signs
@@ -97,16 +105,18 @@ const SERVE = ["pnpm db:migrate:local", `pnpm exec vite preview --port ${PORT} -
 // runs everything but the seeding tests, and keeps its build; E2E_PASS=seeded then
 // runs the seeding tests alone, one at a time, after a setup of their own, and
 // removes the build. Without E2E_PASS, as on a developer's machine, everything
-// runs in one pass, the seeding tests after every other Chromium test.
+// runs in one pass, the seeding tests after every other Chromium test. The tests
+// of paying for a plan seed the second server's database, and go the same way.
 const PASS = process.env.E2E_PASS;
 if (PASS !== undefined && PASS !== "first" && PASS !== "seeded") {
 	throw new Error(`E2E_PASS is "first", "seeded" or unset, not "${PASS}".`);
 }
 const SEEDED_PROJECT = "chromium-seeded";
+const PAYMENT_PROJECT = "payment";
 /** Whether a project runs in this pass. The setup runs in both. */
 function inThisPass(project: string): boolean {
 	if (PASS === undefined || project === "setup") return true;
-	return (project === SEEDED_PROJECT) === (PASS === "seeded");
+	return (project === SEEDED_PROJECT || project === PAYMENT_PROJECT) === (PASS === "seeded");
 }
 
 // Clients at Google and Microsoft that exist nowhere (TS-104). No test follows
@@ -125,14 +135,17 @@ const PROVIDERS_STATE = ".wrangler/state-providers";
 // starts the servers in order, each when the one before answers), with
 // Wrangler rather than `vite preview`, which reads its variables from the one
 // build/server/.dev.vars both would share. `--var` sets the clients for this
-// server alone; the .dev.vars it also reads holds none of them.
+// server alone, and opens paying for a plan on it (TS-160); the .dev.vars it
+// also reads holds none of them.
 const START_PROVIDERS_SERVER = [
 	`pnpm exec wrangler d1 migrations apply DB --local --persist-to ${PROVIDERS_STATE}`,
 	[
 		"pnpm exec wrangler dev --config build/server/wrangler.json",
 		`--ip localhost --port ${PROVIDERS_PORT} --persist-to ${PROVIDERS_STATE}`,
 		"--show-interactive-dev-session=false --log-level warn",
-		...Object.entries(PROVIDER_CLIENTS).map(([name, value]) => `--var ${name}:${value}`),
+		...Object.entries({ ...PROVIDER_CLIENTS, PAYMENT_OPEN: "true" }).map(
+			([name, value]) => `--var ${name}:${value}`,
+		),
 	].join(" "),
 ].join(" && ");
 
@@ -163,7 +176,7 @@ export default defineConfig({
 			// A test of signing in starts without one: `SIGNED_OUT` in e2e/auth.ts.
 			// The session cookie is `Secure`; Chromium keeps one on http://localhost.
 			name: "chromium",
-			testIgnore: [IOS_ONLY, SEEDS_THE_DATABASE, NEEDS_PROVIDERS],
+			testIgnore: [IOS_ONLY, SEEDS_THE_DATABASE, NEEDS_PROVIDERS, NEEDS_PAYMENT],
 			dependencies: ["setup"],
 			use: { ...devices["Desktop Chrome"], storageState: SIGNED_IN },
 		},
@@ -180,6 +193,17 @@ export default defineConfig({
 			// Microsoft. Each test signs its own people in.
 			name: "providers",
 			testMatch: NEEDS_PROVIDERS,
+			use: { ...devices["Desktop Chrome"], baseURL: PROVIDERS_ORIGIN },
+		},
+		{
+			// Paying for a plan (TS-160), against the same server, which has payment
+			// open. Each test signs its own people in, and seeds that server's
+			// database from outside: one at a time, once nothing else is using it.
+			// In the seeding pass the tests of company sign-in have already run.
+			name: PAYMENT_PROJECT,
+			testMatch: NEEDS_PAYMENT,
+			dependencies: PASS === "seeded" ? [] : ["providers"],
+			workers: 1,
 			use: { ...devices["Desktop Chrome"], baseURL: PROVIDERS_ORIGIN },
 		},
 		{
@@ -213,18 +237,15 @@ export default defineConfig({
 			stdout: process.env.CI ? "pipe" : "ignore",
 			stderr: "pipe",
 		},
-		// The seeding pass has no test of company sign-in, so it starts no second server.
-		...(PASS === "seeded"
-			? []
-			: [
-					{
-						command: START_PROVIDERS_SERVER,
-						url: PROVIDERS_ORIGIN,
-						reuseExistingServer: false,
-						timeout: 120_000,
-						stdout: process.env.CI ? ("pipe" as const) : ("ignore" as const),
-						stderr: "pipe" as const,
-					},
-				]),
+		// Both passes use it: the first for company sign-in, the seeding pass for
+		// paying for a plan.
+		{
+			command: START_PROVIDERS_SERVER,
+			url: PROVIDERS_ORIGIN,
+			reuseExistingServer: false,
+			timeout: 120_000,
+			stdout: process.env.CI ? "pipe" : "ignore",
+			stderr: "pipe",
+		},
 	],
 });

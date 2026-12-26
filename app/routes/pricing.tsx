@@ -13,6 +13,7 @@ import {
 	rootOrigin,
 	TERMS_PATH,
 } from "~/landing/Site";
+import { paymentOpen } from "~/lib/deployment";
 import {
 	chargeInWords,
 	NOTICE_DAYS,
@@ -34,19 +35,30 @@ import type { Route } from "./+types/pricing";
 // notice `TRIAL_DAYS` and `NOTICE_DAYS`: the page names no number of its own.
 // The plans differ in the people they hold, never in what they can do, so
 // every capability on the features page is on every plan.
+//
+// The page has two states, by `PAYMENT_OPEN` (app/lib/deployment.ts). Where
+// paying for a plan is closed it says what it said before payment was built:
+// free until payment opens, and what it will then cost. Where it is open it
+// says how an organisation pays.
 
-export function meta({ matches }: Route.MetaArgs) {
+export function meta({ matches, loaderData }: Route.MetaArgs) {
 	return pageMeta({
 		origin: rootOrigin(matches),
 		path: PRICING_PATH,
 		title: "Pricing · Timesifier",
-		description: `Free for up to 5 people, Team for 25 and Business for 100, priced a person a month in pounds${VAT_WORDS.description} A new organisation tries ${PLAN_DETAILS[TRIAL_PLAN].label} for ${TRIAL_DAYS} days with no card.`,
+		description: loaderData?.paymentOpen
+			? `Free for up to 5 people, Team for 25 and Business for 100, priced a person a month in pounds${VAT_WORDS.description} A new organisation tries ${PLAN_DETAILS[TRIAL_PLAN].label} for ${TRIAL_DAYS} days with no card.`
+			: "Timesifier is free until payment opens. Then Free for up to 5 people, Team for 25 and Business for 100, priced a person a month in pounds, excluding VAT.",
 	});
 }
 
-/** The company that runs this deployment, which the foot names, and the providers it offers. */
+/** The company that runs this deployment, which the foot names, the providers it offers, and whether paying for a plan is open on it. */
 export function loader() {
-	return { operator: deploymentOperator(env), providers: configuredProviders(env) };
+	return {
+		operator: deploymentOperator(env),
+		providers: configuredProviders(env),
+		paymentOpen: paymentOpen(env),
+	};
 }
 
 /** How the list names each provider a person may sign in with. */
@@ -80,18 +92,27 @@ function companySignIn(providers: readonly Provider[]) {
 	};
 }
 
-export default function Pricing({ loaderData: { operator, providers } }: Route.ComponentProps) {
+export default function Pricing({
+	loaderData: { operator, providers, paymentOpen: open },
+}: Route.ComponentProps) {
 	const companySignInWords = companySignIn(providers);
 
 	return (
 		<BuyerPage
 			path={PRICING_PATH}
-			title="One price a person a month."
+			title={open ? "One price a person a month." : "Free until payment opens."}
 			lead={
-				<p>
-					An organisation pays by the number of people it holds. Every plan has everything
-					Timesifier does. {VAT_WORDS.prices}
-				</p>
+				open ? (
+					<p>
+						An organisation pays by the number of people it holds. Every plan has everything
+						Timesifier does. {VAT_WORDS.prices}
+					</p>
+				) : (
+					<p>
+						Then one price a person a month, by the number of people an organisation holds. Every
+						plan has everything Timesifier does. Prices are in pounds sterling and exclude VAT.
+					</p>
+				)
 			}
 			operator={operator}
 		>
@@ -128,26 +149,42 @@ export default function Pricing({ loaderData: { operator, providers } }: Route.C
 						);
 					})}
 				</ul>
-				<p className="mt-6 text-body-medium text-on-surface-variant">
-					{VAT_WORDS.note} A person is anyone the organisation holds: its members, and the people
-					invited who have not yet joined. Billed yearly, a plan is paid for twelve months at once:{" "}
-					{PAID_PLANS.map(
-						(plan) => `${PLAN_DETAILS[plan].label} is ${chargeInWords(plan, "yearly")}`,
-					).join(" and ")}
-					.
-				</p>
+				{open ? (
+					<p className="mt-6 text-body-medium text-on-surface-variant">
+						{VAT_WORDS.note} A person is anyone the organisation holds: its members, and the people
+						invited who have not yet joined. Billed yearly, a plan is paid for twelve months at
+						once:{" "}
+						{PAID_PLANS.map(
+							(plan) => `${PLAN_DETAILS[plan].label} is ${chargeInWords(plan, "yearly")}`,
+						).join(" and ")}
+						.
+					</p>
+				) : (
+					<p className="mt-6 text-body-medium text-on-surface-variant">
+						Excluding VAT, which is added at the rate in force. A person is anyone the organisation
+						holds: its members, and the people invited who have not yet joined.
+					</p>
+				)}
 			</section>
 
 			<section aria-labelledby="until-heading" className="border-t border-outline-variant">
 				<div className={SECTION}>
-					<SectionHead id="until-heading" title="No card to start.">
-						A new organisation tries {PLAN_DETAILS[TRIAL_PLAN].label} for {TRIAL_DAYS} days, and no
-						card is asked for. An owner chooses a plan in Workspace settings and pays by card on
-						Stripe's pages. Each organisation is told at least {NOTICE_DAYS} days before its first
-						charge: one that chooses a plan sooner pays nothing until those days have passed.
-						Without a paid plan an organisation is on {PLAN_DETAILS.free.label}, and nothing it
-						holds is deleted.
-					</SectionHead>
+					{open ? (
+						<SectionHead id="until-heading" title="No card to start.">
+							A new organisation tries {PLAN_DETAILS[TRIAL_PLAN].label} for {TRIAL_DAYS} days, and
+							no card is asked for. An owner chooses a plan in Workspace settings and pays by card
+							on Stripe's pages. Each organisation is told at least {NOTICE_DAYS} days before its
+							first charge: one that chooses a plan sooner pays nothing until those days have
+							passed. Without a paid plan an organisation is on {PLAN_DETAILS.free.label}, and
+							nothing it holds is deleted.
+						</SectionHead>
+					) : (
+						<SectionHead id="until-heading" title="Nothing to pay today.">
+							Timesifier is free for every organisation until payment opens. Each organisation is
+							told at least {NOTICE_DAYS} days before its first charge, and nothing is charged for
+							the time before it.
+						</SectionHead>
+					)}
 					<p className="mt-8 text-body-large">
 						<a href={`${TERMS_PATH}#price`} className={`${LINK} inline-flex min-h-11 items-center`}>
 							The terms say the same

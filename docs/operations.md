@@ -1,6 +1,6 @@
 # Operations
 
-What watches Timesifier in production, and the steps the owner takes to set up what the code cannot (TS-107, decision 61). Alerts go to the platform owner's address: the one listed first in the deployment's `PLATFORM_OWNERS` setting, since the owner named no other. The last section is how the database is restored (TS-163).
+What watches Timesifier in production, and the steps the owner takes to set up what the code cannot (TS-107, decision 61). Alerts go to the platform owner's address: the one listed first in the deployment's `PLATFORM_OWNERS` setting, since the owner named no other. "Opening payment" is the switch that opens paying for a plan (TS-160). The last section is how the database is restored (TS-163).
 
 ## What watches what
 
@@ -86,6 +86,58 @@ dig +dnssec timesifier.com @1.1.1.1                                 # once the D
 ```
 
 **Warning.** Do not disable DNSSEC in Cloudflare while a DS is at the registrar, or the domain stops resolving. Remove the DS at Namecheap first and wait out its TTL.
+
+## Opening payment
+
+Paying for a plan (TS-160) is built, and closed until the owner opens it. One Worker variable decides: `PAYMENT_OPEN`. Payment is open where its value is exactly `true`, and closed where it is anything else or not set, which is how every deployment starts (`paymentOpen` in `app/lib/deployment.ts`; decision 95).
+
+### While it is closed
+
+A signed-in person sees what they saw before payment was built.
+
+| Where                                   | Closed                                                                                                                                        | Open                                                                                                       |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Workspace settings, Plan                | "Plans are set by Timesifier. Ask us for more seats." No Choose a plan, Change seats or Manage payment                                        | An owner chooses a plan and its seats, and pays on Stripe's pages                                          |
+| The three payment forms, posted anyway  | 404, before Stripe is asked anything                                                                                                          | Checkout, the seats and the portal                                                                         |
+| The email and bell notice to owners     | Not sent: the hourly duty tells nobody, and marks nobody as told                                                                              | Sent once to each owner of an organisation that was there                                                  |
+| The data processing agreement           | The version of 30 November 2026, without Stripe. Nobody is asked to accept another                                                            | The version of 25 December 2026, with Stripe. An owner whose organisation holds an older one is asked once |
+| A new organisation                      | On Free, no trial, as before                                                                                                                  | On a 14-day trial of Team                                                                                  |
+| My account, Notifications               | No "Paying for a plan"                                                                                                                        | "Paying for a plan" for owners                                                                             |
+| `/pricing` and the terms' Price section | "Free until payment opens"                                                                                                                    | How an organisation pays                                                                                   |
+| `/security`, `/dpa` and `/privacy`      | Two sub-processors, Cloudflare and Google. No word of Stripe                                                                                  | Three, with Stripe                                                                                         |
+| `/api/stripe/webhook`                   | Live. A signed event about a customer no organisation holds is answered 200 and changes nothing. With no webhook secret set the answer is 404 | Live                                                                                                       |
+| A deploy                                | Does not ask for Stripe's two secrets                                                                                                         | Fails unless `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are set on the Worker                         |
+
+The migrations run either way. They add columns and one table that nothing reads while payment is closed, and `0053_payment` marks every organisation there is as one that was there before payment opened. An organisation made while payment is closed is marked the same way when it is made, so its owners are told too when payment opens.
+
+### Before opening
+
+1. The live Stripe account is activated and holds the four prices at the lookup keys `timesifier_{team,business}_{monthly,yearly}`, with the amounts of `PRICES` (`app/plans/plans.ts`). Checkout refuses a price that differs.
+2. The production Worker holds both secrets: `pnpm exec wrangler secret list` names `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`. `docs/security.md`, "Every secret and variable", says what each is and how it is set.
+3. The live webhook endpoint at `https://<APP_HOST>/api/stripe/webhook` sends the five events that row names.
+4. The owner has read what owners will be sent (`paymentOpened` in `app/notifications/words.ts`) and `/dpa` as it will stand. Opening sends the notice within the hour, and it is not unsent.
+
+### Opening it
+
+1. Set the repository variable: `gh variable set PAYMENT_OPEN --body true --repo ayoinc/timesifier`. Only `true` is taken: the pipeline refuses any other value by name rather than leave payment closed without saying so.
+2. Deploy: merge the next pull request to `main`, or re-run the last run of `ci` on `main` from the Actions tab. `scripts/deploy-config.ts` writes the variable into production's and the previews' configuration, and requires the two secrets.
+3. Check, signed out: `/pricing` no longer says "Free until payment opens", and `/security` lists Stripe.
+4. Check, as an owner of a test organisation: Workspace settings, Plan, names the day from which a plan can be chosen, 30 days after the notice.
+
+From then: within the hour the owners of every organisation that was there are told once, in the bell and by email; each is asked once, in Workspace settings, to accept the new version of the agreement; none can be sent to Stripe for 30 days after its notice; and an organisation made from then on starts on a trial and may pay at once.
+
+On a developer's machine, `PAYMENT_OPEN=true` in `.dev.vars` opens it, with a sandbox key beside it (`.dev.vars.example`).
+
+### Closing it again
+
+Delete the variable (`gh variable delete PAYMENT_OPEN --repo ayoinc/timesifier`) and deploy. The pages, the forms and the notice go back to closed. It does not undo what opening did:
+
+- A notice that was sent stays sent, and its 30 days go on counting.
+- An organisation that accepted the newer agreement keeps it, and is not asked to accept the older.
+- An organisation that pays goes on paying: its subscription is Stripe's, and the webhook still takes Stripe's events about it, so a cancellation or a failed payment still reaches it. Its owner cannot open the portal or change the seats from Workspace settings while payment is closed; cancel or change such a subscription in the Stripe Dashboard.
+- A trial that had started runs to its end.
+
+So close it only before anybody pays, or with a plan for those who do.
 
 ## Restoring the database
 

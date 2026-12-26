@@ -17,12 +17,14 @@ import {
 } from "~/landing/Site";
 import {
 	BREACH_NOTICE_HOURS,
-	DPA_VERSION,
+	dpaVersion,
 	SUB_PROCESSOR_NOTICE_DAYS,
 	SubProcessorRows,
+	subProcessorCount,
 	TIME_TRAVEL_DAYS,
 	WhereItIsKept,
 } from "~/landing/trust";
+import { paymentOpen } from "~/lib/deployment";
 import { SUPPORT_HOURS } from "~/platform/limits";
 
 import type { Route } from "./+types/dpa";
@@ -46,12 +48,16 @@ export function meta({ matches }: Route.MetaArgs) {
 	});
 }
 
-/** The company that runs this deployment, which is the processor, from its settings. */
+/**
+ * The company that runs this deployment, which is the processor, from its
+ * settings, and whether paying for a plan is open on it: where it is closed
+ * the agreement is the version before Stripe, word for word.
+ */
 export function loader() {
-	return { operator: deploymentOperator(env) };
+	return { operator: deploymentOperator(env), paymentOpen: paymentOpen(env) };
 }
 
-/** When the agreement was first published (TS-105); `DPA_VERSION` is the version in force. */
+/** When the agreement was first published (TS-105); `dpaVersion` gives the version in force. */
 const FIRST = { date: "2026-11-23", inWords: "23 November 2026" };
 
 /** The data an organisation controls: the rows of "What is stored" under its headings. */
@@ -59,12 +65,13 @@ const PROCESSED = STORED.filter(({ heading }) =>
 	(PROCESSED_FOR_ORGANISATIONS as readonly string[]).includes(heading),
 ).flatMap(({ rows }) => rows.map(({ term }) => term));
 
-export default function Dpa({ loaderData: { operator } }: Route.ComponentProps) {
+export default function Dpa({ loaderData: { operator, paymentOpen: open } }: Route.ComponentProps) {
+	const version = dpaVersion(open);
 	return (
 		<Document
 			path={DPA_PATH}
 			title="Data processing agreement"
-			version={DPA_VERSION}
+			version={version}
 			first={FIRST}
 			lead="The terms on which Timesifier processes the personal data in an organisation for that organisation, as Article 28 of the UK GDPR requires: what is processed, why and for how long, what Timesifier undertakes, who else handles the data, and what happens at the end."
 			operator={operator}
@@ -82,7 +89,7 @@ export default function Dpa({ loaderData: { operator } }: Route.ComponentProps) 
 					. An owner accepts it for their organisation when they create the organisation, or, for an
 					organisation made before it, once in Workspace settings. The organisation keeps which
 					version was accepted, by whom and when, and the activity log records it. This is the
-					version of {DPA_VERSION.inWords}.
+					version of {version.inWords}.
 				</p>
 				<p>
 					A copy signed by the company is available on request, from{" "}
@@ -101,10 +108,11 @@ export default function Dpa({ loaderData: { operator } }: Route.ComponentProps) 
 					</Row>
 					<Row term="Nature and purpose">
 						Keeping, showing and adding up that data in the organisation's workspace; sending the
-						emails the organisation asks for, such as invitations, invoices and estimates; the
-						exports, webhooks and calendar feeds it sets up; and taking the payment for the plan an
-						owner chooses. Nothing else: the data is not sold, used for advertising, or used to
-						train anything.
+						emails the organisation asks for, such as invitations, invoices and estimates;{" "}
+						{open
+							? "the exports, webhooks and calendar feeds it sets up; and taking the payment for the plan an owner chooses."
+							: "and the exports, webhooks and calendar feeds it sets up."}{" "}
+						Nothing else: the data is not sold, used for advertising, or used to train anything.
 					</Row>
 					<Row term="Duration">
 						For as long as the organisation exists. Each thing is kept until it is deleted, by the
@@ -198,10 +206,11 @@ export default function Dpa({ loaderData: { operator } }: Route.ComponentProps) 
 						The organisation authorises the sub-processors listed below. The company tells every
 						organisation's owners by email at least {SUB_PROCESSOR_NOTICE_DAYS} days before a new
 						one starts. An organisation that objects within that time may download its data and
-						delete the organisation before the new one starts. The company binds Cloudflare and
-						Stripe by contract to the same obligations as this agreement. Google hosts the company's
-						mailbox under its consumer terms, with no processing agreement. The company answers to
-						the organisation for all three. <Cites>Article 28(2), 28(3)(d) and 28(4)</Cites>
+						delete the organisation before the new one starts. The company binds{" "}
+						{open ? "Cloudflare and Stripe" : "Cloudflare"} by contract to the same obligations as
+						this agreement. Google hosts the company's mailbox under its consumer terms, with no
+						processing agreement. The company answers to the organisation for{" "}
+						{open ? "all three" : "both"}. <Cites>Article 28(2), 28(3)(d) and 28(4)</Cites>
 					</Row>
 					<Row term="People's rights">
 						The organisation's owners and admins can download its data and delete it in Timesifier,
@@ -244,8 +253,8 @@ export default function Dpa({ loaderData: { operator } }: Route.ComponentProps) 
 			</DocumentSection>
 
 			<DocumentSection id="sub-processors" title="Sub-processors">
-				<p>Three companies process personal data for Timesifier, and no others.</p>
-				<SubProcessorRows />
+				<p>{subProcessorCount(open)}</p>
+				<SubProcessorRows paymentOpen={open} />
 			</DocumentSection>
 
 			<DocumentSection id="transfers" title="Where the data is, and transfers">
@@ -262,13 +271,18 @@ export default function Dpa({ loaderData: { operator } }: Route.ComponentProps) 
 						Framework
 					</a>
 					. No agreement covers the mail's transfer to Google, which hosts the company's mailbox in
-					Gmail under its consumer terms. What Stripe is given of a payment may be handled by its
-					group outside the UK and the EU, in the United States among other places, on the transfer
-					terms of{" "}
-					<a href={OUTSIDE_LINKS.stripeDpa.href} className={LINK}>
-						Stripe's data processing agreement
-					</a>
-					.
+					Gmail under its consumer terms.
+					{open && (
+						<>
+							{" "}
+							What Stripe is given of a payment may be handled by its group outside the UK and the
+							EU, in the United States among other places, on the transfer terms of{" "}
+							<a href={OUTSIDE_LINKS.stripeDpa.href} className={LINK}>
+								Stripe's data processing agreement
+							</a>
+							.
+						</>
+					)}
 				</p>
 			</DocumentSection>
 

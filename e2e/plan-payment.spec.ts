@@ -20,6 +20,10 @@ import { createOrganisation } from "./organisation";
 // Checkout; an admin of the same organisation reads how the plan stands and
 // is shown no form. Every view is scanned, at both widths and in both schemes.
 //
+// This is a deployment that has opened payment (`PAYMENT_OPEN`): the tests run
+// against the second server of playwright.config.ts, which has, and seed its
+// database. `payment-closed.spec.ts` holds the first server, where it is closed.
+//
 // Stripe is never reached. The server under test holds no key of Stripe's
 // (playwright.config.ts gives it none, and the build copies only the secrets
 // wrangler.jsonc declares), so the Worker's own answer to the form is its
@@ -42,6 +46,9 @@ const SHOTS = process.env.TS160_SHOTS;
 /** Where the stand-in for the Worker's answer sends the browser: no session of Stripe's. */
 const CHECKOUT = "https://checkout.stripe.com/c/pay/cs_test_browserTestsOnly";
 
+/** Where the second server keeps its database (`PROVIDERS_STATE` in playwright.config.ts). */
+const STATE = ".wrangler/state-providers";
+
 /**
  * Runs SQL against the database the test server uses. Two workers writing at
  * once find it locked, so a refused write is tried again.
@@ -51,7 +58,19 @@ function sql(command: string): string {
 		try {
 			return execFileSync(
 				"pnpm",
-				["exec", "wrangler", "d1", "execute", "DB", "--local", "--json", "--command", command],
+				[
+					"exec",
+					"wrangler",
+					"d1",
+					"execute",
+					"DB",
+					"--local",
+					"--persist-to",
+					STATE,
+					"--json",
+					"--command",
+					command,
+				],
 				{ encoding: "utf8", stdio: "pipe" },
 			);
 		} catch (error) {

@@ -1062,9 +1062,12 @@ function PlanSection({
 			id="plan"
 			heading="Plan"
 			lead={
-				payment?.canPay
-					? "You choose the plan and its seats here, and pay on Stripe's pages."
-					: "An owner chooses the plan and its seats, and pays for them."
+				// Without `payment`, paying for a plan is closed on this deployment.
+				!payment
+					? "Plans are set by Timesifier. Ask us for more seats."
+					: payment.canPay
+						? "You choose the plan and its seats here, and pay on Stripe's pages."
+						: "An owner chooses the plan and its seats, and pays for them."
 			}
 			className="max-w-200"
 		>
@@ -1076,7 +1079,9 @@ function PlanSection({
 								title={plan.label}
 								detail={
 									plan.trialEndsOn
-										? `A trial, until ${plan.trialEndsOn}. Without a paid plan the organisation is then on Free, and nothing is deleted.`
+										? payment
+											? `A trial, until ${plan.trialEndsOn}. Without a paid plan the organisation is then on Free, and nothing is deleted.`
+											: `A trial, until ${plan.trialEndsOn}.`
 										: plan.trialEnded
 											? "The trial has ended, so the organisation is now on Free."
 											: payment

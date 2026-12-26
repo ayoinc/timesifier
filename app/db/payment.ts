@@ -158,6 +158,23 @@ export async function releaseStripeEvent(database: D1Database, eventId: string):
 	await drizzle(database).delete(stripeEvents).where(eq(stripeEvents.id, eventId));
 }
 
+/**
+ * Marks an organisation made while paying for a plan was closed as one that
+ * was there before payment opened, as migration 0053 marked those of its day:
+ * it accepted the agreement that does not name Stripe, so its owners are told
+ * when payment opens and Stripe waits for their notice to run.
+ */
+export async function markThereBeforePayment(
+	database: D1Database,
+	organisationId: string,
+	now: Date,
+): Promise<void> {
+	await drizzle(database)
+		.update(organisations)
+		.set({ paymentNoticeAt: now })
+		.where(and(eq(organisations.id, organisationId), isNull(organisations.paymentNoticeAt)));
+}
+
 /** An organisation whose owners are to be told that payment has opened. */
 export interface PaymentNoticeDue {
 	id: string;
