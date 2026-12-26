@@ -167,6 +167,7 @@ for (const viewport of [COMPACT, WIDE]) {
 				"Pricing",
 				"Integrations",
 				"API docs",
+				"Help",
 				"Contact",
 				"Status",
 			]);
