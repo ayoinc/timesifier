@@ -457,6 +457,16 @@ describe("a member of one organisation asking for another organisation's address
 				shortNotice: "refused",
 			},
 		},
+		// Paying (TS-160): a stranger would send another organisation to Checkout,
+		// change the seats it pays for, or open its customer's portal at Stripe.
+		// None reaches Stripe: the tests reach no network, and a request made of
+		// it would fail the test (test/siteverify.ts).
+		{
+			id: "routes/app/settings",
+			fields: { intent: "checkout", plan: "team", interval: "monthly" },
+		},
+		{ id: "routes/app/settings", fields: { intent: "seats", seats: "25" } },
+		{ id: "routes/app/settings", fields: { intent: "manage-payment" } },
 		{ id: "routes/app/sign-in-settings", fields: { intent: "policy", policy: "google" } },
 		{ id: "routes/app/sign-in-settings", fields: { intent: "check-domain", domainId: "d-1" } },
 		{
@@ -487,8 +497,31 @@ describe("a member of one organisation asking for another organisation's address
 			expect(await value("select sign_in_policy from organisations where slug = ?", THEIRS)).toBe(
 				"any",
 			);
+			// Nothing of payment either (TS-160): no customer, no subscription.
+			expect(
+				await value(
+					"select count(*) from organisations where stripe_customer_id is not null or stripe_subscription_id is not null",
+				),
+			).toBe(0);
 		},
 	);
+
+	// The address Stripe's Checkout sends an owner back to (TS-160): the
+	// settings page with a session's id. At another organisation's address it
+	// is the same 404, and the session is never asked of Stripe.
+	it("the way back from Checkout, at another organisation's address, is 404", async () => {
+		await twoOrganisations();
+		const back = "/app/acme/settings?checkout=cs_test_a1b2c3";
+
+		for (const ask of [open, openData]) {
+			const theirs = await ask(back, grace);
+			const nobodys = await ask(inNobodys(back), grace);
+			expect(theirs.status).toBe(404);
+			expect(nobodys.status).toBe(404);
+			expect(await said(theirs, THEIRS)).toBe(await said(nobodys, NOBODYS));
+		}
+		expect(await value("select plan from organisations where slug = ?", THEIRS)).toBe("free");
+	});
 
 	it("is 404 for a person who belongs to no organisation at all", async () => {
 		await twoOrganisations();

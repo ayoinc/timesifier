@@ -7,9 +7,9 @@ import { Button } from "~/components/Button";
 import { Radio, RadioGroup } from "~/components/Radio";
 import { TextField } from "~/components/TextField";
 import { DPA_PATH, TERMS_PATH } from "~/landing/Site";
-import { DPA_VERSION } from "~/landing/trust";
 import { parseRequest } from "~/lib/validate";
 import { createOrganisation, listOrganisations } from "~/organisations/api.server";
+import { dpaVersionInForce } from "~/organisations/dpa.server";
 import { NAME_MAX_LENGTH, Name, nameProblem } from "~/organisations/name";
 import { refused, unavailable } from "~/organisations/outcome.server";
 import {
@@ -61,7 +61,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 				? { to: organisationPath(only.slug), label: `Back to ${only.name}` }
 				: { to: APP_PATH, label: "Back to your organisations" },
 		/** The version of the data processing agreement the person accepts in creating it. */
-		dpaVersion: DPA_VERSION.date,
+		dpaVersion: dpaVersionInForce(),
 	};
 }
 

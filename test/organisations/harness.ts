@@ -55,14 +55,26 @@ export const NEW_ORGANISATION = { ...ACCEPTED, workModel: "client_projects" };
  * Creates an organisation the way a page will: a name, and the agreement
  * accepted. It then gets seats for everyone the test invites: these tests are
  * about other rules, and the plan's seats (TS-099) have tests of their own,
- * which call `setSeats` with the number they need.
+ * which call `setSeats` with the number they need. The trial a new
+ * organisation starts on (TS-160) is ended too, so it is on Free with those
+ * seats however far a test moves the clock; `test/plans/payment.test.ts`
+ * holds the trial itself, through `createOrganisationOnTrial`.
  */
 export async function createOrganisation(cookie: string, name: string) {
+	const created = await createOrganisationOnTrial(cookie, name);
+	await env.DB.prepare(
+		"update organisations set plan = 'free', seats = ?, trial_ends_at = null where id = ?",
+	)
+		.bind(ROOM_FOR_EVERYONE, created.id)
+		.run();
+	return created;
+}
+
+/** Creates an organisation the way a page will, and leaves it as it is made: on its trial, with the plan's seats. */
+export async function createOrganisationOnTrial(cookie: string, name: string) {
 	const response = await post("/organization/create", { name, ...ACCEPTED }, { cookie });
 	expect(response.status).toBe(200);
-	const created = Created.parse(await response.json());
-	await setSeats(created.id, ROOM_FOR_EVERYONE);
-	return created;
+	return Created.parse(await response.json());
 }
 
 /** Seats enough for any test of a rule other than the seats. */

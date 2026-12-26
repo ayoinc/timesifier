@@ -68,7 +68,7 @@ async function readBody(request: Request, maxBytes: number): Promise<unknown> {
 }
 
 /** The body's bytes, or `null` as soon as it is known to be larger than the limit. */
-async function readAtMost(
+export async function readAtMost(
 	request: Request,
 	maxBytes: number,
 ): Promise<Uint8Array<ArrayBuffer> | null> {

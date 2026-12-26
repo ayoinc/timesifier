@@ -58,6 +58,20 @@
 	//   the secrets are variables here for the reason PLATFORM_OWNERS is.
 	//   Production sets the IDs from its own variables and the secrets with
 	//   `wrangler secret put` (scripts/deploy-config.ts); a preview has neither.
+	// STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET: the deployment's key at Stripe
+	//   and the secret of its webhook endpoint (TS-160). Empty, so nobody is
+	//   sent to pay and no event is taken until `.dev.vars` holds a sandbox
+	//   key; they are variables here for the reason PLATFORM_OWNERS is.
+	//   Production requires both secrets (scripts/deploy-config.ts). A preview
+	//   has them only once `wrangler preview base-config secret put` sets a
+	//   sandbox key: a live key outside production is refused
+	//   (app/plans/stripe.server.ts).
+	// PAYMENT_OPEN: whether paying for a plan is open (TS-160). Empty, so it is
+	//   closed: nobody is sent to pay, no owner is told of payment or asked to
+	//   accept the agreement that names Stripe, and the public pages do not say
+	//   payment is open. Only `true` opens it. Production and the previews get
+	//   it from the repository variable of the same name
+	//   (scripts/deploy-config.ts); docs/operations.md, "Opening payment".
 	"vars": {
 		"ENVIRONMENT": "development",
 		"APP_HOST": "",
@@ -72,7 +86,10 @@
 		"GOOGLE_CLIENT_ID": "",
 		"GOOGLE_CLIENT_SECRET": "",
 		"MICROSOFT_CLIENT_ID": "",
-		"MICROSOFT_CLIENT_SECRET": ""
+		"MICROSOFT_CLIENT_SECRET": "",
+		"STRIPE_SECRET_KEY": "",
+		"STRIPE_WEBHOOK_SECRET": "",
+		"PAYMENT_OPEN": ""
 	},
 	// Each pull request gets a preview on workers.dev. Without this line a preview
 	// has no URL, because turning workers_dev off turns preview URLs off too. It

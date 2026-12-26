@@ -4,7 +4,7 @@ import { Button } from "~/components/Button";
 import { Ledger, LedgerRow, LedgerRows } from "~/components/Ledger";
 import { TextField } from "~/components/TextField";
 import { platformData } from "~/db";
-import { planInForce } from "~/plans/plans";
+import { planInForce, subscriptionInForce } from "~/plans/plans";
 import { consoleDay } from "~/platform/console-words";
 import { organisationConsolePath } from "~/platform/paths";
 import { TEXT_LINK } from "~/shell/links";
@@ -15,8 +15,9 @@ import type { Route } from "./+types/organisations";
 
 // Organisations in the platform console (TS-099): every organisation, newest
 // first, or those whose name or address holds what was searched for, with its
-// plan, its people against its seats, how much it holds and when anyone in it
-// was last signed in. Counts only: nothing an organisation wrote is read.
+// plan, whether it pays for it (TS-160), its people against its seats, how
+// much it holds and when anyone in it was last signed in. Counts only:
+// nothing an organisation wrote is read.
 
 const HEADING = "Organisations";
 
@@ -47,7 +48,11 @@ export async function loader({ request }: Route.LoaderArgs) {
 			return {
 				id: row.id,
 				name: row.name,
-				plan: plan.trialEndsAt ? `${plan.label}, on trial` : plan.label,
+				plan: plan.trialEndsAt
+					? `${plan.label}, on trial`
+					: subscriptionInForce(row.subscriptionStatus)
+						? `${plan.label}, paid at Stripe (${row.subscriptionStatus})`
+						: plan.label,
 				people: row.members + row.pendingInvitations,
 				members: row.members,
 				seats: plan.seats,

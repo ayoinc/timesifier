@@ -55,7 +55,7 @@ describe("the plan on Workspace settings", () => {
 		expect(page).toContain("Free");
 		expect(page).toContain("1 of 2 seats used");
 		expect(page).toContain("One seat is left of 2.");
-		expect(page).toContain("Plans are set by Timesifier. Ask us for more seats.");
+		expect(page).toContain("You choose the plan and its seats here, and pay on Stripe's pages.");
 	});
 
 	it("says when a trial has ended and the organisation is on Free", async () => {

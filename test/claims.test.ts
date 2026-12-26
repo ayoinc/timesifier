@@ -81,6 +81,7 @@ import {
 	BREACH_NOTICE_HOURS,
 	DPA_VERSION,
 	R2_HOLDS,
+	STRIPE_ADDED,
 	SUB_PROCESSOR_NOTICE_DAYS,
 	SUB_PROCESSORS,
 	TIME_TRAVEL_DAYS,
@@ -107,7 +108,15 @@ import {
 } from "~/organisations/access";
 import { Role } from "~/organisations/roles";
 import { PERIOD_COMMENT_MAX_LENGTH } from "~/periods/periods";
-import { NOTICE_DAYS, PLAN_DETAILS, PLANS, PRICE_CURRENCY, PRICES, pounds } from "~/plans/plans";
+import {
+	CHARGES_VAT,
+	NOTICE_DAYS,
+	PLAN_DETAILS,
+	PLANS,
+	PRICE_CURRENCY,
+	PRICES,
+	pounds,
+} from "~/plans/plans";
 import { DAILY_MAIL_CAP, MAIL_BATCH, SIGN_IN_DAYS, SUPPORT_HOURS } from "~/platform/limits";
 import { REPORT_VIEWS } from "~/reports/views";
 import { SIGN_IN_PATH } from "~/routes/auth/paths";
@@ -910,14 +919,17 @@ it("the pricing page's seats are the plans' seats, and its prices the plans' pri
 		expect(text, plan).toContain(`${label} Up to ${seats} people ${pounds(monthly)}`);
 		if (monthly > 0) expect(text, plan).toContain(`or ${pounds(billedYearly)} billed yearly`);
 	}
-	// The owner's answer 9: £0, £6 or £5, £10 or £8, in pounds, before VAT.
+	// The owner's answer 9: £0, £6 or £5, £10 or £8, in pounds. No VAT is added (decision 94).
 	expect(PRICES).toEqual({
 		free: { monthly: 0, billedYearly: 0 },
 		team: { monthly: 600, billedYearly: 500 },
 		business: { monthly: 1000, billedYearly: 800 },
 	});
 	expect(PRICE_CURRENCY).toBe("GBP");
-	expect(text).toContain("Prices are in pounds sterling and exclude VAT.");
+	expect(CHARGES_VAT).toBe(false);
+	expect(text).toContain("Prices are in pounds sterling. No VAT is charged at present.");
+	expect(text).toContain("the company is not registered for VAT");
+	expect(text).not.toMatch(/exclud\w+ VAT|VAT is added/);
 	expect(text).toContain(`told at least ${NOTICE_DAYS} days before its first charge`);
 	// A person, as a seat counts them (app/plans/plans.ts).
 	expect(text).toContain("its members, and the people invited who have not yet joined");
@@ -1399,6 +1411,8 @@ it("the sub-processors on /security and /dpa are the ones the notice names, and 
 	]);
 	const covered = new Set(SUB_PROCESSORS.flatMap(({ bindings }) => bindings));
 	for (const binding of bindings) expect(covered, binding).toContain(binding);
+	// Stripe is one of them (decision 94), reached by its API and no binding.
+	expect(SUB_PROCESSORS.map(({ id }) => id)).toEqual(["cloudflare", "stripe", "google"]);
 
 	// /security and /dpa list exactly them, from the one constant, each with what binds it.
 	for (const path of [SECURITY_PATH, DPA_PATH]) {
@@ -1417,6 +1431,7 @@ it("the sub-processors on /security and /dpa are the ones the notice names, and 
 			}
 			if (each.list) expect(section, `${path}: ${each.name}`).toContain(`href="${each.list.href}"`);
 			for (const what of each.receives) expect(words(section), `${path}: ${what}`).toContain(what);
+			if (each.since) expect(words(section), `${path}: ${each.name}`).toContain(each.since);
 		}
 		const count = COUNT[SUB_PROCESSORS.length] ?? "";
 		expect(words(section), path).toContain(
@@ -1482,16 +1497,26 @@ it("the company's mail is received by Cloudflare and kept by Google in Gmail, wi
 	}
 });
 
-it("the data processing agreement binds by contract only the sub-processor it has a contract with, and is the version of 30 November 2026", async () => {
-	expect(DPA_VERSION).toEqual({ date: "2026-11-30", inWords: "30 November 2026" });
+it("the data processing agreement binds by contract only the sub-processors it has a contract with, and is the version of 25 December 2026, which adds Stripe", async () => {
+	expect(DPA_VERSION).toEqual({ date: "2026-12-25", inWords: "25 December 2026" });
+	// The version that names Stripe is the one in force: an owner who accepts it accepts Stripe.
+	expect(STRIPE_ADDED).toEqual(DPA_VERSION);
+	const stripe = SUB_PROCESSORS.find(({ id }) => id === "stripe");
+	expect(stripe?.agreement).toEqual({ kind: "processing", dpa: OUTSIDE_LINKS.stripeDpa });
+	expect(stripe?.since).toBe(
+		`Stripe was added by the version of the data processing agreement of 25 December 2026. For an organisation that was there before, it is given nothing until ${SUB_PROCESSOR_NOTICE_DAYS} days after that organisation's owners were told of it by email.`,
+	);
+	expect(await part(DPA_PATH, "transfers")).toContain(
+		"What Stripe is given of a payment may be handled by its group outside the UK and the EU, in the United States among other places, on the transfer terms of Stripe's data processing agreement .",
+	);
 	const processor = await part(DPA_PATH, "processor");
 	expect(processor).not.toContain("binds each sub-processor");
 	expect(processor).toContain(
-		"The company binds Cloudflare by contract to the same obligations as this agreement. Google hosts the company's mailbox under its consumer terms, with no processing agreement. The company answers to the organisation for both.",
+		"The company binds Cloudflare and Stripe by contract to the same obligations as this agreement. Google hosts the company's mailbox under its consumer terms, with no processing agreement. The company answers to the organisation for all three.",
 	);
 	// Every sub-processor the row says is bound has an agreement, and the one it says is not has none.
 	const bound = SUB_PROCESSORS.filter(({ agreement }) => agreement.kind === "processing");
-	expect(bound.map(({ name }) => name)).toEqual(["Cloudflare"]);
+	expect(bound.map(({ name }) => name)).toEqual(["Cloudflare", "Stripe"]);
 	// The page shows the version in force, and the date it was first published.
 	const text = words(await page(DPA_PATH));
 	expect(text).toContain(`This version ${DPA_VERSION.inWords} ; first version 23 November 2026`);

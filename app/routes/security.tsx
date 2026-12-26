@@ -21,11 +21,13 @@ import {
 import {
 	IcoRegistration,
 	SubProcessorRows,
+	subProcessorCount,
 	TIME_TRAVEL_DAYS,
 	WhereItIsKept,
 	WORKERS_LOGS_DAYS,
 } from "~/landing/trust";
 import { WhoSeesWhat } from "~/landing/WhoSees";
+import { paymentOpen } from "~/lib/deployment";
 import { NOTIFICATION_RETENTION_DAYS } from "~/notifications/kinds";
 import { SIGN_IN_DAYS, SUPPORT_HOURS } from "~/platform/limits";
 
@@ -52,6 +54,8 @@ export function loader() {
 	return {
 		operator: deploymentOperator(env),
 		ico: icoReference(env),
+		/** Whether paying for a plan is open here: Stripe is a sub-processor only where it is. */
+		paymentOpen: paymentOpen(env),
 	};
 }
 
@@ -61,7 +65,9 @@ const FIRST = { date: "2026-11-23", inWords: "23 November 2026" };
 /** This version of the page: records kept by retention class, and holds (TS-150). */
 const VERSION = { date: "2026-11-30", inWords: "30 November 2026" };
 
-export default function Security({ loaderData: { operator, ico } }: Route.ComponentProps) {
+export default function Security({
+	loaderData: { operator, ico, paymentOpen: open },
+}: Route.ComponentProps) {
 	return (
 		<Document
 			path={SECURITY_PATH}
@@ -180,8 +186,8 @@ export default function Security({ loaderData: { operator, ico } }: Route.Compon
 			</DocumentSection>
 
 			<DocumentSection id="sub-processors" title="Sub-processors">
-				<p>Two companies process personal data for Timesifier, and no others.</p>
-				<SubProcessorRows />
+				<p>{subProcessorCount(open)}</p>
+				<SubProcessorRows paymentOpen={open} />
 				<p>
 					An organisation's webhook addresses, and its clients' billing contacts, are sent what the
 					organisation chooses to send them. They are its choice, and not Timesifier's
