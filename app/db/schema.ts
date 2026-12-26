@@ -128,6 +128,18 @@ export const organisations = sqliteTable("organisations", {
 	 * `sites`, `project_sites` or `site_people`, and no entry is given a site.
 	 */
 	sites: integer("sites", { mode: "boolean" }).notNull().default(false),
+	/**
+	 * Whether people clock in and out (TS-143a, attendance.md section 3.2):
+	 * `off` for every organisation until an owner or admin says otherwise in
+	 * How you work, `teams` for the teams that have a `clocks_from` day, or
+	 * `everyone` from `clockingFrom`. While it is `off` no page reads an
+	 * attendance table. Its CHECKs are on the columns, written by hand in 0056:
+	 * one of the three values, and `everyone` has its day.
+	 * `app/attendance/clocking.ts` reads it.
+	 */
+	clocking: text("clocking").notNull().default("off"),
+	/** The day from which everyone clocks, `YYYY-MM-DD`; kept when the answer changes, so it is offered again. */
+	clockingFrom: text("clocking_from"),
 	/** Under `both`, whether a work code must have a code (TS-115a). The pattern never numbers one: its code is typed. */
 	workCodeRequired: integer("work_code_required", { mode: "boolean" }).notNull().default(false),
 	/**
@@ -979,10 +991,29 @@ export const timeEntries = sqliteTable(
 		 * organisation. Written by `entrySite` alone (`app/sites/entry-site.server.ts`).
 		 */
 		siteId: text("site_id"),
+		/**
+		 * The attendance record the entry was written inside (TS-143a,
+		 * attendance.md section 2.1), or null for time that was not clocked. Added
+		 * in place with no reference and no index, as `siteId` was; migration
+		 * 0056's triggers refuse a record of another organisation or person. Only
+		 * `app/attendance/clock.server.ts` writes it.
+		 */
+		attendanceId: text("attendance_id"),
+		/**
+		 * How the entry's start and end were made (TS-151, attendance.md section
+		 * 3.1): `timer` and `set` are real instants; `typed`, `import` and
+		 * `unknown` are placed, and only their lengths are facts. Every entry made
+		 * before the column is `unknown`. `app/time/times-from.ts` names them.
+		 */
+		timesFrom: text("times_from").notNull().default("unknown"),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 	},
 	(table) => [
+		check(
+			"time_entries_times_from_known",
+			sql`${table.timesFrom} IN ('timer', 'set', 'typed', 'import', 'unknown')`,
+		),
 		uniqueIndex("time_entries_organisation_id_id_unique").on(table.organisationId, table.id),
 		uniqueIndex("time_entries_one_running_per_person")
 			.on(table.organisationId, table.userId)
@@ -1206,6 +1237,12 @@ export const teams = sqliteTable(
 			.references(() => organisations.id, { onDelete: "cascade" }),
 		name: text("name").notNull(),
 		nameKey: text("name_key").notNull(),
+		/**
+		 * The day from which the team's people clock in and out (TS-143a),
+		 * `YYYY-MM-DD`, read while the organisation's `clocking` is `teams`; null
+		 * for a team that does not clock.
+		 */
+		clocksFrom: text("clocks_from"),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 	},
@@ -4305,5 +4342,146 @@ export const sitePeople = sqliteTable(
 			columns: [table.organisationId, table.userId],
 			foreignColumns: [memberships.organisationId, memberships.userId],
 		}).onDelete("cascade"),
+	],
+);
+
+/**
+ * One stretch of a person being at work, from clocking in to clocking out
+ * (TS-143a, attendance.md sections 2.1 and 2.2): the fact of when, where and
+ * captured how. The time entries written inside it carry its id and tile it
+ * less its breaks. `inAt` and `outAt` are the effective instants, which only
+ * a correction (TS-144) moves; `inCapturedAt` and `outCapturedAt` are the
+ * server's clock as it was and never change. `spentOn` is the day of the
+ * clock-in in the person's zone, written once (decision 39). `via` describes
+ * the device and nothing more. The location results are TS-145's: every
+ * record is `not-asked` until then. A record outlives its person's
+ * membership, as their entries do. TS-143b adds `shift_id` and TS-146
+ * `kiosk_id`.
+ */
+export const attendanceRecords = sqliteTable(
+	"attendance_records",
+	{
+		id: id(),
+		organisationId: text("organisation_id")
+			.notNull()
+			.references(() => organisations.id, { onDelete: "cascade" }),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id),
+		/** The site the person clocked in at, or null: the organisation works at none, or has none yet. */
+		siteId: text("site_id"),
+		spentOn: text("spent_on").notNull(),
+		inAt: integer("in_at", { mode: "timestamp_ms" }).notNull(),
+		/** Null while the person is clocked in. */
+		outAt: integer("out_at", { mode: "timestamp_ms" }),
+		inCapturedAt: integer("in_captured_at", { mode: "timestamp_ms" }).notNull(),
+		outCapturedAt: integer("out_captured_at", { mode: "timestamp_ms" }),
+		inVia: text("in_via").notNull(),
+		outVia: text("out_via"),
+		inLocation: text("in_location").notNull().default("not-asked"),
+		outLocation: text("out_location").notNull().default("not-asked"),
+		/** Whether the system closed it, 16 hours after a clock-in nobody clocked out of. */
+		closedBySystem: integer("closed_by_system", { mode: "boolean" }).notNull().default(false),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(table) => [
+		uniqueIndex("attendance_records_organisation_id_id_unique").on(table.organisationId, table.id),
+		// A person is clocked in once at most in an organisation.
+		uniqueIndex("attendance_records_one_open_per_person")
+			.on(table.organisationId, table.userId)
+			.where(sql`${table.outAt} IS NULL`),
+		index("attendance_records_organisation_id_user_id_spent_on_idx").on(
+			table.organisationId,
+			table.userId,
+			table.spentOn,
+		),
+		index("attendance_records_organisation_id_spent_on_site_id_idx").on(
+			table.organisationId,
+			table.spentOn,
+			table.siteId,
+		),
+		// The minute pass, and "On site now", read only the records still open.
+		index("attendance_records_open_idx")
+			.on(table.organisationId, table.inAt)
+			.where(sql`${table.outAt} IS NULL`),
+		foreignKey({
+			name: "attendance_records_site_fk",
+			columns: [table.organisationId, table.siteId],
+			foreignColumns: [sites.organisationId, sites.id],
+		}),
+		check(
+			"attendance_records_in_via_known",
+			sql`${table.inVia} IN ('web', 'phone', 'kiosk', 'manager', 'system')`,
+		),
+		check(
+			"attendance_records_out_via_known",
+			sql`${table.outVia} IS NULL OR ${table.outVia} IN ('web', 'phone', 'kiosk', 'manager', 'system')`,
+		),
+		check(
+			"attendance_records_in_location_known",
+			sql`${table.inLocation} IN ('inside', 'outside', 'rough', 'refused', 'unavailable', 'not-asked')`,
+		),
+		check(
+			"attendance_records_out_location_known",
+			sql`${table.outLocation} IN ('inside', 'outside', 'rough', 'refused', 'unavailable', 'not-asked')`,
+		),
+		check(
+			"attendance_records_out_after_in",
+			sql`${table.outAt} IS NULL OR ${table.outAt} > ${table.inAt}`,
+		),
+		check(
+			"attendance_records_a_day_at_most",
+			sql`${table.outAt} IS NULL OR ${table.outAt} - ${table.inAt} <= 86400000`,
+		),
+		check(
+			"attendance_records_out_whole",
+			sql`(${table.outAt} IS NULL) = (${table.outVia} IS NULL)`,
+		),
+	],
+);
+
+/**
+ * A break a person clocked inside an attendance record (TS-143a, attendance.md
+ * section 3.8), as two instants of the server's clock; `endedAt` is null
+ * while it is being taken. Only a break that was clocked is here: none is
+ * ever invented, and so none that was not taken is ever deducted.
+ */
+export const attendanceBreaks = sqliteTable(
+	"attendance_breaks",
+	{
+		id: id(),
+		organisationId: text("organisation_id")
+			.notNull()
+			.references(() => organisations.id, { onDelete: "cascade" }),
+		attendanceId: text("attendance_id").notNull(),
+		startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+		endedAt: integer("ended_at", { mode: "timestamp_ms" }),
+		via: text("via").notNull(),
+		createdAt: createdAt(),
+	},
+	(table) => [
+		uniqueIndex("attendance_breaks_organisation_id_id_unique").on(table.organisationId, table.id),
+		// One break is taken at a time.
+		uniqueIndex("attendance_breaks_one_open_per_record")
+			.on(table.attendanceId)
+			.where(sql`${table.endedAt} IS NULL`),
+		index("attendance_breaks_organisation_id_attendance_id_idx").on(
+			table.organisationId,
+			table.attendanceId,
+		),
+		foreignKey({
+			name: "attendance_breaks_record_fk",
+			columns: [table.organisationId, table.attendanceId],
+			foreignColumns: [attendanceRecords.organisationId, attendanceRecords.id],
+		}).onDelete("cascade"),
+		check(
+			"attendance_breaks_ends_after_start",
+			sql`${table.endedAt} IS NULL OR ${table.endedAt} > ${table.startedAt}`,
+		),
+		check(
+			"attendance_breaks_via_known",
+			sql`${table.via} IN ('web', 'phone', 'kiosk', 'manager', 'system')`,
+		),
 	],
 );

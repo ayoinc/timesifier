@@ -2,6 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 
 import type { ActivitySource } from "~/activity/actions";
 import { changes, recordStatement, recordStatementWhen } from "~/activity/activity.server";
+import { CLOCKER_REFUSAL } from "~/attendance/clocking";
 import { type OrganisationScope, type ScopedStatement, uuidv7 } from "~/db";
 import { stopSplitOf, timerStartOf } from "~/leave/rules.server";
 import { lockedDays } from "~/periods/locks.server";
@@ -37,6 +38,10 @@ import { dayOf } from "./calendar";
  * written, and the end, the remainder and their records go in one batch
  * (TR-09), so no entry is ever ended and left uncut, and nothing can put it on
  * an invoice in between.
+ *
+ * An entry written inside an attendance record (TS-143a) is the clock's: it
+ * is started and ended by clocking (`app/attendance/clock.server.ts`), which
+ * ends it with `endingOf` as a timer is ended, and never by the timer here.
  */
 
 /** The entry of `userId` that is running in the organisation, or null. */
@@ -103,6 +108,10 @@ export async function startTimer(scope: OrganisationScope, start: StartTimer) {
 		return { ok: false as const, reason: "no-project" as const };
 	}
 	const running = await runningEntry(scope, userId);
+	// A person clocked in is tracking already: their time is the clock's (TS-143a).
+	if (running?.attendanceId) {
+		return { ok: false as const, reason: "limit" as const, message: CLOCKER_REFUSAL };
+	}
 	const days = [dayOf(now, zone), ...(running ? [running.spentOn] : [])];
 	const touched = [projectId, ...(running ? [running.projectId] : [])];
 	if ((await lockedDays(scope, userId, days, touched)).size > 0) {
@@ -145,6 +154,8 @@ export async function startTimer(scope: OrganisationScope, start: StartTimer) {
 			spentOn: dayOf(now, zone),
 			endedAt: null,
 			overtime: verdict.overtime,
+			// The server's clock starts it and ends it: real times (TS-151).
+			timesFrom: "timer",
 		}),
 		...entryTagStatements(scope, id, [], start.tagIds ?? []),
 		recordStatement(
@@ -191,7 +202,9 @@ export async function startTimer(scope: OrganisationScope, start: StartTimer) {
  * (`endingOf`), and returns it as it ends, with the entry of overtime cut from
  * it, if any; null when nothing was running. `by` names who stopped it: the
  * person, or nobody for a stop the system makes. Two stops at once end it
- * once: the second finds it ended, writes nothing and answers null.
+ * once: the second finds it ended, writes nothing and answers null. An entry
+ * running inside an attendance record is not a timer's to stop (TS-143a):
+ * clocking out, a break or the system's close ends it, and this answers null.
  */
 export async function stopTimer(
 	scope: OrganisationScope,
@@ -200,7 +213,7 @@ export async function stopTimer(
 	by: StoppedBy = { actorId: userId, source: "web" },
 ): Promise<StoppedTimer | null> {
 	const running = await runningEntry(scope, userId);
-	if (!running) return null;
+	if (!running || running.attendanceId) return null;
 	const ending = await endingOf(scope, running, now, by);
 	const [first, ...rest] = ending.statements;
 	if (!first) return null;
@@ -238,9 +251,10 @@ export async function stopBySystem(
  * limit becomes overtime. Every statement holds only while `running` is still
  * running as the batch reaches it, and the end comes last, so two endings at
  * once write one end, one remainder and one set of records. `endsAt` is the
- * index of the statement that answers the entry as it ends.
+ * index of the statement that answers the entry as it ends. The overtime cut
+ * from an entry of an attendance record stays inside that record (TS-143a).
  */
-async function endingOf(
+export async function endingOf(
 	scope: OrganisationScope,
 	running: Entry,
 	now: number,
@@ -305,6 +319,9 @@ async function endingOf(
 			spentOn: running.spentOn,
 			endedAt: end,
 			overtime: true,
+			...(running.attendanceId ? { attendanceId: running.attendanceId } : {}),
+			// A limit cuts real time; it invents none (attendance.md section 3.1).
+			timesFrom: "timer" as const,
 		};
 		rest = { ...running, ...remainder };
 		const written = scope.timeEntries.exists((e) => eq(e.id, remainder.id));

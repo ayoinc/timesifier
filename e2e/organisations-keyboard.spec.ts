@@ -283,6 +283,19 @@ test("creating an organisation: the field, the action and the way out, with the 
 	await expect(sites("Yes")).toBeChecked();
 	await page.keyboard.press("ArrowUp");
 	await expect(sites("No")).toBeChecked();
+	// Then whether people clock in and out: one stop at "No", chosen to start with (TS-143a).
+	const clocking = (name: string) =>
+		main
+			.getByRole("radiogroup", { name: "Do people clock in and out?" })
+			.getByRole("radio", { name: new RegExp(`^${name}`) });
+	await page.keyboard.press("Tab");
+	await expectRadioFocused(clocking("No"));
+	await expect(clocking("No")).toBeChecked();
+	await page.keyboard.press("ArrowDown");
+	await expectRadioFocused(clocking("Yes"));
+	await expect(clocking("Yes")).toBeChecked();
+	await page.keyboard.press("ArrowUp");
+	await expect(clocking("No")).toBeChecked();
 	// What creating it accepts, each a link, then the action (TS-105).
 	await tabTo(page, main.getByRole("link", { name: "terms", exact: true }));
 	await tabTo(page, main.getByRole("link", { name: "data processing agreement", exact: true }));

@@ -2,6 +2,13 @@ import { env } from "cloudflare:workers";
 import { useEffect, useRef, useState } from "react";
 import { Link, redirect, useFetcher } from "react-router";
 import * as z from "zod";
+import {
+	CLOCKING_ANSWERS,
+	CLOCKING_QUESTION,
+	Clocking,
+	clockingLabel,
+} from "~/attendance/clocking";
+import { changeClocking, teamClockings } from "~/attendance/settings.server";
 import { BrandSettings } from "~/brand/BrandSettings";
 import { BRAND_FORMS, brandAction, brandData, SETTINGS_MAX_BYTES } from "~/brand/settings.server";
 import { RECORDS_SEGMENT } from "~/compliance/paths";
@@ -193,6 +200,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		// Only whoever may delete the organisation is told what deleting it cancels.
 		canDelete ? paysNow(organisation.id) : false,
 	]);
+	// The teams the question's sheet lists, read only for those who may answer it (TS-143a).
+	const clockingTeams =
+		canChange || organisation.clocking === "teams" ? await teamClockings(scope) : [];
 	return {
 		organisation: {
 			name: organisation.name,
@@ -205,6 +215,11 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			projectTracking,
 			/** Whether people work at sites (TS-140). */
 			sites: organisation.sites,
+			/** Whether people clock in and out (TS-143a), the day everyone does from, and each team's day. */
+			clocking: organisation.clocking,
+			clockingFrom: organisation.clockingFrom,
+			clockingTeams,
+			today,
 			canChange,
 			canDelete,
 			/** Whether it pays for its plan, which deleting it ends. */
@@ -277,6 +292,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	};
 }
 
+/** A field sent once for each row of a list: none, one or several. */
+const Several = <T extends z.ZodType>(each: T) =>
+	z.preprocess(
+		(value) => (value === undefined ? [] : Array.isArray(value) ? value : [value]),
+		z.array(each).max(500),
+	);
 const LeaveName = z.string().trim().min(1).max(LEAVE_NAME_MAX_LENGTH);
 /** A checkbox sends its value only while it is ticked. */
 const Ticked = z
@@ -343,6 +364,14 @@ const form = z.discriminatedUnion("intent", [
 	}),
 	z.object({ intent: z.literal("project-tracking"), projectTracking: ProjectTracking }),
 	z.object({ intent: z.literal("sites"), sites: z.enum(["yes", "no"]) }),
+	// "Do people clock in and out?" (TS-143a): the day everyone does from, and each team's day, empty for none.
+	z.object({
+		intent: z.literal("clocking"),
+		clocking: Clocking,
+		from: z.preprocess((value) => (value === "" ? undefined : value), Day.optional()),
+		teamId: Several(z.string().min(1).max(64)),
+		teamFrom: Several(z.preprocess((value) => (value === "" ? null : value), Day.nullable())),
+	}),
 	z.object({ intent: z.literal("currency"), currency: CurrencyCode }),
 	z.object({ intent: z.literal("budget-hours"), countNonBillable: z.literal("on").optional() }),
 	// What the person typed to confirm. It is compared with the name; it is never used as one.
@@ -480,6 +509,31 @@ export async function action({ request, context }: Route.ActionArgs) {
 				on
 					? "People work at sites now. Add your sites under How you work."
 					: "Sites are off. Nothing about sites is shown, and no site or time was deleted.",
+			);
+		}
+
+		case "clocking": {
+			// Whether people clock in and out (TS-143a): recorded in Activity as any setting.
+			// Changing it deletes no attendance record; turned off, a clock still open is closed by the system.
+			if (!allows(role, { organization: ["update"] })) return declined(NOT_ALLOWED, 403);
+			if (input.teamId.length !== input.teamFrom.length) return declined(NOT_ALLOWED, 400);
+			const changed = await changeClocking(
+				env.DB,
+				organisationScope(env.DB, organisation.id),
+				{
+					clocking: input.clocking,
+					from: input.from,
+					teams: input.teamId.map((id, at) => ({ id, clocksFrom: input.teamFrom[at] ?? null })),
+				},
+				user.id,
+			);
+			if (!changed.ok) return declined(changed.problem);
+			return done(
+				input.clocking === "off"
+					? "Clocking is off. Nothing about clocking is shown, and no clock record was deleted."
+					: input.clocking === "everyone"
+						? `Everyone clocks in and out from ${formatDayWithYear(input.from ?? "")}.`
+						: "The chosen teams clock in and out now.",
 			);
 		}
 
@@ -675,6 +729,7 @@ type Task =
 	| "work-model"
 	| "project-tracking"
 	| "sites"
+	| "clocking"
 	| "project-codes"
 	| "delete";
 
@@ -784,6 +839,28 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 								)
 							}
 							action={change("sites", "whether people work at sites")}
+						/>
+						<LedgerRow
+							title={
+								organisation.clocking === "off"
+									? "No clocking"
+									: organisation.clocking === "everyone"
+										? "Everyone clocks in and out"
+										: "Chosen teams clock in and out"
+							}
+							detail={
+								organisation.clocking === "off"
+									? `${CLOCKING_QUESTION} No: nothing about clocking is shown anywhere.`
+									: organisation.clocking === "everyone"
+										? `${CLOCKING_QUESTION} ${clockingLabel("everyone")}, from ${formatDayWithYear(organisation.clockingFrom ?? organisation.today)}.`
+										: `${CLOCKING_QUESTION} ${clockingLabel("teams")}: ${
+												organisation.clockingTeams
+													.filter((team) => team.clocksFrom !== null)
+													.map((team) => team.name)
+													.join(", ") || "none yet"
+											}.`
+							}
+							action={change("clocking", "whether people clock in and out")}
 						/>
 						<LedgerRow
 							title={
@@ -1003,6 +1080,16 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 					time entry, are kept and shown again when it is turned on.
 				</p>
 			</FormSheet>
+
+			<ClockingSheet
+				isOpen={task === "clocking"}
+				onClose={close}
+				onDone={setSaid}
+				clocking={organisation.clocking}
+				from={organisation.clockingFrom ?? organisation.today}
+				teams={organisation.clockingTeams}
+				today={organisation.today}
+			/>
 
 			<FormSheet
 				title="Change who tracks time"
@@ -1425,6 +1512,91 @@ function WorkModelSheet({
 			<p>
 				Nothing is deleted. Clients, invoices and estimates come back when you work with clients
 				again.
+			</p>
+		</FormSheet>
+	);
+}
+
+/**
+ * The sheet that answers "Do people clock in and out?" (TS-143a): No,
+ * Chosen teams, each with the day it clocks in from, or Everyone from a
+ * chosen day. A change deletes nothing: every clock record is kept.
+ */
+function ClockingSheet({
+	isOpen,
+	onClose,
+	onDone,
+	clocking,
+	from,
+	teams,
+	today,
+}: {
+	isOpen: boolean;
+	onClose: () => void;
+	onDone: (said: string) => void;
+	clocking: Clocking;
+	from: string;
+	teams: readonly { id: string; name: string; clocksFrom: string | null }[];
+	today: string;
+}) {
+	const [chosen, setChosen] = useState<Clocking>(clocking);
+	return (
+		<FormSheet
+			title={CLOCKING_QUESTION}
+			intent="clocking"
+			submitLabel="Save"
+			isOpen={isOpen}
+			onClose={onClose}
+			onDone={onDone}
+		>
+			<RadioGroup
+				label={CLOCKING_QUESTION}
+				name="clocking"
+				value={chosen}
+				onChange={(value) => setChosen(Clocking.parse(value))}
+			>
+				{CLOCKING_ANSWERS.map((answer) => (
+					<Radio key={answer.value} value={answer.value} hint={answer.hint}>
+						{answer.label}
+					</Radio>
+				))}
+			</RadioGroup>
+			{chosen === "everyone" && (
+				<TextField
+					label="Everyone clocks in from"
+					name="from"
+					type="date"
+					defaultValue={from}
+					isRequired
+					description="Time before this day stays as it was entered. From this day, each person's time comes from their clock."
+				/>
+			)}
+			{chosen === "teams" &&
+				(teams.length === 0 ? (
+					<p>There are no teams yet. Add a team under Team, then choose it here.</p>
+				) : (
+					<fieldset className="flex flex-col gap-4">
+						<legend className="text-title-medium">Clocks in from</legend>
+						<p className="text-body-medium text-on-surface-variant">
+							Give a day to each team that clocks in and out, and leave the others empty. Today is{" "}
+							{formatDayWithYear(today)}.
+						</p>
+						{teams.map((team) => (
+							<div key={team.id}>
+								<input type="hidden" name="teamId" value={team.id} />
+								<TextField
+									label={team.name}
+									name="teamFrom"
+									type="date"
+									defaultValue={team.clocksFrom ?? ""}
+								/>
+							</div>
+						))}
+					</fieldset>
+				))}
+			<p>
+				A person who clocks in and out no longer starts a timer or types hours: their time comes
+				from the clock. Changing this deletes nothing, and every clock record is kept.
 			</p>
 		</FormSheet>
 	);

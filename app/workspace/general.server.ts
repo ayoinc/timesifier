@@ -1,9 +1,11 @@
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { changes, recordStatement } from "~/activity/activity.server";
+import type { Clocking } from "~/attendance/clocking";
 import { organisationScope, organisations } from "~/db";
 import { parsePattern } from "~/lib/codes";
 import type { ProjectTracking } from "~/projects/teams";
+import { dayOf } from "~/time/calendar";
 import * as clock from "~/time/clock";
 
 import { hasClients, type WorkModel } from "./work-model";
@@ -30,12 +32,17 @@ export interface GeneralSettings {
 	projectTracking?: ProjectTracking;
 	/** Whether people work at sites (TS-140). Turning it off deletes no site and clears no entry's site. */
 	sites?: boolean;
+	/** Whether people clock in and out (TS-143a). Changing it deletes no attendance record. */
+	clocking?: Clocking;
+	/** The day everyone clocks in from, `YYYY-MM-DD`. */
+	clockingFrom?: string;
 }
 
 /**
  * The settings whose change is recorded: those that move people's days (TR-11),
  * How you work and the project codes' rules (TS-115a), and who tracks time to
- * a project (TS-115c), and whether people work at sites (TS-140).
+ * a project (TS-115c), whether people work at sites (TS-140), and whether
+ * they clock in and out (TS-143a).
  */
 const RECORDED = [
 	"timeZone",
@@ -47,6 +54,8 @@ const RECORDED = [
 	"projectCodePattern",
 	"projectTracking",
 	"sites",
+	"clocking",
+	"clockingFrom",
 ] as const;
 
 /**
@@ -75,6 +84,8 @@ export async function changeGeneral(
 			projectCodePattern: organisations.projectCodePattern,
 			projectTracking: organisations.projectTracking,
 			sites: organisations.sites,
+			clocking: organisations.clocking,
+			clockingFrom: organisations.clockingFrom,
 		})
 		.from(organisations)
 		.where(eq(organisations.id, organisationId))
@@ -117,9 +128,11 @@ export async function changeGeneral(
 
 /**
  * Gives a new organisation, at `slug`, the answers its creator gave to How you
- * work (TS-115a), to who tracks time to a project (TS-115c) and to whether
- * people work at sites (TS-140), as part of creating it: nothing is recorded, as nothing else of its creation is by a
- * person.
+ * work (TS-115a), to who tracks time to a project (TS-115c), to whether
+ * people work at sites (TS-140) and to whether they clock in and out
+ * (TS-143a: yes is everyone, from today in the organisation's zone), as part
+ * of creating it: nothing is recorded, as nothing else of its creation is by
+ * a person.
  */
 export async function startWorkModel(
 	db: D1Database,
@@ -127,10 +140,25 @@ export async function startWorkModel(
 	workModel: WorkModel,
 	projectTracking: ProjectTracking,
 	sites = false,
+	clocks = false,
 ) {
+	const [zone] = clocks
+		? await drizzle(db)
+				.select({ timeZone: organisations.timeZone })
+				.from(organisations)
+				.where(eq(organisations.slug, slug))
+				.limit(1)
+		: [];
+	const clockingFrom = zone ? dayOf(clock.now(), zone.timeZone) : null;
 	await drizzle(db)
 		.update(organisations)
-		.set({ workModel, clientsEnabled: hasClients(workModel), projectTracking, sites })
+		.set({
+			workModel,
+			clientsEnabled: hasClients(workModel),
+			projectTracking,
+			sites,
+			...(clockingFrom ? { clocking: "everyone", clockingFrom } : {}),
+		})
 		.where(eq(organisations.slug, slug));
 }
 

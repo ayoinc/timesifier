@@ -7,6 +7,7 @@ import { organisationCountOf } from "~/db";
 import { unreadCountOf } from "~/notifications/bell.server";
 import { maySeeRates } from "~/organisations/access";
 import {
+	clocksAtAll,
 	membershipContext,
 	notFound,
 	requireMembershipOf,
@@ -15,6 +16,7 @@ import {
 import { signedInContext } from "~/routes/auth/session.server";
 import {
 	ALLOCATION_SEGMENT,
+	CLOCK_SEGMENT,
 	CONTRACT_SEGMENT,
 	canSee,
 	destinationIndex,
@@ -97,6 +99,12 @@ const requireDestination: Route.MiddlewareFunction = async ({ pattern, params, c
 	const sites = path === `${organisationPath(PATTERN_SLUG)}/${SITES_SEGMENT}`;
 	if (sites && !membership.organisation.sites) throw notFound();
 	const managerAtSites = sites && membership.managesTeams;
+	// Clock (TS-143a) is there only for a person who clocks in and out: for
+	// everyone else, and wherever the organisation does not clock, it is the
+	// stranger's 404.
+	if (path === `${organisationPath(PATTERN_SLUG)}/${CLOCK_SEGMENT}` && !clocksAtAll(membership)) {
+		throw notFound();
+	}
 	if (at && !financeReads && !managerAtSites && !canSee(viewerOf(membership), at.id)) {
 		if (!allocation || !(await allocationSightOf(membership, clock.now()))) throw notFound();
 	}

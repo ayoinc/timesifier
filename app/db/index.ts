@@ -66,9 +66,11 @@ export {
 	type TenantRow,
 } from "./scope";
 export {
+	clockingOrganisations,
 	dueRecurringInvoices,
 	estimateForLink,
 	expiredExports,
+	openClocksSince,
 	reminderOrganisations,
 	runningExports,
 } from "./unscoped";

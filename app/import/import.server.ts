@@ -73,9 +73,9 @@ export const IMPORT_MAX_ROWS = 5000;
 
 /**
  * Rows in one insert: D1 binds at most 100 values to a statement, and an
- * entry binds up to 14 of them since it gained `spent_on` (TS-111).
+ * entry binds up to 16 of them since it gained `times_from` (TS-151).
  */
-const ROWS_PER_INSERT = 7;
+const ROWS_PER_INSERT = 6;
 
 /** Statements in one batch. */
 const STATEMENTS_PER_BATCH = 50;
@@ -1169,6 +1169,8 @@ async function entriesToCreate(
 				(row.workPackageId === null || (packageBillable.get(row.workPackageId) ?? true)),
 			overtime: row.overtime,
 			importId,
+			// An import's times are placed, from 09:00 on: hours, not times (TS-151).
+			timesFrom: "import" as const,
 		});
 	}
 	return inChunks(entries).map((chunk) => [

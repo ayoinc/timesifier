@@ -40,6 +40,7 @@ import {
 	notSubmittedSentence,
 	refusedBeforeSentence,
 } from "~/approvals/words";
+import { clockersAmong } from "~/attendance/clocking.server";
 import { Button } from "~/components/Button";
 import { FilterBar, useApplyFilters } from "~/components/FilterBar";
 import { Ledger, LedgerRow, LedgerRows, LedgerTotal } from "~/components/Ledger";
@@ -605,7 +606,16 @@ async function remindToSubmit(
 	if (listed === null) {
 		return declined("This week has not ended yet, so nobody is asked to submit it.", 409);
 	}
-	const asked = personId === null ? listed : listed.filter((p) => p.id === personId);
+	// A person who clocks in and out is asked for nothing: their week submits itself (TS-143a).
+	const clockers = await clockersAmong(
+		scope,
+		listed.map((p) => p.id),
+		membership.organisation,
+		viewed.today,
+	);
+	const asked = (personId === null ? listed : listed.filter((p) => p.id === personId)).filter(
+		(p) => !clockers.has(p.id),
+	);
 	if (asked.length === 0) {
 		return declined(
 			personId === null

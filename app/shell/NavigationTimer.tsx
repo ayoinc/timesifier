@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Button as AriaButton } from "react-aria-components";
-import { useFetcher, useRouteLoaderData } from "react-router";
+import { Link, useFetcher, useLocation, useRouteLoaderData } from "react-router";
 
 import { Button } from "~/components/Button";
 import { cx } from "~/components/cx";
@@ -14,7 +14,7 @@ import { usePendingTimer } from "~/timesheet/pending";
 import { useTrackTime } from "~/timesheet/TrackTime";
 import { timerAction } from "~/timesheet/views";
 
-import { accountPath } from "./destinations";
+import { accountPath, clockPath } from "./destinations";
 
 /**
  * The timer's control (docs/navigation.md, "The navigation, top to bottom";
@@ -77,8 +77,12 @@ export function NavigationTimer({
 			? null
 			: (timer?.running ?? null);
 	const now = useNow(running !== null, timer?.now ?? 0);
+	// A person who clocks in and out is led to Clock: it starts and ends their time (TS-143a).
+	const clockAt = timer?.clock ? clockPath(organisation) : null;
+	// On Clock itself the page's own buttons are the way; the floating one would cover them.
+	const onClock = useLocation().pathname === clockAt;
 
-	if (onTimesheet && !running) return null;
+	if (onTimesheet && !running && !clockAt) return null;
 	return (
 		<div
 			// Clipped across, as the navigation's list is, while the column grows back
@@ -118,17 +122,39 @@ export function NavigationTimer({
 					>
 						<Digits value={formatElapsed(elapsedSeconds(running.startedAt, now))} />
 					</p>
-					<stop.Form method="post" action={timerAction(organisation)}>
-						<input type="hidden" name="intent" value="stop" />
-						<Button
-							type="submit"
-							variant="tonal"
-							aria-label={`Stop timer for ${running.projectName}`}
+					{clockAt ? (
+						<Link
+							to={clockAt}
+							className="flex min-h-11 items-center rounded-extra-small px-2 text-label-large underline data-focus-visible:focus-indicator"
 						>
-							Stop
-						</Button>
-					</stop.Form>
+							Clock
+						</Link>
+					) : (
+						<stop.Form method="post" action={timerAction(organisation)}>
+							<input type="hidden" name="intent" value="stop" />
+							<Button
+								type="submit"
+								variant="tonal"
+								aria-label={`Stop timer for ${running.projectName}`}
+							>
+								Stop
+							</Button>
+						</stop.Form>
+					)}
 				</section>
+			) : clockAt ? (
+				<Link
+					to={clockAt}
+					className={cx(
+						"group flex items-center text-label-large outline-none " +
+							"max-medium:fixed max-medium:end-4 max-medium:bottom-20 max-medium:h-14 max-medium:rounded-large max-medium:px-5 max-medium:bg-primary max-medium:text-on-primary max-medium:shadow-level3 " +
+							"medium:min-h-12",
+						onClock && "max-medium:hidden",
+					)}
+				>
+					{/* "Clock", not "Clock in": a person on a break is clocked in and has no entry running. */}
+					<span className="rounded-extra-small py-1 hover-underline transition-link">Clock</span>
+				</Link>
 			) : (
 				<AriaButton
 					onPress={() => openTrackTime()}

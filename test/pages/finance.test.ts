@@ -887,6 +887,22 @@ const ROLE_TABLE: Record<string, Row> = {
 			post: by<Post>("done", "done", 404, 403, 404),
 		},
 	},
+	// Clock (TS-143a) is each person's own page while they clock in and out,
+	// whatever their role. Acme here does not clock, so the page, and a clock-in
+	// posted by anybody, is the stranger's 404 and clocks nobody in;
+	// test/pages/clock.test.ts opens and posts it where people do.
+	"routes/app/clock": {
+		page: by(404, 404, 404, 404, 404),
+		form: {
+			fields: () => ({ intent: "in" }),
+			made: async (w) =>
+				(await count(
+					"select count(*) from attendance_records where organisation_id = ?",
+					w.acme.id,
+				)) === 1,
+			post: by<Post>(404, 404, 404, 404, 404),
+		},
+	},
 	// The export of everything (TS-126), below Workspace settings, is the
 	// owners' alone. Its download is 404 to everyone here, an owner too, as
 	// nothing has been made; test/exports/export-everything.test.ts downloads

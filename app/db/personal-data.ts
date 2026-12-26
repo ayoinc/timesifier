@@ -66,6 +66,7 @@ export const STORED = [
 			},
 			{ term: "Holds on records", tables: ["record_holds"] },
 			{ term: "Sites", tables: ["sites", "project_sites", "site_people"] },
+			{ term: "Clocking in and out", tables: ["attendance_records", "attendance_breaks"] },
 			{
 				term: "Projects, tasks and budgets",
 				tables: [

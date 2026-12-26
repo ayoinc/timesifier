@@ -42,7 +42,9 @@ export async function sitesOfProjects(
 /**
  * The site of an entry of `projectId` (`entrySite`). `kept` is the entry
  * being changed: staying on its project with no choice made, it keeps its
- * site and nothing is read.
+ * site and nothing is read. An entry written inside an attendance record does
+ * not come here (TS-143a): clocking gives it the record's site, and a change
+ * of what it was for passes no wish, so it keeps that site.
  */
 export async function entrySiteOf(
 	scope: OrganisationScope,
@@ -55,7 +57,6 @@ export async function entrySiteOf(
 	if (stays && wish.siteId === undefined) return { ok: true, fields: {} };
 	const projectSites = (await sitesOfProjects(scope, [projectId])).get(projectId) ?? [];
 	const site = entrySite({
-		// TS-143a gives an entry written inside an attendance record that record's site.
 		attendance: null,
 		projectSites: projectSites.map(({ id }) => id),
 		chosen: wish.siteId,

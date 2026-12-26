@@ -24,6 +24,8 @@ import {
 	activityRecords,
 	allocations,
 	apiTokens,
+	attendanceBreaks,
+	attendanceRecords,
 	budgetAlerts,
 	budgetLines,
 	calendarFeeds,
@@ -488,6 +490,8 @@ export const tenantTables = {
 	sites,
 	projectSites,
 	sitePeople,
+	attendanceRecords,
+	attendanceBreaks,
 } as const;
 
 type Accessors = {

@@ -1,9 +1,11 @@
 import { data } from "react-router";
+import { onSiteNow } from "~/attendance/on-site.server";
 import { DownloadLink } from "~/components/DownloadLink";
 import { Ledger, LedgerRow, LedgerRows, LedgerTotal } from "~/components/Ledger";
 import { codedName } from "~/lib/codes";
 import { formatMoney } from "~/money/money";
 import { maySeeRates } from "~/organisations/access";
+import { accessOf } from "~/organisations/access.server";
 import { membershipContext } from "~/organisations/membership.server";
 import { organisationMoney, pricingOf } from "~/projects/money.server";
 import { billableSplitOf } from "~/reports/amounts.server";
@@ -34,6 +36,7 @@ import { tagOptions } from "~/tags/tags.server";
 import { daysFrom, isoWeekday } from "~/time/calendar";
 import * as clock from "~/time/clock";
 import { formatDuration, formatTimeRange } from "~/time/format";
+import { zoneOfMember } from "~/time/zones.server";
 import { inTerms } from "~/workspace/work-model";
 import type { Route } from "./+types/reports";
 import { useTerms } from "./useOrganisation";
@@ -132,12 +135,19 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const show = url.searchParams.get("show");
 	const shownGroup =
 		show !== null && totals.groups.some((group) => group.key === show) ? show : null;
-	const [lines, opened, groupPeople, costs] = await Promise.all([
+	const [lines, opened, groupPeople, costs, onSite] = await Promise.all([
 		peopleOfReport(report, sums.sums),
 		openedFrom(membership, url),
 		shownGroup === null ? null : groupPeopleOf(report, grouping, shownGroup),
 		// Labour cost by site (TS-140): for owners, admins and Finance alone, and only when grouped by site.
 		grouping === "site" && maySeeRates(membership.role) ? siteCostsOf(report) : null,
+		// "On site now" (TS-143a): who is clocked in at each site, to those who may read attendance,
+		// when grouped by site. Nothing is read where the organisation does not clock.
+		grouping === "site" && membership.organisation.clocking !== "off"
+			? accessOf(membership).then(async (access) =>
+					onSiteNow(report.scope, access, await zoneOfMember(membership)),
+				)
+			: null,
 	]);
 	const locale = negotiateLocale(request.headers.get("Accept-Language"));
 	const missing = (seconds: number) =>
@@ -190,6 +200,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 					missing: missing(costs.total.missingSeconds),
 					total: formatMoney(costs.total.costMinor, costs.currency, locale),
 				},
+				/** Who is clocked in at each site now (TS-143a); null unless by site, clocking, and the viewer may read attendance. */
+				onSite,
 				/** Where a group's people, and the People section, are read when opened. */
 				peoplePath: reportPeoplePath(membership.organisation.slug, `?${search}`),
 				/** The page asked for again with `show`: how a group opens without script. */
@@ -338,6 +350,45 @@ export default function Reports({ loaderData }: Route.ComponentProps) {
 									Each person's cost rate on the day, times the time. Paid overtime costs the rate
 									times the contract's multiplier.
 									{report.siteCosts.missing ? ` ${report.siteCosts.missing}.` : ""}
+								</p>
+							</div>
+						)}
+
+						{/* On site now (TS-143a): sent only to those who may read attendance. */}
+						{report.onSite && (
+							<div className="mt-6">
+								<Ledger
+									heading="On site now"
+									note={report.onSite.reduce((sum, site) => sum + site.people.length, 0)}
+								>
+									{report.onSite.length > 0 ? (
+										<LedgerRows label="On site now">
+											{report.onSite.map((site) => (
+												<LedgerRow
+													key={site.key}
+													title={<span className="wrap-anywhere">{site.label}</span>}
+													detail={
+														<span className="wrap-anywhere">
+															{site.people.map((person) => (
+																<span key={person.id} className="block">
+																	{person.name}, since {person.since}
+																	{person.onBreak ? ", on a break" : ""} · {person.via}
+																</span>
+															))}
+														</span>
+													}
+													value={site.people.length}
+												/>
+											))}
+										</LedgerRows>
+									) : (
+										<p className="border-t border-outline-variant px-4 py-6 text-body-large text-on-surface-variant @sm:px-5">
+											Nobody is clocked in.
+										</p>
+									)}
+								</Ledger>
+								<p className="mt-2 max-w-160 text-body-medium text-on-surface-variant">
+									Who is clocked in, by the site they clocked in at, whatever the report's range.
 								</p>
 							</div>
 						)}

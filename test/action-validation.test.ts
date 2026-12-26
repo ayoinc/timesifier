@@ -223,6 +223,15 @@ const malformedInput: Record<string, () => Request | Promise<Request>> = {
 		await env.DB.prepare("update organisations set sites = 1").run();
 		return request;
 	},
+	// Clock (TS-143a) takes five steps and no time of day; "amend" is none of them.
+	// The page is there only while the organisation clocks in and out, so it does.
+	"routes/app/clock": async () => {
+		const request = await formFromAMember("/app/acme/clock", "intent=amend&at=09:00");
+		await env.DB.prepare(
+			"update organisations set clocking = 'everyone', clocking_from = '2026-01-01'",
+		).run();
+		return request;
+	},
 	// The export of everything (TS-126) is asked for with the intent `export`; this asks for another.
 	"routes/app/export-everything": () =>
 		formFromAMember("/app/acme/settings/export", "intent=delete"),

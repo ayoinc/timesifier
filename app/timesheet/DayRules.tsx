@@ -1,3 +1,4 @@
+import { CLOCKER_REFUSAL } from "~/attendance/clocking";
 import { cx } from "~/components/cx";
 import { type DayRule, overLabel } from "~/leave/rules";
 import { formatDuration } from "~/time/format";
@@ -14,9 +15,12 @@ import { useDayFormat } from "./format";
  * Why nothing more can be added to the day: it takes no time, or has no
  * regular time left and no overtime to be had (TS-095). Null when something
  * can: a day with its regular time used that takes overtime takes it as such.
+ * On a day the person clocks in and out, their time comes from the clock
+ * (TS-143a), whatever the day has left.
  */
 export function refusalOfDay(rule: DayRule | undefined): string | null {
 	if (!rule) return null;
+	if (rule.clocker) return CLOCKER_REFUSAL;
 	if (rule.closedReason !== null) return rule.closedReason;
 	if (rule.leftMinutes !== 0) return null;
 	if (!rule.overtimeOpen) return rule.fullReason;

@@ -23,6 +23,7 @@ export const NOTIFICATION_KINDS = [
 	"export-ready",
 	"export-failed",
 	"payment-opened",
+	"clock-open",
 ] as const;
 
 export const NotificationKind = z.enum(NOTIFICATION_KINDS);
@@ -30,9 +31,10 @@ export type NotificationKind = z.infer<typeof NotificationKind>;
 
 /**
  * Who may be sent a kind: everyone; only those who decide or look after
- * budgets; or only owners, of the export of everything they asked for (TS-126b).
+ * budgets; only owners, of the export of everything they asked for
+ * (TS-126b); or only a person who clocks in and out (TS-143a).
  */
-export type KindAudience = "everyone" | "deciders" | "budgets" | "owners";
+export type KindAudience = "everyone" | "deciders" | "budgets" | "owners" | "clockers";
 
 export interface KindWords {
 	/** Its row on My account › Notifications. */
@@ -160,6 +162,14 @@ export const KIND_WORDS: Record<NotificationKind, KindWords> = {
 		reason:
 			"You got this email because you are an owner of this organisation on Timesifier, which was here before paying for a plan opened.",
 		audience: "owners",
+	},
+	"clock-open": {
+		label: "Still clocked in",
+		description: "Once, when you have been clocked in for 12 hours without clocking out.",
+		subject: "You are still clocked in on Timesifier",
+		heading: "You are still clocked in",
+		reason: "You got this email because the clock is yours and it is still running.",
+		audience: "clockers",
 	},
 };
 

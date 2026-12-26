@@ -3,6 +3,8 @@ import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { ActivitySource } from "~/activity/actions";
 import { recordStatement } from "~/activity/activity.server";
+import { CLOCKER_REFUSAL, Clocking, clocksOn } from "~/attendance/clocking";
+import { placeOf } from "~/attendance/clocking.server";
 import { among, type OrganisationScope, organisationScope, organisations } from "~/db";
 import { addDays, type Day, dayOf, daysFrom } from "~/time/calendar";
 import * as clock from "~/time/clock";
@@ -46,8 +48,13 @@ import {
 const cap = (minutes: number | null | undefined) =>
 	typeof minutes === "number" && Number.isInteger(minutes) && minutes > 0 ? minutes : null;
 
-/** The organisation's rules and its week, as a day's limits read them. A value this application does not know is read as the default. */
-async function rulesRowOf(organisationId: string): Promise<TimesheetRules & DayRulesOf> {
+/**
+ * The organisation's rules and its week, as a day's limits read them, and its
+ * answer to "Do people clock in and out?" (TS-143a), read in the same
+ * statement so that it costs an organisation that does not clock nothing. A
+ * value this application does not know is read as the default.
+ */
+async function rulesAndClockingOf(organisationId: string) {
 	const [row] = await drizzle(env.DB)
 		.select({
 			overtime: organisations.overtimePolicy,
@@ -56,11 +63,13 @@ async function rulesRowOf(organisationId: string): Promise<TimesheetRules & DayR
 			overtimeWeekCap: organisations.overtimeWeekCapMinutes,
 			shortNotice: organisations.shortNotice,
 			weekStartsOn: organisations.weekStartsOn,
+			clocking: organisations.clocking,
+			clockingFrom: organisations.clockingFrom,
 		})
 		.from(organisations)
 		.where(eq(organisations.id, organisationId))
 		.limit(1);
-	return {
+	const rules: TimesheetRules & DayRulesOf = {
 		overtime: OvertimeRule.catch(DEFAULT_RULES.overtime).parse(row?.overtime),
 		weekend: NonWorkingRule.catch(DEFAULT_RULES.weekend).parse(row?.weekend),
 		overtimeDayCap: cap(row?.overtimeDayCap),
@@ -68,6 +77,18 @@ async function rulesRowOf(organisationId: string): Promise<TimesheetRules & DayR
 		shortNotice: ShortNoticeRule.catch(DEFAULT_RULES.shortNotice).parse(row?.shortNotice),
 		weekStartsOn: row?.weekStartsOn ?? 1,
 	};
+	return {
+		rules,
+		clocking: {
+			clocking: Clocking.catch("off").parse(row?.clocking),
+			clockingFrom: row?.clockingFrom ?? null,
+		},
+	};
+}
+
+/** The organisation's rules and its week alone. */
+async function rulesRowOf(organisationId: string): Promise<TimesheetRules & DayRulesOf> {
+	return (await rulesAndClockingOf(organisationId)).rules;
 }
 
 /** The organisation's dated changes of its rules (TR-10), earliest first. */
@@ -280,13 +301,17 @@ export async function rulesCalendarOf(
 	first: Day,
 	last: Day,
 ): Promise<RulesCalendar> {
-	const [context, rules, versions, work] = await Promise.all([
+	const [context, { rules, clocking }, versions, work] = await Promise.all([
 		leaveContext(scope, [userId], first, last),
-		rulesRowOf(scope.organisationId),
+		rulesAndClockingOf(scope.organisationId),
 		rulesVersionsOf(scope),
 		approvedWorkOf(scope, [userId], first, last),
 	]);
-	return { ...calendarOf(context, userId), rules, versions, work };
+	const calendar = { ...calendarOf(context, userId), rules, versions, work };
+	// Where nobody clocks, nothing more is read and no day is a clocker's (TS-143a).
+	if (clocking.clocking === "off") return calendar;
+	const place = await placeOf(scope, userId, clocking);
+	return { ...calendar, clocks: (day) => clocksOn(place, day) };
 }
 
 /** An entry as the checks read it, with the day it belongs to (TS-111). */
@@ -365,6 +390,12 @@ export interface DayChange {
 	afterMs: number;
 	/** Whether the entry is overtime after the change. */
 	overtime: boolean;
+	/**
+	 * Whether the change leaves the entry's start, end and kind as they are, and
+	 * changes only what the time was for: allowed to a person who clocks in and
+	 * out on the day, whose time is otherwise the clock's alone (TS-143a).
+	 */
+	keepsTimes?: boolean;
 }
 
 /** The whole minutes of overtime of `entries` on the days from `first` to `last`, both included. */
@@ -400,6 +431,7 @@ export async function refusalOf(
 	const others = entries.filter((entry) => entry.id !== change.replaces);
 	const ofKind = (ms: KindsMs) => (change.overtime ? ms.overtimeMs : ms.regularMs);
 	const verdict = mayWrite(limit, rules, {
+		clocker: !change.keepsTimes && (calendar.clocks?.(change.day) ?? false),
 		overtime: change.overtime,
 		othersMs: ofKind(trackedOn(others, change.day, now)),
 		beforeMs: replaced ? ofKind(trackedOn([replaced], change.day, now)) : 0,
@@ -427,6 +459,8 @@ export async function timerStartOf(
 ): Promise<{ ok: true; overtime: boolean } | { ok: false; message: string }> {
 	const day = dayOf(now, zone);
 	const calendar = await rulesCalendarOf(scope, userId, day, day);
+	// A person who clocks in and out today starts their time at the clock (TS-143a).
+	if (calendar.clocks?.(day)) return { ok: false, message: CLOCKER_REFUSAL };
 	const rules = rulesOn(calendar, day);
 	const limit = dayLimit(calendar, day);
 	const first = weekOf(rules, day);
@@ -499,8 +533,10 @@ export async function daysOver(
 			: weekOf(calendar.rules, first),
 		last,
 	);
+	// A day the person clocks in and out on does not hold their week back
+	// (TS-143a, attendance.md section 3.2): nobody can correct their own clock.
 	return dayRules(calendar, days, (day) => trackedOn(entries, day, now)).filter(
-		(day) => day.overMinutes > 0,
+		(day) => day.overMinutes > 0 && !calendar.clocks?.(day.day),
 	);
 }
 
