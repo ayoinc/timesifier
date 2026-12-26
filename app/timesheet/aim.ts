@@ -7,7 +7,7 @@ import { organisationPath } from "~/shell/destinations";
 import { READ_AHEAD } from "~/shell/PendingBar";
 import { addDays, type Day } from "~/time/calendar";
 
-import { monthAfter, monthOf } from "./calendar-sheets";
+import { monthAfter, monthOf, yearAfter, yearOf } from "./calendar-sheets";
 import { REFRESH_EVERY_MS } from "./live";
 import type { TimesheetData } from "./timesheet.server";
 import {
@@ -102,7 +102,10 @@ export function aimOfData(data: TimesheetData): Aim {
 /** A view with steps: every one but History. */
 export type SteppedAim = Exclude<Aim, { view: "history" }>;
 
-/** Where the steps either side of `aim` go: the day, the week or the month before and after. */
+/**
+ * Where the steps either side of `aim` go: the day, the week, the month or
+ * the year before and after. A year is stepped to on its 1 January (TS-039).
+ */
 export function stepsAround(
 	slug: string,
 	aim: SteppedAim,
@@ -120,6 +123,13 @@ export function stepsAround(
 				next: weekPath(slug, addDays(aim.start, 7)),
 			};
 		case "calendar": {
+			if (aim.scale === "year") {
+				const year = yearOf(aim.date);
+				return {
+					previous: calendarPath(slug, { scale: "year", date: yearAfter(year, -1) }),
+					next: calendarPath(slug, { scale: "year", date: yearAfter(year, 1) }),
+				};
+			}
 			if (aim.scale === "month") {
 				const month = monthOf(aim.date);
 				return {

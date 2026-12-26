@@ -58,8 +58,8 @@ export function chosenView(searchParams: URLSearchParams, weekStartsOn: number):
 	}
 	if (query.view === "calendar") {
 		const scale = query.scale ?? "week";
-		// A month has no hours to zoom.
-		if (scale === "month" && query.zoom !== undefined) throw badView();
+		// A month and a year have no hours to zoom.
+		if (scale !== "week" && query.zoom !== undefined) throw badView();
 		return { view: "calendar", scale, date: query.date ?? null, zoom: query.zoom ?? DEFAULT_ZOOM };
 	}
 	if (query.view === "history") return { view: "history" };

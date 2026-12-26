@@ -26,13 +26,18 @@ import { createProject, mondayOf, pastWeekday, workEveryDay, zoneIsTheBrowsers }
 // A drag on it to log time (TS-161): down or up a day of the week, across to
 // other days, across the days of the month, by keyboard and by a finger at
 // rest, with what is selected read out, and still with reduced motion.
+// The month's totals by project and the year view (TS-039): the zoom out to
+// the year and back, the steps by year, a month's row, the keyboard alone,
+// and axe on both.
 // Each test is a new person with an organisation of their own.
-// With TS161_SHOTS set to a folder, a held selection is photographed there.
+// With TS161_SHOTS set to a folder, a held selection is photographed there;
+// with TS039_SHOTS, the month with its sheet and the year.
 
 const COMPACT = { width: 390, height: 844 };
 const MEDIUM = { width: 1280, height: 800 };
 
 const SHOTS = process.env.TS161_SHOTS;
+const YEAR_SHOTS = process.env.TS039_SHOTS;
 
 test.use({ storageState: SIGNED_OUT });
 test.describe.configure({ timeout: TIME_WITH_TURNS });
@@ -74,8 +79,23 @@ const zoom = (page: Page) => page.getByRole("group", { name: "Zoom" });
  * start of "Week in detail": the address changes before the calendar is drawn
  * again, and a press on the control in between is a press on the old one.
  */
-const showing = (page: Page, level: "Week in detail" | "Week" | "Month") =>
+const showing = (page: Page, level: "Week in detail" | "Week" | "Month" | "Year") =>
 	zoom(page).getByText(`Showing ${level}`, { exact: true });
+/**
+ * The total in the calendar's header row. The month and the year have a sheet
+ * whose total line reads the same words (TS-039): the header's is the one
+ * written as one line, "Month total 2:00".
+ */
+const headerTotal = (page: Page, of: "Month" | "Year") =>
+	page.getByText(new RegExp(`^${of} total \\d+:\\d{2}$`));
+/** The year view's months, and the projects of a "By project" sheet. */
+const monthRows = (page: Page) => page.getByRole("list", { name: /^Months of \d{4}$/ });
+const projectRows = (page: Page) => page.getByRole("list", { name: /^Projects in / });
+/** The month `day` is in, as the year view names it: "November". */
+const monthName = (day: string) =>
+	new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" }).format(
+		new Date(`${day}T00:00:00Z`),
+	);
 /** Today's head in the week calendar, or today in the month: the link marked as today's date. */
 const todayLink = (grid: Locator) => grid.locator('a[aria-current="date"]');
 /** The head of `day` in the week calendar, or `day` in the month: the link that opens its Day view. */
@@ -211,7 +231,6 @@ test("zooms from the week in detail out to the week and the month, and in to the
 	await zoom(page).getByRole("button", { name: "Zoom out" }).click();
 	await expect(page).toHaveURL(new RegExp(`${base}&scale=month&date=\\d{4}-\\d{2}-\\d{2}$`));
 	await expect(monthGrid(page)).toBeVisible();
-	await expect(zoom(page).getByRole("button", { name: "Zoom out" })).toBeDisabled();
 	// The month is read back from the address alone. Its keys work once the
 	// page is hydrated: the server's page shows the month before that.
 	await page.reload();
@@ -254,14 +273,13 @@ test("the month shows each day's total, today marked and the month's total; Prev
 	await openShell(page, `${organisationPath(slug)}?view=calendar&scale=month&date=${day}`);
 	const grid = monthGrid(page);
 	await expect(dayLink(grid, day)).toContainText("2:00");
-	await expect(page.getByText(/^Month total/)).toContainText("2:00");
+	await expect(headerTotal(page, "Month")).toContainText("2:00");
 	await expect(grid.getByRole("link", { name: /^Week of .*, 2:00$/ })).toHaveCount(1);
 
 	const months = page.getByRole("group", { name: "Months" });
 	await months.getByRole("link", { name: "Next month" }).click();
 	await expect(page).toHaveURL(/scale=month&date=\d{4}-\d{2}-01$/);
-	await expect(page.getByText(/^Month total/)).toBeVisible();
-	await expect(page.getByText(/^Month total/)).toContainText("0:00");
+	await expect(headerTotal(page, "Month")).toContainText("0:00");
 	// Each step waits for its page: a press made while the last step's view
 	// transition plays lands on the transition's picture and is lost.
 	for (const _ of [1, 2]) {
@@ -283,6 +301,122 @@ test("the month shows each day's total, today marked and the month's total; Prev
 	await page.goBack();
 	await dayLink(monthGrid(page), day).click();
 	await expect(page).toHaveURL(new RegExp(`\\?day=${day}$`));
+});
+
+test("zooms out from the month to the year and back by its control and by - and +; Previous, Next and Today step by year; a month's row opens that month", {
+	tag: "@clock",
+}, async ({ page }) => {
+	const { slug, day } = await personWithTime(page);
+	const year = Number(day.slice(0, 4));
+	const base = `${organisationPath(slug)}\\?view=calendar`;
+	const yearAt = (date: string) => new RegExp(`${base}&scale=year&date=${date}$`);
+	const monthAt = (date: string) => new RegExp(`${base}&scale=month&date=${date}$`);
+	const heading = page.getByRole("heading", { level: 1, name: "Timesheet" });
+	const yearTitle = (of: number) => page.getByRole("heading", { level: 2, name: `${of}` });
+	const out = zoom(page).getByRole("button", { name: "Zoom out" });
+	const zoomIn = zoom(page).getByRole("button", { name: "Zoom in" });
+
+	await openShell(page, `${organisationPath(slug)}?view=calendar&scale=month&date=${day}`);
+	await expect(monthGrid(page)).toBeVisible();
+	// The month's sheet: the one project, and the month's own total again.
+	await expect(projectRows(page).getByRole("listitem")).toHaveText(["Site2:00"]);
+	await expect(page.getByText("1 project", { exact: true })).toBeVisible();
+
+	// Out by the control: the year that holds the month's day, which the address keeps.
+	await out.click();
+	await expect(page).toHaveURL(yearAt(day));
+	await expect(showing(page, "Year")).toBeVisible();
+	await expect(yearTitle(year)).toBeVisible();
+	await expect(headerTotal(page, "Year")).toContainText("2:00");
+	await expect(monthRows(page).getByRole("listitem")).toHaveCount(12);
+	const row = monthRows(page).getByRole("link", { name: `${monthName(day)} ${year}, 2:00` });
+	await expect(row).toBeVisible();
+	await expect(projectRows(page).getByRole("listitem")).toHaveText(["Site2:00"]);
+	// Nothing is farther out than the year.
+	await expect(out).toBeDisabled();
+
+	// In by the control, to the month that holds the day; then out and in by the keys.
+	await zoomIn.click();
+	await expect(page).toHaveURL(monthAt(day));
+	await expect(monthGrid(page)).toBeVisible();
+	await heading.focus();
+	await page.keyboard.press("-");
+	await expect(page).toHaveURL(yearAt(day));
+	await expect(showing(page, "Year")).toBeVisible();
+	await heading.focus();
+	await page.keyboard.press("+");
+	await expect(page).toHaveURL(monthAt(day));
+	await expect(showing(page, "Month")).toBeVisible();
+	await heading.focus();
+	await page.keyboard.press("-");
+	await expect(showing(page, "Year")).toBeVisible();
+
+	// Next and Previous step one year, onto its 1 January.
+	const years = page.getByRole("group", { name: "Years" });
+	await years.getByRole("link", { name: "Next year" }).click();
+	await expect(page).toHaveURL(yearAt(`${year + 1}-01-01`));
+	await expect(yearTitle(year + 1)).toBeVisible();
+	await expect(headerTotal(page, "Year")).toContainText("0:00");
+	// Each step waits for its page: a press made while the last step's view
+	// transition plays lands on the transition's picture and is lost.
+	for (const to of [year, year - 1]) {
+		await years.getByRole("link", { name: "Previous year" }).click();
+		await expect(page).toHaveURL(yearAt(`${to}-01-01`));
+		await expect(yearTitle(to)).toBeVisible();
+	}
+	// In from a year stepped to is its January.
+	await zoomIn.click();
+	await expect(page).toHaveURL(monthAt(`${year - 1}-01-01`));
+	await expect(monthGrid(page)).toHaveAccessibleName(`Month calendar, January ${year - 1}`);
+	await page.goBack();
+	await expect(yearTitle(year - 1)).toBeVisible();
+	// A year that does not hold today marks no month; Today leaves the day out and marks this one.
+	await expect(monthRows(page).locator('a[aria-current="date"]')).toHaveCount(0);
+	await years.getByRole("link", { name: "Back to this year" }).click();
+	await expect(page).toHaveURL(new RegExp(`${base}&scale=year$`));
+	const current = monthRows(page).locator('a[aria-current="date"]');
+	await expect(current).toHaveCount(1);
+	await expect(
+		monthRows(page)
+			.getByRole("listitem")
+			.filter({ has: page.locator('a[aria-current="date"]') }),
+	).toContainText("This month");
+
+	// A month's row opens that month's calendar on its first day.
+	await openShell(page, `${organisationPath(slug)}?view=calendar&scale=year&date=${day}`);
+	await row.click();
+	await expect(page).toHaveURL(monthAt(`${day.slice(0, 7)}-01`));
+	await expect(dayLink(monthGrid(page), day)).toContainText("2:00");
+	await expect(headerTotal(page, "Month")).toContainText("2:00");
+});
+
+test("with the keyboard alone: out to the year, to a month and into it", {
+	tag: "@clock",
+}, async ({ page }) => {
+	const { slug, day } = await personWithTime(page);
+	const year = day.slice(0, 4);
+	await openShell(page, `${organisationPath(slug)}?view=calendar&scale=month&date=${day}`);
+	await expect(monthGrid(page)).toBeVisible();
+
+	await tabTo(page, zoom(page).getByRole("button", { name: "Zoom out" }));
+	await page.keyboard.press("Enter");
+	await expect(page).toHaveURL(new RegExp(`&scale=year&date=${day}$`));
+	await expect(showing(page, "Year")).toBeVisible();
+
+	// Tab moves through the months, January first, each named with its year and its total.
+	const rows = monthRows(page).getByRole("link");
+	await expect(rows).toHaveCount(12);
+	await tabTo(page, rows.first());
+	const month = Number(day.slice(5, 7));
+	for (let at = 1; at <= month; at++) {
+		const name = monthName(`${year}-${String(at).padStart(2, "0")}-01`);
+		await expect(focused(page)).toHaveAccessibleName(new RegExp(`^${name} ${year}, \\d+:\\d{2}$`));
+		if (at < month) await page.keyboard.press("Tab");
+	}
+	await expect(focused(page)).toHaveAccessibleName(`${monthName(day)} ${year}, 2:00`);
+	await page.keyboard.press("Enter");
+	await expect(page).toHaveURL(new RegExp(`&scale=month&date=${day.slice(0, 7)}-01$`));
+	await expect(dayLink(monthGrid(page), day)).toContainText("2:00");
 });
 
 test("the week steps by week, and Today returns", { tag: "@clock" }, async ({ page }) => {
@@ -799,6 +933,53 @@ for (const viewport of [COMPACT, MEDIUM]) {
 				await expect(monthGrid(page)).toBeVisible();
 				expect(await overflows(), "month").toBe(false);
 				expect(await problems(page)).toEqual([]);
+			});
+
+			test("axe finds nothing on the month by project and on the year; nothing overflows the window", async ({
+				page,
+			}) => {
+				const { slug, day } = await personWithTime(page);
+				const overflows = () =>
+					page.evaluate(
+						() => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+					);
+				const shot = async (name: string) => {
+					if (!YEAR_SHOTS) return;
+					mkdirSync(YEAR_SHOTS, { recursive: true });
+					await page.screenshot({
+						path: join(YEAR_SHOTS, `${name}-${viewport.width}-${scheme}.png`),
+						fullPage: true,
+					});
+				};
+
+				// The month of the day with time, so its sheet has a row; then a month with none.
+				await openShell(page, `${organisationPath(slug)}?view=calendar&scale=month&date=${day}`);
+				await expect(projectRows(page).getByRole("listitem")).toHaveCount(1);
+				expect(await overflows(), "month").toBe(false);
+				expect(await problems(page), "month").toEqual([]);
+				await shot("month-by-project");
+
+				await openShell(
+					page,
+					`${organisationPath(slug)}?view=calendar&scale=month&date=2030-03-01`,
+				);
+				await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+				expect(await overflows(), "empty month").toBe(false);
+				expect(await problems(page), "empty month").toEqual([]);
+				await shot("month-empty");
+
+				await openShell(page, `${organisationPath(slug)}?view=calendar&scale=year&date=${day}`);
+				await expect(monthRows(page).getByRole("listitem")).toHaveCount(12);
+				await expect(projectRows(page).getByRole("listitem")).toHaveCount(1);
+				expect(await overflows(), "year").toBe(false);
+				expect(await problems(page), "year").toEqual([]);
+				await shot("year");
+
+				await openShell(page, `${organisationPath(slug)}?view=calendar&scale=year&date=2030-03-01`);
+				await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+				expect(await overflows(), "empty year").toBe(false);
+				expect(await problems(page), "empty year").toEqual([]);
+				await shot("year-empty");
 			});
 		});
 	}

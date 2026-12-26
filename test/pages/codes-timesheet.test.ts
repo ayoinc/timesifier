@@ -108,6 +108,7 @@ const VIEWS = {
 	week: `${PAGE}?view=week&start=2026-11-09`,
 	calendar: `${PAGE}?view=calendar&date=2026-11-11`,
 	month: `${PAGE}?view=calendar&scale=month&date=2026-11-11`,
+	year: `${PAGE}?view=calendar&scale=year&date=2026-11-11`,
 };
 
 describe("a project's code on the Timesheet (TS-115a)", () => {
@@ -224,5 +225,9 @@ describe("the Timesheet under Internal work (TS-115a)", () => {
 		}
 		expect(await textAt(VIEWS.week)).toContain("Work code");
 		expect(await textAt(VIEWS.day)).toContain("INT-01 · Admin");
+		// The month's sheet and the year's are by the organisation's own word (TS-039).
+		for (const path of [VIEWS.month, VIEWS.year]) {
+			expect(await textAt(path), path).toContain("By work code 1 work code INT-01 · Admin 1:00");
+		}
 	});
 });

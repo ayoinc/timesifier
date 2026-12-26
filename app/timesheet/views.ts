@@ -10,8 +10,9 @@ import type { Day } from "../time/calendar";
  *
  * - `/app/<slug>` or `?day=YYYY-MM-DD`: one day, today in the person's zone by default.
  * - `?view=week` or `?view=week&start=YYYY-MM-DD`: the period that starts on that day.
- * - `?view=calendar`, with `scale=month`, `date=YYYY-MM-DD` and `zoom=compact`
- *   where they are not the defaults: the week or the month that holds the day (TS-062).
+ * - `?view=calendar`, with `scale=month` or `scale=year`, `date=YYYY-MM-DD` and
+ *   `zoom=compact` where they are not the defaults: the week or the month that
+ *   holds the day (TS-062), or its calendar year (TS-039).
  * - `?view=history`: the person's periods and their status.
  */
 
@@ -25,8 +26,8 @@ export const VIEW_LABELS: Record<View, string> = {
 	history: "History",
 };
 
-/** What the calendar shows at once: a week on an hour axis, or a month of days. */
-export const CALENDAR_SCALES = ["week", "month"] as const;
+/** What the calendar shows at once: a week on an hour axis, a month of days, or a year of months (TS-039). */
+export const CALENDAR_SCALES = ["week", "month", "year"] as const;
 export type CalendarScale = (typeof CALENDAR_SCALES)[number];
 
 /** How tall the week calendar's hours are: the whole day in view, or tall enough to read a quarter of an hour. */
@@ -63,9 +64,9 @@ export function weekPath(slug: string, start?: Day): string {
 }
 
 /**
- * The address of the calendar: the week or the month that holds `date`, or
- * today when there is none, and the week's zoom. A default is left out, so
- * each calendar has one address.
+ * The address of the calendar: the week, the month or the year that holds
+ * `date`, or today when there is none, and the week's zoom. A default is left
+ * out, so each calendar has one address.
  */
 export function calendarPath(
 	slug: string,
