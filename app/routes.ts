@@ -197,6 +197,9 @@ export default [
 	route("integrations", "routes/integrations.tsx"),
 	route("developers/api", "routes/developers.api.tsx"),
 	route("contact", "routes/contact.tsx"),
+	// Help (TS-165): the topics, and a page for each.
+	route("help", "routes/help.tsx"),
+	route("help/:topic", "routes/help.$topic.tsx"),
 	// For search engines: robots.txt names the sitemap, which lists the pages above.
 	route("robots.txt", "routes/robots.ts"),
 	route("sitemap.xml", "routes/sitemap.ts"),

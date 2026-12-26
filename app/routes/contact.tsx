@@ -1,24 +1,26 @@
 import { env } from "cloudflare:workers";
 
 import { BuyerPage } from "~/landing/BuyerPage";
+import { AnswerTime } from "~/landing/HelpWords";
+import { HELP_PATH } from "~/landing/help";
 import { deploymentOperator, OperatorDetails } from "~/landing/operator";
 import { SECTION, SectionHead } from "~/landing/Section";
 import {
 	CONTACT_PATH,
-	HELLO_EMAIL,
 	LINK,
 	PRIVACY_EMAIL,
 	pageMeta,
 	rootOrigin,
 	SECURITY_EMAIL,
+	SUPPORT_EMAIL,
 } from "~/landing/Site";
 
 import type { Route } from "./+types/contact";
 
 // How to reach the company that runs Timesifier (TS-106, the owner's answer
 // 10): an email address, no form and no script, with the company's details
-// from the deployment's settings (TS-121). It promises no time to answer: the
-// owner has given none.
+// from the deployment's settings (TS-121). It says how soon the company
+// answers in the words of `ANSWER_TIME`, as /help does (TS-165).
 
 export function meta({ matches }: Route.MetaArgs) {
 	return pageMeta({
@@ -37,8 +39,8 @@ export function loader() {
 
 const ADDRESSES = [
 	{
-		email: HELLO_EMAIL,
-		for: "Anything else: a question about Timesifier or its plans, a problem, or an idea.",
+		email: SUPPORT_EMAIL,
+		for: "Help with Timesifier, a problem, a question about its plans, or an idea.",
 	},
 	{
 		email: PRIVACY_EMAIL,
@@ -58,10 +60,10 @@ export default function Contact({ loaderData: { operator } }: Route.ComponentPro
 			lead={
 				<p>
 					Email is the way to reach the company that runs Timesifier. Write to{" "}
-					<a href={`mailto:${HELLO_EMAIL}`} className={LINK}>
-						{HELLO_EMAIL}
+					<a href={`mailto:${SUPPORT_EMAIL}`} className={LINK}>
+						{SUPPORT_EMAIL}
 					</a>{" "}
-					about anything.
+					about anything. <AnswerTime />
 				</p>
 			}
 			operator={operator}
@@ -69,7 +71,11 @@ export default function Contact({ loaderData: { operator } }: Route.ComponentPro
 		>
 			<section aria-labelledby="addresses-heading" className={SECTION}>
 				<SectionHead id="addresses-heading" title="The addresses">
-					Three addresses, each for its own kind of question.
+					Three addresses, each for its own kind of question. The{" "}
+					<a href={HELP_PATH} className={LINK}>
+						help pages
+					</a>{" "}
+					may answer yours sooner.
 				</SectionHead>
 				<dl className="mt-10 grid expanded:grid-cols-3 expanded:gap-8">
 					{ADDRESSES.map(({ email, for: purpose }) => (

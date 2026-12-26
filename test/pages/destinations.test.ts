@@ -496,6 +496,21 @@ describe("the profile menu (TS-063)", () => {
 			expect((await open(`${organisationPath(ACME)}/account`, who)).status).toBe(200);
 		},
 	);
+
+	// Help is an item of this menu (TS-165; e2e/help.spec.ts opens it), so the menu
+	// being on a page is what puts Help there.
+	it.each(Object.keys(SHOWN))(
+		"is in the band of every destination a %s is shown, which is where Help is",
+		async (kind) => {
+			const who = people[kind] as Person;
+			for (const label of SHOWN[kind] ?? []) {
+				const id = destinations.find((each) => each.label === label)?.id as DestinationId;
+				const html = await pageBody(await open(destinationPath(ACME, id), who));
+				const band = /<header\b[^>]*>([\s\S]*?)<\/header>/.exec(html)?.[1] ?? "";
+				expect(band, label).toContain(`aria-label="Account menu for ${who.user.email}, `);
+			}
+		},
+	);
 });
 
 describe("the members' old address", () => {
