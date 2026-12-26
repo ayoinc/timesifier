@@ -134,7 +134,7 @@ Delete the variable (`gh variable delete PAYMENT_OPEN --repo ayoinc/timesifier`)
 
 - A notice that was sent stays sent, and its 30 days go on counting.
 - An organisation that accepted the newer agreement keeps it, and is not asked to accept the older.
-- An organisation that pays goes on paying: its subscription is Stripe's, and the webhook still takes Stripe's events about it, so a cancellation or a failed payment still reaches it. Its owner cannot open the portal or change the seats from Workspace settings while payment is closed; cancel or change such a subscription in the Stripe Dashboard.
+- An organisation that pays goes on paying: its subscription is Stripe's, and the webhook still takes Stripe's events about it, so a cancellation or a failed payment still reaches it. Its owner cannot open the portal or change the seats from Workspace settings while payment is closed; cancel or change such a subscription in the Stripe Dashboard. Deleting the organisation still cancels its subscription at once, and is refused while that cannot be done, so `STRIPE_SECRET_KEY` stays on the Worker for as long as any organisation holds a customer at Stripe.
 - A trial that had started runs to its end.
 
 So close it only before anybody pays, or with a plan for those who do.

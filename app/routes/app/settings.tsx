@@ -69,6 +69,7 @@ import { policyWords } from "~/organisations/sign-in-policy";
 import { WeekStart } from "~/periods/periods";
 import { weekStartRefusal } from "~/periods/submission.server";
 import { PaymentControls, paymentWords } from "~/plans/PaymentSettings";
+import { paysNow } from "~/plans/payment.server";
 import { planStanding } from "~/plans/plans.server";
 import {
 	checkoutReturn,
@@ -151,6 +152,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const now = new Date(clock.now());
 	const today = dayOf(now.getTime(), organisation.timeZone);
 	const isOwner = role === "owner";
+	const canDelete = allows(role, { organization: ["delete"] });
 	const [
 		book,
 		kinds,
@@ -167,6 +169,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		projectTracking,
 		leaveYear,
 		payment,
+		pays,
 	] = await Promise.all([
 		scheduleBookOf(scope),
 		leaveKindsOf(scope),
@@ -185,6 +188,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		trackingOf(scope),
 		leaveYearSettingsOf(organisation.id),
 		paymentSettingsData(organisation, isOwner, now),
+		// Only whoever may delete the organisation is told what deleting it cancels.
+		canDelete ? paysNow(organisation.id) : false,
 	]);
 	return {
 		organisation: {
@@ -197,7 +202,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			/** Who may track time to a project (TS-115c). */
 			projectTracking,
 			canChange,
-			canDelete: allows(role, { organization: ["delete"] }),
+			canDelete,
+			/** Whether it pays for its plan, which deleting it ends. */
+			pays,
 		},
 		// Only those who may choose a zone are sent the list.
 		zones: canChange ? timeZones() : [],
@@ -639,6 +646,9 @@ export async function action({ request, context }: Route.ActionArgs) {
 	}
 }
 
+/** What deleting an organisation that pays does to its subscription (`endPayment`). */
+const DELETING_CANCELS = "Its subscription is cancelled at once, and nothing more is charged.";
+
 /** The sheets of this page. One is open at a time. */
 type Task =
 	| "rename"
@@ -844,8 +854,8 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 					heading="Delete organisation"
 					lead={
 						<>
-							Removes {organisation.name}, its members and its invitations for everyone. It cannot
-							be undone.
+							Removes {organisation.name}, its members and its invitations for everyone.
+							{organisation.pays && ` ${DELETING_CANCELS}`} It cannot be undone.
 						</>
 					}
 					className="max-w-200"
@@ -1017,7 +1027,7 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 			>
 				<p>
 					This removes the organisation, its members and its invitations for everyone, and it cannot
-					be undone. To confirm, type its name:{" "}
+					be undone.{organisation.pays && ` ${DELETING_CANCELS}`} To confirm, type its name:{" "}
 					<strong className="text-on-surface">{organisation.name}</strong>
 				</p>
 				<TextField

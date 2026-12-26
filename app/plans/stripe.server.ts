@@ -59,7 +59,7 @@ function encode(params: Params): string {
 const Refusal = z.object({ error: z.object({ code: z.string().optional(), type: z.string() }) });
 
 async function ask<Schema extends z.ZodType>(
-	method: "GET" | "POST",
+	method: "GET" | "POST" | "DELETE",
 	path: string,
 	params: Params,
 	schema: Schema,
@@ -69,7 +69,7 @@ async function ask<Schema extends z.ZodType>(
 	const query = encode(params);
 	let response: Response;
 	try {
-		response = await fetch(`${API}${path}${method === "GET" && query ? `?${query}` : ""}`, {
+		response = await fetch(`${API}${path}${method !== "POST" && query ? `?${query}` : ""}`, {
 			method,
 			headers: {
 				Authorization: `Bearer ${key}`,
@@ -187,6 +187,53 @@ export function setQuantity(
 	);
 }
 
+/** How many of a list Stripe gives at once: its most. */
+const PAGE = 100;
+
+/**
+ * The customer's subscriptions that have not been cancelled, whatever the
+ * organisation's row knows of them: asked of Stripe a page at a time, so one
+ * paid for on Checkout that no event has yet reported is among them.
+ */
+export async function subscriptionsOf(customerId: string): Promise<StripeSubscription[]> {
+	const found: StripeSubscription[] = [];
+	for (;;) {
+		const page = await ask(
+			"GET",
+			"/subscriptions",
+			{ customer: customerId, limit: PAGE, starting_after: found.at(-1)?.id },
+			z.object({ data: z.array(Subscription), has_more: z.boolean() }),
+		);
+		found.push(...page.data);
+		if (!page.has_more || page.data.length === 0) return found;
+	}
+}
+
+/**
+ * Cancels a subscription now, not at the end of its period, and makes no
+ * invoice for it: nothing is invoiced for what was used (`invoice_now`), no
+ * proration is made (`prorate`), and Stripe drops the prorations that were
+ * waiting and stops collecting the customer's open invoices. Returns the
+ * subscription as it then stands, or null where Stripe no longer holds one
+ * to cancel, which is the same end.
+ * https://docs.stripe.com/api/subscriptions/cancel
+ */
+export async function cancelSubscription(
+	subscriptionId: string,
+): Promise<StripeSubscription | null> {
+	try {
+		return await ask(
+			"DELETE",
+			`/subscriptions/${encodeURIComponent(subscriptionId)}`,
+			{ invoice_now: false, prorate: false },
+			Subscription,
+		);
+	} catch (error) {
+		if (error instanceof StripeError && error.status === 404) return null;
+		throw error;
+	}
+}
+
 const Preview = z.object({
 	currency: z.string(),
 	amount_due: z.number().int(),
@@ -267,6 +314,31 @@ export function readCheckout(sessionId: string): Promise<StripeCheckoutSession> 
 		`/checkout/sessions/${encodeURIComponent(sessionId)}`,
 		{ "expand[]": "subscription" },
 		CheckoutSession,
+	);
+}
+
+/** The ids of the customer's Checkout sessions that can still be paid. */
+export async function openCheckoutsOf(customerId: string): Promise<string[]> {
+	const found: string[] = [];
+	for (;;) {
+		const page = await ask(
+			"GET",
+			"/checkout/sessions",
+			{ customer: customerId, status: "open", limit: PAGE, starting_after: found.at(-1) },
+			z.object({ data: z.array(z.object({ id: z.string() })), has_more: z.boolean() }),
+		);
+		found.push(...page.data.map(({ id }) => id));
+		if (!page.has_more || page.data.length === 0) return found;
+	}
+}
+
+/** Closes a Checkout session that was open, so nobody can pay on it. */
+export async function expireCheckout(sessionId: string): Promise<void> {
+	await ask(
+		"POST",
+		`/checkout/sessions/${encodeURIComponent(sessionId)}/expire`,
+		{},
+		z.object({ id: z.string() }),
 	);
 }
 
