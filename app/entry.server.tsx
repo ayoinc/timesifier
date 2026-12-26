@@ -16,10 +16,42 @@ import { RequestColorScheme } from "./shell/request-scheme";
 
 export const streamTimeout = 5_000;
 
+/** How many frames of an error's stack the log keeps: enough to reach the route from the library that threw. */
+const STACK_FRAMES = 12;
+
+/** One frame of a stack as V8 writes it: `    at loader (file:///…/settings.js:12:5)`. */
+const FRAME = /^\s+at \S.*$/;
+
+/** Cloudflare's id for a request, as its `cf-ray` header holds it: sixteen hex digits and the location. */
+const RAY = /^[0-9a-f]{16}(-[A-Z]{3})?$/;
+
+/**
+ * The frames of an error's stack, without the lines before them. V8's stack
+ * opens with the error's name and its message, which may run over several
+ * lines (Drizzle's does) and is what must stay out of the log. So the stack
+ * is read from the end of the message, and only lines shaped like a frame
+ * are kept: where it was thrown, never what it said.
+ */
+function frames(error: unknown): string[] {
+	if (!(error instanceof Error) || !error.stack) return [];
+	const said = error.message ? error.stack.indexOf(error.message) : -1;
+	const rest = said < 0 ? error.stack : error.stack.slice(said + error.message.length);
+	return rest
+		.split("\n")
+		.filter((line) => FRAME.test(line))
+		.slice(0, STACK_FRAMES);
+}
+
 /**
  * What the log says about an error React Router caught on the server, in a
- * loader, an action, a middleware or while rendering: the error's name and the
- * path that was asked for, and nothing else.
+ * loader, an action, a middleware or while rendering: the error's name, the
+ * path that was asked for, the request's id and where the error was thrown,
+ * in one entry whose first line is `error: <Name> at <route pattern>
+ * (request <id>)`. A monitor counts these (docs/operations.md, TS-164).
+ *
+ * The id is Cloudflare's own for the request (`cf-ray`), which finds the
+ * request in Workers Logs and names nobody; a header that is not shaped like
+ * one, and a request that has none, is written `none`.
  *
  * Not the message: Drizzle's, for a statement the database refused, is the
  * statement with its parameters, which may be an address, a token or anything
@@ -40,7 +72,13 @@ export function handleError(
 		(path, [name, value]) => (value ? path.replaceAll(value, `:${name}`) : path),
 		new URL(request.url).pathname,
 	);
-	console.error(`error: ${error instanceof Error ? error.name : "error"} at ${path}`);
+	const ray = request.headers.get("cf-ray") ?? "";
+	console.error(
+		[
+			`error: ${error instanceof Error ? error.name : "error"} at ${path} (request ${RAY.test(ray) ? ray : "none"})`,
+			...frames(error),
+		].join("\n"),
+	);
 }
 
 export default async function handleRequest(
