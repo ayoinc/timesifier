@@ -8,6 +8,8 @@ import { lockedDays } from "~/periods/locks.server";
 import { findActiveProject } from "~/projects/projects.server";
 import { entryTeamOf } from "~/projects/teams.server";
 import { entryPackageOf } from "~/projects/work-packages.server";
+import type { SiteWish } from "~/sites/entry-site";
+import { entrySiteOf, keptSite } from "~/sites/entry-site.server";
 import { entryTagStatements, tagsAllowed, tagsOfEntries } from "~/tags/tags.server";
 import { entryTaskOf } from "~/tasks/tasks.server";
 
@@ -45,6 +47,7 @@ export type NotWritten =
 	| "no-task"
 	| "no-work-package"
 	| "work-package-closed"
+	| "no-site"
 	| "not-assigned"
 	| "no-tag"
 	| "ahead"
@@ -63,6 +66,8 @@ export interface Span {
 	overtime?: boolean;
 	/** The work package chosen, null for none (TS-115b); left out, the entry keeps its own. */
 	workPackageId?: string | null;
+	/** The site, given only while the organisation works at sites (TS-140); with no choice in it, the entry keeps its own. */
+	site?: SiteWish;
 }
 
 export const refuse = (reason: Exclude<NotWritten, "limit" | "invoiced">) => ({
@@ -208,12 +213,15 @@ export async function editEntry(
 		addsTime: span.endedAt - span.startedAt > entry.endedAt.getTime() - entry.startedAt.getTime(),
 	});
 	if (!team.ok) return refuse(team.reason);
+	const site = await entrySiteOf(scope, span.projectId, span.site, entry);
+	if (!site.ok) return refuse(site.reason);
 	const currentTags = (await tagsOfEntries(scope, [id])).get(id) ?? [];
 	if (span.tagIds && !(await tagsAllowed(scope, currentTags, span.tagIds))) return refuse("no-tag");
 	const changed = {
 		projectId: span.projectId,
 		taskId: task.taskId,
 		workPackageId: wp.workPackageId,
+		...site.fields,
 		billable: task.billable && wp.billable,
 		description: span.description,
 		startedAt: new Date(span.startedAt),
@@ -229,7 +237,8 @@ export async function editEntry(
 			userId,
 			"time_entry.updated",
 			subject(userId, id),
-			changes(entry, changed, ENTRY_FIELDS),
+			// The site is recorded only where the change names one (TS-140): with sites off the record is as it was.
+			changes(entry, changed, "siteId" in site.fields ? [...ENTRY_FIELDS, "siteId"] : ENTRY_FIELDS),
 			source,
 		),
 	]);
@@ -252,6 +261,8 @@ export interface DeletedEntry {
 	spentOn: Day;
 	/** Its work package (TS-115b): it is put back on it, while it takes time. Absent from an older undo. */
 	workPackageId?: string | null;
+	/** Its site (TS-140): it is put back at it, while it is still a site. Absent for none. */
+	siteId?: string | null;
 }
 
 /** Deletes an entry of `userId` that has ended, and answers what it was, so it can be put back. */
@@ -293,6 +304,7 @@ export async function deleteEntry(
 		overtime: entry.overtime,
 		spentOn: entry.spentOn,
 		workPackageId: entry.workPackageId,
+		...(entry.siteId ? { siteId: entry.siteId } : {}),
 	};
 	return { ok: true as const, deleted };
 }
@@ -334,6 +346,7 @@ export async function restoreEntry(
 		projectId: entry.projectId,
 		taskId: entry.taskId,
 		workPackageId: wp.workPackageId,
+		...(await keptSite(scope, entry.siteId)),
 		billable: entry.billable,
 		description: entry.description,
 		startedAt: new Date(entry.startedAt),
@@ -380,6 +393,8 @@ export interface DayHours {
 	overtime?: boolean;
 	/** The work package chosen (TS-115b); required while the project has an open one. */
 	workPackageId?: string | null;
+	/** The site, given only while the organisation works at sites (TS-140). */
+	site?: SiteWish;
 }
 
 /** The refusal of hours a day has no room for, saying what it has left (TS-091, W08). */
@@ -460,6 +475,8 @@ async function hoursToAdd(
 	if (!wp.ok) return refuse(wp.reason);
 	const team = await entryTeamOf(scope, userId, projectId, day);
 	if (!team.ok) return refuse(team.reason);
+	const site = await entrySiteOf(scope, projectId, hours.site);
+	if (!site.ok) return refuse(site.reason);
 	if (hours.tagIds && !(await tagsAllowed(scope, [], hours.tagIds))) return refuse("no-tag");
 	const wanted =
 		hours.startedAt ?? gridEntryStart(day, zone, await entriesOfDay(scope, userId, day), now);
@@ -473,6 +490,7 @@ async function hoursToAdd(
 		projectId,
 		taskId: task.taskId,
 		workPackageId: wp.workPackageId,
+		...site.fields,
 		billable: task.billable && wp.billable,
 		description,
 		startedAt: new Date(placed.start),
@@ -491,7 +509,7 @@ async function hoursToAdd(
 				userId,
 				"time_entry.created",
 				subject(userId, added.id),
-				changes(null, added, ENTRY_FIELDS),
+				changes(null, added, site.fields.siteId ? [...ENTRY_FIELDS, "siteId"] : ENTRY_FIELDS),
 				source,
 			),
 		],
@@ -507,6 +525,8 @@ export interface CellHours {
 	overtime?: boolean;
 	/** The row's work package, null for the project's time on none (TS-115b). */
 	workPackageId?: string | null;
+	/** Given only while the organisation works at sites (TS-140): a new cell's entry is at its project's only site. */
+	site?: SiteWish;
 	zone: string;
 	/** The server's clock. */
 	now: number;
@@ -622,12 +642,15 @@ export async function setCellHours(scope: OrganisationScope, userId: string, cel
 		// A cell's entry has the project's first active task, as Track time gives one by default.
 		const task = await entryTaskOf(scope, projectId, undefined);
 		if (!task.ok) return refuse("no-task");
+		const site = await entrySiteOf(scope, projectId, cell.site);
+		if (!site.ok) return refuse(site.reason);
 		const added = {
 			id: uuidv7(),
 			userId,
 			projectId,
 			taskId: task.taskId,
 			workPackageId,
+			...site.fields,
 			billable: task.billable && wp.billable,
 			description: null,
 			overtime,

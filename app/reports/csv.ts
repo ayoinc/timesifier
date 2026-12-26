@@ -11,6 +11,9 @@ import type { Row } from "./report";
  * in the column before it, empty when it has none (TS-115a); after the project
  * comes the code of its work package, empty for none (TS-115b). The headers are
  * names for a machine, the same whatever the organisation calls projects.
+ * While the organisation works at sites (TS-140), two columns follow the
+ * others: the code and the name of the entry's site, both empty for none. An
+ * organisation that works at no site has the file it has always had.
  */
 
 /** The columns, in their order. */
@@ -28,6 +31,9 @@ export const CSV_COLUMNS = [
 	"duration_seconds",
 	"overtime",
 ] as const;
+
+/** The columns that follow the others while the organisation works at sites (TS-140). */
+export const SITE_CSV_COLUMNS = ["site_code", "site"] as const;
 
 /**
  * The byte order mark the file starts with. It is not needed to read UTF-8,
@@ -65,9 +71,9 @@ export function isoInstant(instant: number): string {
 /**
  * The cells of one row, in the order of `CSV_COLUMNS`. A running entry has no
  * end. The client and its code are left empty while the organisation has no
- * clients.
+ * clients. With `showSites`, the cells of `SITE_CSV_COLUMNS` follow.
  */
-export function rowCells(row: Row, showClients: boolean): string[] {
+export function rowCells(row: Row, showClients: boolean, showSites = false): string[] {
 	const { entry } = row;
 	const client = showClients && entry.client !== null;
 	return [
@@ -83,5 +89,6 @@ export function rowCells(row: Row, showClients: boolean): string[] {
 		row.running ? "" : isoInstant(row.end),
 		String(row.minutes * 60),
 		entry.overtime ? "yes" : "no",
+		...(showSites ? [entry.siteCode ?? "", entry.site ?? ""] : []),
 	];
 }

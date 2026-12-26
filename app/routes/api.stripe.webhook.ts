@@ -15,6 +15,14 @@ import type { Route } from "./+types/api.stripe.webhook";
 // anything. An event already taken is answered 200 and changes nothing.
 // Nothing an event carries is logged or kept but its id and its kind.
 //
+// An event whose handling throws is answered 500, so that Stripe sends it
+// again, and written to the log once as `webhook: stripe <event type> failed:
+// <Name>`, a line a monitor counts (TS-164; docs/operations.md). The error is
+// answered here and not thrown on: React Router would log it a second time,
+// as an error of the route, and one failure would raise two alerts. The kind
+// is one of the five the application acts on, and the name is the error's:
+// neither says whose event it was.
+//
 // The address answers whether or not paying for a plan is open
 // (`PAYMENT_OPEN`), and is harmless while it is closed. An event changes only
 // the organisation whose customer at Stripe it names, and an organisation
@@ -57,5 +65,12 @@ export async function action({ request }: Route.ActionArgs) {
 	}
 	const event = StripeEvent.safeParse(json);
 	if (!event.success) return refused("Not an event");
-	return new Response(await takeEvent(event.data), { status: 200 });
+	try {
+		return new Response(await takeEvent(event.data), { status: 200 });
+	} catch (error) {
+		console.error(
+			`webhook: stripe ${event.data.type} failed: ${error instanceof Error ? error.name : "unknown"}`,
+		);
+		return refused("Not handled", 500);
+	}
 }

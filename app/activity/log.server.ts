@@ -286,6 +286,7 @@ const NOUNS: Record<string, string> = {
 	organisation_domain: "domain",
 	organisation_export: "an export of everything",
 	toil: "time off in lieu",
+	site: "site",
 };
 
 /** How a changed field is named. Any other is shown by its own name. */
@@ -293,6 +294,10 @@ const FIELD_LABELS: Record<string, string> = {
 	hours: "Hours",
 	projectId: "Project",
 	workPackageId: "Work package",
+	siteId: "Site",
+	address: "Address",
+	postcode: "Postcode",
+	sites: "People work at sites",
 	clientId: "Client",
 	duplicatedFromId: "Duplicated from",
 	taskId: "Task",
@@ -442,7 +447,8 @@ type Named =
 	| "expenseCategories"
 	| "workSchedules"
 	| "invoices"
-	| "estimates";
+	| "estimates"
+	| "sites";
 
 /** The table whose row a record's subject is, for each kind of subject that has a name or number. */
 const SUBJECT_TABLES: Partial<Record<string, Named>> = {
@@ -457,6 +463,7 @@ const SUBJECT_TABLES: Partial<Record<string, Named>> = {
 	work_schedule: "workSchedules",
 	invoice: "invoices",
 	estimate: "estimates",
+	site: "sites",
 };
 
 /** The table a changed field's id is a row of. `userId` is a person; `tags` holds comma-joined tag ids. */
@@ -470,6 +477,7 @@ const FIELD_TABLES: Partial<Record<string, Named>> = {
 	kindId: "leaveKinds",
 	categoryId: "expenseCategories",
 	scheduleId: "workSchedules",
+	siteId: "sites",
 };
 
 /**
@@ -531,6 +539,7 @@ async function namesOf(scope: OrganisationScope, records: readonly RecordRow[]):
 		read("workSchedules", (w) => scope.workSchedules.select((s) => among(s.id, w))).then(named),
 		read("invoices", (w) => scope.invoices.select((i) => among(i.id, w))).then(numbered),
 		read("estimates", (w) => scope.estimates.select((e) => among(e.id, w))).then(numbered),
+		read("sites", (w) => scope.sites.select((e) => among(e.id, w))).then(named),
 	]);
 	return {
 		people: new Map(accounts.map((a) => [a.id, nameOrEmail(a)])),

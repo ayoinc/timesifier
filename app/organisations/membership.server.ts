@@ -32,6 +32,8 @@ export type Membership = {
 		workModel: WorkModel;
 		/** What it calls internal work, in the plural ("Work codes"). */
 		internalTerm: string;
+		/** Whether its people work at sites (TS-140). Off, no page reads or shows one. */
+		sites: boolean;
 		/** Whether its Invoices and Estimates are there: it has clients, or holds one (TS-115a). */
 		keepsBilling: boolean;
 		/** When its logo was uploaded, for the logo's address in the band; null for no logo (TS-100). */
@@ -75,6 +77,7 @@ async function membershipOf(user: SignedIn["user"], slug: string): Promise<Membe
 			weekStartsOn: organisations.weekStartsOn,
 			workModel: organisations.workModel,
 			internalTerm: organisations.internalTerm,
+			sites: organisations.sites,
 			keepsBilling: keepsBillingColumn,
 			logoVersion: organisations.brandLogoVersion,
 			signInPolicy: organisations.signInPolicy,

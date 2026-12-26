@@ -1205,6 +1205,10 @@ describe.each([
 			expect(told("cancelling")).toContain(
 				`The organisation is then on ${PLAN_DETAILS.free.label}, and nothing is deleted.`,
 			);
+			// Deleting an organisation that pays: the sentence the sheet that asks first says.
+			const DELETING = "Its subscription is cancelled at once, and nothing more is charged.";
+			expect(modules["routes/app/settings.tsx"]).toContain(`"${DELETING}"`);
+			expect(told("cancelling")).toContain(DELETING);
 			expect(`${everything} ${words(index)}`).not.toMatch(CLOSED_ONLY);
 		} else {
 			expect(plans).toContain("Plans are set by Timesifier for now.");

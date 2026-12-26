@@ -18,6 +18,7 @@ import { createOrganisation, seedMembership, seedTeam, value } from "../organisa
 import {
 	addressFor,
 	allRoutes,
+	alsoOpensFor,
 	isMoved,
 	namesARecord,
 	opensFor,
@@ -388,7 +389,10 @@ describe.each(Object.keys(SHOWN))("to a %s", (kind) => {
 			// A page below a destination that holds money, such as the default
 			// rates or the Contractors report, is the same 404 to whoever does
 			// not see rates (TS-067, TS-079).
-			if (canSee(viewer, destination) && opensFor(route, viewer.role)) {
+			if (
+				(canSee(viewer, destination) && opensFor(route, viewer.role)) ||
+				alsoOpensFor(route, viewer)
+			) {
 				expect(page.status, address).toBe(200);
 				expect(data.status, address).toBe(200);
 				continue;

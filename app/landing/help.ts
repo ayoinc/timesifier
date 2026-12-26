@@ -398,7 +398,7 @@ const PAYING_OPEN: readonly HelpTopic[] = [
 		],
 		notes: [
 			{
-				text: "Cancel the plan before you delete an organisation that pays for one. Deleting it removes it from Timesifier, and with it the button that opens Stripe's page.",
+				text: "Deleting an organisation that pays for a plan ends the plan too. Its subscription is cancelled at once, and nothing more is charged. What was already paid for the period it was in is not refunded.",
 			},
 			{
 				text: "The button is there once the organisation has chosen a plan. An organisation that has never paid has nothing to cancel.",

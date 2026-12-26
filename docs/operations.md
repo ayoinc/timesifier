@@ -10,17 +10,24 @@ What watches Timesifier in production, and the steps the owner takes to set up w
 | Smoke test                 | GitHub Actions, after each deploy (`scripts/smoke.sh`)                                      | The home page, then `/health` answers `200` with `"status":"ok"`                                                                                                                                                | Every deploy             | The pipeline fails                                              |
 | Upptime                    | GitHub Actions in [`ayoinc/timesifier-status`](https://github.com/ayoinc/timesifier-status) | `/health` (`200` and `"status":"ok"`), `/`, `/sign-in`, `/privacy`, `/terms`                                                                                                                                    | 5 minutes                | An issue opens in that repository, and the status page shows it |
 | UptimeRobot (107b)         | UptimeRobot Free                                                                            | `/health` for the keyword `"status":"ok"`, and `/` for `200`                                                                                                                                                    | 5 minutes                | Email to the platform owner                                     |
-| Cloudflare Monitors (107e) | Cloudflare Observability, on Workers Logs and HTTP requests                                 | Error lines, browser error lines, failed email, and the 5xx rate                                                                                                                                                | 1 minute, over 5 minutes | Email to the platform owner                                     |
+| Cloudflare Monitors (107e) | Cloudflare Observability, on Workers Logs and HTTP requests                                 | Error lines, scheduled duties that threw, Stripe events not handled, failed email, browser error lines, and the 5xx rate (TS-164)                                                                               | 1 minute, over 5 minutes | Email to the platform owner                                     |
 
 The status page is `https://status.timesifier.com`, on GitHub Pages, outside Cloudflare. The footer's Status link goes to it (`OUTSIDE_LINKS.status` in `app/landing/Site.tsx`). If that address does not open (for example, when Cloudflare's DNS is down), use the repository itself, `https://github.com/ayoinc/timesifier-status`: its README shows the same table, and each outage is an issue. With a custom domain set, GitHub redirects `ayoinc.github.io/timesifier-status` to that domain, so the `github.io` address is not a fallback.
 
 ## Lines the Worker writes for monitors
 
-- `error: <Name> at <route pattern>`: an error on the server (`app/entry.server.tsx`).
+Four of these are the lines an alert is raised on (TS-164). Each is written once for its event. `<Name>` is the error's name, such as `DrizzleQueryError`, and never its message. None holds an email address, a person's or an organisation's name, a slug, an id of a person, an entry's description or a token: `test/alerts.test.ts` raises each failure with those values in play and searches every line written.
+
+- `error: <Name> at <route pattern> (request <id>)`: an error nothing caught on the server (`app/entry.server.tsx`). The entry goes on, under that first line, with up to 12 frames of the error's stack, without the message the stack opens with. `<id>` is Cloudflare's id for the request, its `cf-ray`, which finds the request in Workers Logs; `none` where the request has none.
+- `scheduled: <duty> failed: <Name>`: a duty of a scheduled run that threw (`workers/scheduled.ts`). The duties after it still ran.
+- `webhook: stripe <event type> failed: <Name>`: a Stripe event the webhook could not handle (`app/routes/api.stripe.webhook.ts`). It was answered 500, so Stripe sends it again.
+- `email: send failed with <code>`: an email that was not sent (`app/auth/email.server.ts`). `<code>` is Email Service's, such as `E_SENDER_NOT_VERIFIED`, or `unknown`.
+
+The others:
+
 - `health: <database|files> failing: <Name>`: a `/health` check that failed.
 - `browser-error: <kind> <Name> at <route pattern> in <frame> (release <release>, <time>) on <browser>`: an error in a page (`app/routes/browser-errors.ts`).
 - `browser-error: csp <directive> blocked <origin|inline|eval> from <script path|page>:<line> on <browser>`: a Content Security Policy violation.
-- `email: send failed`: an email that was not sent.
 
 ## Owner: the status page's DNS record (107c)
 
@@ -43,21 +50,64 @@ The repository needs no token. Every workflow runs on its own `GITHUB_TOKEN` wit
 
 The builder could not create these. Wrangler has no command for Monitors, and the deploy's OAuth token has no Notifications scope: a read of `/accounts/<id>/alerting/v3/policies` answered `10000 Authentication error` on 2026-11-23. Monitors are created in the dashboard ([Monitors](https://developers.cloudflare.com/notifications/monitors/)).
 
-For each monitor: Cloudflare dashboard → **Observability** → **Alerts** → **Monitors** → **Create a Monitor** → **Threshold**. Set the execution interval to **1 minute**, the evaluation window to **5 minutes**, and the repeat notification interval to **1h**. The destination is an email to the platform owner's address. Use the visual builder with dataset scope **Account** and dataset **Workers Logs** (`logs.workersLogs`), metric `COUNT`, and a filter on the Worker `timesifier`. Pick the log message's field from the builder's field list: field names depend on the dataset, so read them there rather than guessing.
+For each monitor: Cloudflare dashboard → **Observability** → **Alerts** → **Monitors** → **Create a Monitor** → **Threshold**. Set the execution interval to **1 minute**, the evaluation window to **5 minutes**, and the repeat notification interval to **1h**. The destination is an email to the platform owner's address, until TS-166 gives the company an alerts address and moves all six there. Use the visual builder with dataset scope **Account** and dataset **Workers Logs** (`logs.workersLogs`), metric `COUNT`, and a filter on the Worker `timesifier`. Pick the log message's field from the builder's field list: field names depend on the dataset, so read them there rather than guessing. An alert is an email, so a monitor's name and description hold nothing about a person either: use the names below as they stand.
 
-1. **`Timesifier errors`**: filter message _starts with_ `error:`. Comparison `>` `10`.
-2. **`Timesifier browser errors`**: filter message _starts with_ `browser-error:`. Comparison `>` `10`.
-3. **`Timesifier email failed`**: filter message _starts with_ `email: send failed`. Comparison `>` `0`.
-4. **`Timesifier 5xx`**: detection **SLO** instead of Threshold. Dataset scope **Zone** `timesifier.com`, dataset HTTP requests (`events.httpRequests`). The bad events query counts `edgeResponseStatus >= 500`, the total events query counts every request, and both filter on host `timesifier.com`. SLO target **95%**, short window **5 minutes**, long window **1 hour**, minimum event count `20`.
-5. **Drill:** send 20 beacons from a terminal and wait for the email from monitor 2:
+The first five are the alerts of TS-164, with its thresholds: one such line in five minutes is an alert. The sixth is TS-107's.
 
-   ```sh
-   for i in $(seq 1 20); do curl -s -o /dev/null -X POST https://timesifier.com/browser-errors \
-     -H 'Content-Type: text/plain' \
-     --data '{"kind":"error","name":"DrillError","route":"/","frame":null,"release":"drill","time":"2026-11-23T00:00:00.000Z"}'; done
-   ```
+1. **`Timesifier errors`**: filter message _starts with_ `error:`. Comparison `>` `0`. This monitor was made for TS-107 with `>` `10`: change it.
+2. **`Timesifier scheduled failed`**: filter message _starts with_ `scheduled:`. Comparison `>` `0`.
+3. **`Timesifier webhook failed`**: filter message _starts with_ `webhook: stripe`. Comparison `>` `0`.
+4. **`Timesifier email failed`**: filter message _starts with_ `email: send failed`. Comparison `>` `0`.
+5. **`Timesifier 5xx`**: detection **SLO** instead of Threshold. Dataset scope **Zone** `timesifier.com`, dataset HTTP requests (`events.httpRequests`). The bad events query counts `edgeResponseStatus >= 500`, the total events query counts every request, and both filter on host `timesifier.com`. SLO target **95%**, which is more than 5% answered 5xx, short window **5 minutes**, long window **1 hour**, minimum event count `20`. An SLO monitor alerts when both windows are under the target ([Monitors](https://developers.cloudflare.com/notifications/monitors/), "Service-level objective", read on 26 December 2026), so a burst of 5xx that is over 5% of five minutes and under 5% of the hour raises no alert; monitor 1 hears the errors behind it.
+6. **`Timesifier browser errors`**: filter message _starts with_ `browser-error:`. Comparison `>` `10`.
 
-   The endpoint logs at most 20 a minute from one address, so all 20 are logged. Write the date on card TS-107.
+### The drill of monitors 1 to 4 (TS-164)
+
+The Worker writes one of the four lines on request, so that a monitor can be shown to hear it without anything failing. While the production Worker holds a secret named `ALERT_DRILL` whose value is `error`, `scheduled`, `webhook` or `email`, the scheduled run of every minute writes that monitor's line once (`workers/scheduled.ts`): `error: DrillError at /drill (request none)`, `scheduled: drill failed: DrillError`, `webhook: stripe drill failed: DrillError` or `email: send failed with DRILL`. A drill sends no email, reads no row and fails no request. Any other value, and no value, writes nothing.
+
+For each of the four in turn, from a checkout with the deploy's configuration (`docs/architecture.md`, "Delivery"):
+
+```sh
+printf '%s' error | pnpm exec wrangler secret put ALERT_DRILL     # then scheduled, webhook, email
+# wait for the email: the monitor runs every minute, so within a few minutes
+pnpm exec wrangler secret delete ALERT_DRILL
+```
+
+Setting and deleting a secret each deploy the Worker again with the same code. Write the date the email arrived on card TS-164, and paste one received alert there: it should hold the monitor's name, the count and the time, and nothing else. Check with `pnpm exec wrangler secret list` that `ALERT_DRILL` is gone after the last.
+
+### The drill of monitor 5
+
+A 5xx rate over 5% cannot be made on purpose without failing people's requests. So the drill changes the monitor for a few minutes instead: edit monitor 5 so that its bad events query counts `edgeResponseStatus = 404`, save, and ask for an address that is not there until the email arrives:
+
+```sh
+for i in $(seq 1 200); do curl -s -o /dev/null https://timesifier.com/alert-drill-$i; done
+```
+
+Then put the query back to `edgeResponseStatus >= 500` and save. With real traffic in the hour, 200 requests may be under 5% of the long window: run the loop again. Write the date on card TS-164.
+
+### When an alert arrives
+
+**Who hears.** The platform owner, at the address every monitor sends to. Nobody else: the company is one person. **When the owner is away** for more than a day, nobody hears until they are back, unless they add a second recipient to each monitor before they go (a monitor takes up to 20 addresses), a person who can follow this section and has the owner's leave to roll back. No such person is named yet (`docs/security.md`, "Known gaps and accepted risks").
+
+An alert says which monitor and how many. The lines are in Cloudflare dashboard → **Workers & Pages** → `timesifier` → **Observability** → **Logs**; filter on the monitor's own prefix over the last hour. What to do first:
+
+| Alert                         | First                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Timesifier errors`           | Read the lines: the route and the first frames of the stack say where. If they began with the last deploy, roll back (`docs/architecture.md`, "Rollback") and fix afterwards. If one route fails for everyone, check `/health`: a database or files fault is Cloudflare's, and the status page says so. The request's id finds the one request in Workers Logs.                                                              |
+| `Timesifier scheduled failed` | Read which duty. The other duties still ran, and the next run tries this one again: every minute, hour or day (`workers/scheduled.ts`). One line that does not come back needs nothing more. A duty that fails on every run is a fault in the code or in a row it reads: roll back if it began with a deploy. While `mail`, `invitations` or `notificationEmails` fail, mail waits and is sent when the duty next succeeds.  |
+| `Timesifier webhook failed`   | Read the event type. Stripe sends the event again for up to three days, so an organisation's plan is late, not lost. Look at Stripe → **Developers** → **Webhooks** → the endpoint, for the deliveries that failed. If Stripe's API was down, wait for the next delivery to succeed. If every event fails, roll back if it began with a deploy; when the fault is fixed, resend the failed events from Stripe's page.        |
+| `Timesifier email failed`     | Read the code. `E_SENDER_NOT_VERIFIED` and its like mean the sending domain: check its records in "The domain's mail and certificate records" below and the domain's state in Cloudflare → **Email** → **Email Service**. Until mail is sent again nobody can sign in with a code. Mailings, invitations and notifications wait and are sent later; a sign-in code is not sent again, the person asks for another.           |
+| `Timesifier 5xx`              | Open `https://timesifier.com/health` and the status page. If `/health` fails or does not answer, check [Cloudflare's status](https://www.cloudflarestatus.com) before anything else. If it began with a deploy, roll back. If monitor 1 is also alerting, follow its row. If neither, the 5xx are answered before the Worker: look at the zone's **Security** → **Events** and at the Worker's CPU limit in its **Metrics**. |
+
+**Drill of TS-107:** send 20 beacons from a terminal and wait for the email from monitor 6:
+
+```sh
+for i in $(seq 1 20); do curl -s -o /dev/null -X POST https://timesifier.com/browser-errors \
+  -H 'Content-Type: text/plain' \
+  --data '{"kind":"error","name":"DrillError","route":"/","frame":null,"release":"drill","time":"2026-11-23T00:00:00.000Z"}'; done
+```
+
+The endpoint logs at most 20 a minute from one address, so all 20 are logged. Write the date on card TS-107.
 
 ## The domain's mail and certificate records
 
@@ -155,7 +205,7 @@ Delete the variable (`gh variable delete PAYMENT_OPEN --repo ayoinc/timesifier`)
 
 - A notice that was sent stays sent, and its 30 days go on counting.
 - An organisation that accepted the newer agreement keeps it, and is not asked to accept the older.
-- An organisation that pays goes on paying: its subscription is Stripe's, and the webhook still takes Stripe's events about it, so a cancellation or a failed payment still reaches it. Its owner cannot open the portal or change the seats from Workspace settings while payment is closed; cancel or change such a subscription in the Stripe Dashboard.
+- An organisation that pays goes on paying: its subscription is Stripe's, and the webhook still takes Stripe's events about it, so a cancellation or a failed payment still reaches it. Its owner cannot open the portal or change the seats from Workspace settings while payment is closed; cancel or change such a subscription in the Stripe Dashboard. Deleting the organisation still cancels its subscription at once, and is refused while that cannot be done, so `STRIPE_SECRET_KEY` stays on the Worker for as long as any organisation holds a customer at Stripe.
 - A trial that had started runs to its end.
 
 So close it only before anybody pays, or with a plan for those who do.

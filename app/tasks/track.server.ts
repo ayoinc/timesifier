@@ -8,6 +8,7 @@ import { organisationMoney, pricingOf } from "~/projects/money.server";
 import { recentProjectIds } from "~/projects/recent.server";
 import { teamChoices, trackingOf } from "~/projects/teams.server";
 import { workPackageChoices } from "~/projects/work-packages.server";
+import { sitesOfProjects } from "~/sites/entry-site.server";
 import { tagOptions, tagsOfEntries } from "~/tags/tags.server";
 import { dayOf } from "~/time/calendar";
 import { zoneOfMember } from "~/time/zones.server";
@@ -24,7 +25,8 @@ import type { ProjectChoice, TrackChoices } from "./track";
  * and the client's code, and whether it is a work code (TS-115a), and each
  * project's work packages (TS-115b), and the person's place on each
  * project's team (TS-115c). An organisation that shows no clients is given
- * none.
+ * none. One whose people work at sites is given the sites of each project
+ * with two or more (TS-140); any other reads no site and is given none.
  */
 export async function trackChoices(
 	scope: OrganisationScope,
@@ -49,6 +51,7 @@ export async function trackChoices(
 		packages,
 		team,
 		zone,
+		projectSites,
 	] = await Promise.all([
 		tasksOfProjects(scope),
 		tagOptions(scope),
@@ -67,6 +70,7 @@ export async function trackChoices(
 		),
 		// The person's today, in their own zone, as every writer counts their days (TS-111).
 		zoneOfMember(membership),
+		membership.organisation.sites ? sitesOfProjects(scope) : null,
 	]);
 	const clientOf = new Map(clients.map((c) => [c.id, { name: c.name, code: c.code }]));
 	return {
@@ -86,7 +90,12 @@ export async function trackChoices(
 		entries: Object.fromEntries(
 			entries.map((e) => [
 				e.id,
-				{ taskId: e.taskId, workPackageId: e.workPackageId, tagIds: entryTags.get(e.id) ?? [] },
+				{
+					taskId: e.taskId,
+					workPackageId: e.workPackageId,
+					tagIds: entryTags.get(e.id) ?? [],
+					...(projectSites ? { siteId: e.siteId } : {}),
+				},
 			]),
 		),
 		recent,
@@ -103,6 +112,11 @@ export async function trackChoices(
 		),
 		workPackages: packages,
 		team: { ...team, today: dayOf(now, zone) },
+		...(projectSites
+			? {
+					sites: Object.fromEntries([...projectSites].filter(([, sites]) => sites.length > 1)),
+				}
+			: {}),
 	};
 }
 

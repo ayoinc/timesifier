@@ -1,6 +1,10 @@
 import { applyD1Migrations, type D1Migration, reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { organisationScope } from "~/db";
+import { type SumsOptions, sumsOf } from "~/reports/sums.server";
+
+import { seedOrganisation } from "../organisations/harness";
 
 import { freshDatabase } from "./database";
 
@@ -108,5 +112,69 @@ describe("migration 0028", () => {
 				"2026-10-31",
 			),
 		).toContain("expenses_organisation_id_spent_on_id_idx");
+	});
+});
+
+// Reports by site (TS-140, attendance.md section 3.16). `time_entries.site_id`
+// has no index of its own: a report by site is the report's range, read by the
+// day index as any report is, grouped or narrowed by the site of the rows it
+// already reads. The plans are those of the statements the report itself
+// sends, on the scale seed's shape: one organisation's entries by day.
+describe("by site", () => {
+	const DAY_INDEX = "time_entries_organisation_id_spent_on_started_at_id_idx";
+
+	/** The statements `sumsOf` sends that add up time, as D1 is asked to prepare them. */
+	async function sumStatements(options: SumsOptions, site?: string) {
+		const organisation = await seedOrganisation("Acme", "acme");
+		const scope = organisationScope(env.DB, organisation.id);
+		const prepare = vi.spyOn(env.DB, "prepare");
+		try {
+			await sumsOf(
+				{
+					scope,
+					days: { first: "2026-12-01", last: "2026-12-31" },
+					people: { everyone: true },
+					now: Date.parse("2027-01-04T12:00:00Z"),
+					sites: [],
+					site,
+				},
+				options,
+			);
+			return prepare.mock.calls
+				.map(([sql]) => String(sql))
+				.filter((sql) => /sum\(/.test(sql) && /from "time_entries"/.test(sql));
+		} finally {
+			prepare.mockRestore();
+		}
+	}
+
+	/** The plan of `statement` with every value bound to a text, which the planner does not read. */
+	const planOf = (statement: string) =>
+		plan(statement, ...Array.from(statement.match(/\?/g) ?? [], () => "x"));
+
+	it("grouped by site, and by person, site and month, reads the range by the day index and never the whole table", async () => {
+		await freshDatabase();
+		const [statement] = await sumStatements({ bySite: true, bySiteMonth: true });
+		if (!statement) throw new Error("No statement adds up time.");
+		expect(statement).toContain('"site_id"');
+		const found = await planOf(statement);
+		expect(found).toContain(DAY_INDEX);
+		expect(found).not.toMatch(/SCAN time_entries(?! USING)/);
+	});
+
+	it("narrowed to one site, reads the range by the day index too", async () => {
+		await freshDatabase();
+		const [statement] = await sumStatements({}, "s-leeds");
+		if (!statement) throw new Error("No statement adds up time.");
+		expect(statement).toMatch(/"site_id" = \?/);
+		const found = await planOf(statement);
+		expect(found).toContain(DAY_INDEX);
+		expect(found).not.toMatch(/SCAN time_entries(?! USING)/);
+	});
+
+	it("with no site asked for, the statement names no site: it is the one it was before sites", async () => {
+		await freshDatabase();
+		const [statement] = await sumStatements({});
+		expect(statement).not.toContain("site_id");
 	});
 });

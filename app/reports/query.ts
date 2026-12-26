@@ -1,6 +1,7 @@
 import * as z from "zod";
 
 import { periodAfter, periodContaining } from "~/periods/periods";
+import { ANY_SITE } from "~/sites/sites";
 import { addDays, Day } from "~/time/calendar";
 
 import { ANY_TAG, EVERYONE, GROUPS, type Grouping, RANGES, type Range } from "./choices";
@@ -33,6 +34,14 @@ const ReportQuery = z.object({
 	/** Only the time with this tag, on the entry or on its project (TS-085). */
 	tag: z.preprocess(
 		(value) => (value === ANY_TAG ? undefined : blankIsAbsent(value)),
+		z.string().max(64).optional(),
+	),
+	/**
+	 * Only the time at this site, or at none (`NO_SITE_KEY`) (TS-140). Read
+	 * only while the organisation works at sites: otherwise it filters nothing.
+	 */
+	site: z.preprocess(
+		(value) => (value === ANY_SITE ? undefined : blankIsAbsent(value)),
 		z.string().max(64).optional(),
 	),
 });
@@ -195,6 +204,7 @@ export function reportSearch(report: {
 	group: Grouping;
 	person?: string;
 	tag?: string;
+	site?: string;
 }): URLSearchParams {
 	const search = new URLSearchParams({ range: report.range });
 	if (report.range === "custom") {
@@ -206,6 +216,7 @@ export function reportSearch(report: {
 	search.set("group", report.group);
 	if (report.person !== undefined) search.set("person", report.person);
 	if (report.tag !== undefined) search.set("tag", report.tag);
+	if (report.site !== undefined) search.set("site", report.site);
 	return search;
 }
 

@@ -58,7 +58,7 @@ export interface GroupPerson {
 
 /**
  * Who tracked time in the group `key` of `report` grouped by `grouping` (a
- * project's id, a client's id or "" for no client, or a day), each with their
+ * project's id, a client's or a site's id or "" for none, or a day), each with their
  * time in it, by name. One statement of sums, as the report's own.
  */
 export async function groupPeopleOf(
@@ -66,12 +66,19 @@ export async function groupPeopleOf(
 	grouping: Grouping,
 	key: string,
 ): Promise<GroupPerson[]> {
-	const sums = await sumsOf(report, grouping === "day" ? { byDay: "day-and-person" } : {});
+	const sums = await sumsOf(
+		report,
+		grouping === "day" ? { byDay: "day-and-person" } : grouping === "site" ? { bySite: true } : {},
+	);
 	const pieces =
 		grouping === "day"
 			? sums.days.filter((sum) => sum.day === key)
 			: sums.sums.filter((sum) =>
-					grouping === "project" ? sum.entry.projectId === key : (sum.entry.clientId ?? "") === key,
+					grouping === "project"
+						? sum.entry.projectId === key
+						: grouping === "site"
+							? (sum.entry.siteId ?? "") === key
+							: (sum.entry.clientId ?? "") === key,
 				);
 	const time = new Map<string, { minutes: number; overtimeMinutes: number }>();
 	for (const { entry, minutes } of pieces) {

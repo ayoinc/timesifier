@@ -2,6 +2,8 @@ import { env } from "cloudflare:workers";
 import { and, eq, isNotNull, ne } from "drizzle-orm";
 import { among, organisationScope, platformData } from "~/db";
 import { deleteReceipt } from "~/expenses/receipts.server";
+import { endPayment } from "~/plans/payment.server";
+import { StripeError } from "~/plans/stripe.server";
 import * as clock from "~/time/clock";
 
 // Deleting an account on request (TS-099, docs/decisions.md entry 36). The
@@ -24,12 +26,16 @@ import * as clock from "~/time/clock";
 //   unless the expense is on an invoice that was issued (sent, paid or void),
 //   which is a financial record the organisation must keep whole.
 // - An organisation the person was alone in goes with them, receipts first.
+//   What it pays at Stripe is ended before anything is deleted (`endPayment`);
+//   should that fail, nothing is deleted, and asking again finishes it.
 // - Nothing happens while they are the only owner of an organisation with
 //   other members: someone else must be made an owner first (TS-021a).
 
 export type Deleted =
 	| { ok: true; receiptsDeleted: number; organisationsDeleted: number }
-	| { ok: false; blocking: { id: string; name: string }[] };
+	| { ok: false; blocking: { id: string; name: string }[] }
+	/** An organisation they are alone in whose subscription could not be cancelled. */
+	| { ok: false; notCancelled: { id: string; name: string } };
 
 /** Deletes the receipts of `userId`'s expenses in one organisation that no issued invoice holds. Answers how many. */
 async function deletePersonReceipts(organisationId: string, userId: string): Promise<number> {
@@ -71,6 +77,16 @@ async function deletePersonReceipts(organisationId: string, userId: string): Pro
 export async function deletePersonAccount(userId: string): Promise<Deleted> {
 	const { blocking, alone } = await platformData.organisationsLeftWithoutOwner(env.DB, userId);
 	if (blocking.length > 0) return { ok: false, blocking };
+	for (const organisation of alone) {
+		try {
+			await endPayment(organisation.id);
+		} catch (error) {
+			console.error(
+				`account: subscription not cancelled, ${error instanceof StripeError ? error.message : error instanceof Error ? error.name : "unknown"}`,
+			);
+			return { ok: false, notCancelled: organisation };
+		}
+	}
 	const memberOf = await platformData.membershipOrganisations(env.DB, userId);
 	let receiptsDeleted = 0;
 	for (const organisationId of memberOf) {

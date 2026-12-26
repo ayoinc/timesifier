@@ -122,6 +122,12 @@ export const organisations = sqliteTable("organisations", {
 	 * `app/projects/teams.server.ts` reads it.
 	 */
 	projectTracking: text("project_tracking").notNull().default("anyone"),
+	/**
+	 * Whether people work at sites (TS-140): off for every organisation until an
+	 * owner or admin says so in How you work. While it is off no page reads
+	 * `sites`, `project_sites` or `site_people`, and no entry is given a site.
+	 */
+	sites: integer("sites", { mode: "boolean" }).notNull().default(false),
 	/** Under `both`, whether a work code must have a code (TS-115a). The pattern never numbers one: its code is typed. */
 	workCodeRequired: integer("work_code_required", { mode: "boolean" }).notNull().default(false),
 	/**
@@ -966,6 +972,13 @@ export const timeEntries = sqliteTable(
 		 * another project or organisation, and the Worker checks it first.
 		 */
 		workPackageId: text("work_package_id"),
+		/**
+		 * The site the time was worked at (TS-140, attendance.md section 3.13), or
+		 * null: "No site". Added in place with no reference and no index, as
+		 * `taskId` was; migration 0055's triggers refuse a site of another
+		 * organisation. Written by `entrySite` alone (`app/sites/entry-site.server.ts`).
+		 */
+		siteId: text("site_id"),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 	},
@@ -4171,5 +4184,126 @@ export const recordHolds = sqliteTable(
 			"record_holds_lifted_after_placed",
 			sql`${table.liftedAt} IS NULL OR ${table.liftedAt} >= ${table.placedAt}`,
 		),
+	],
+);
+
+/**
+ * A place an organisation's people work at (TS-140, attendance.md section
+ * 2.2): a shop, a ward, a building site. Archived, never deleted, so an entry
+ * always has its site. `timeZone` null means the organisation's. The
+ * position and the fence are TS-145's: they are here from the start so that
+ * card adds no column, and nothing reads or writes them until then.
+ */
+export const sites = sqliteTable(
+	"sites",
+	{
+		id: id(),
+		organisationId: text("organisation_id")
+			.notNull()
+			.references(() => organisations.id, { onDelete: "cascade" }),
+		name: text("name").notNull(),
+		nameKey: text("name_key").notNull(),
+		/** Its code, for example `LDS`; null for none. Unique in the organisation by `code_key`, as a name is. */
+		code: text("code"),
+		codeKey: text("code_key"),
+		/** Where it is, as written on a letter, at most 300 characters; null for none. */
+		address: text("address"),
+		postcode: text("postcode"),
+		/** An IANA zone; null means the organisation's. */
+		timeZone: text("time_zone"),
+		/** Its position in degrees times ten million (TS-145); both or neither. */
+		latitudeE7: integer("latitude_e7"),
+		longitudeE7: integer("longitude_e7"),
+		/** The radius, in metres, a clock-in is checked against (TS-145); null for no check. */
+		geofenceM: integer("geofence_m"),
+		/** Null while the site is active. */
+		archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(table) => [
+		uniqueIndex("sites_organisation_id_id_unique").on(table.organisationId, table.id),
+		uniqueIndex("sites_organisation_id_name_key_unique").on(table.organisationId, table.nameKey),
+		uniqueIndex("sites_organisation_id_code_key_unique").on(table.organisationId, table.codeKey),
+		check("sites_address_length", sql`${table.address} IS NULL OR length(${table.address}) <= 300`),
+		check(
+			"sites_latitude_in_range",
+			sql`${table.latitudeE7} IS NULL OR ${table.latitudeE7} BETWEEN -900000000 AND 900000000`,
+		),
+		check(
+			"sites_longitude_in_range",
+			sql`${table.longitudeE7} IS NULL OR ${table.longitudeE7} BETWEEN -1800000000 AND 1800000000`,
+		),
+		check(
+			"sites_position_whole",
+			sql`(${table.latitudeE7} IS NULL) = (${table.longitudeE7} IS NULL)`,
+		),
+		check(
+			"sites_geofence_in_range",
+			sql`${table.geofenceM} IS NULL OR (${table.latitudeE7} IS NOT NULL AND ${table.geofenceM} BETWEEN 50 AND 2000)`,
+		),
+	],
+);
+
+/**
+ * The sites a project is worked at (TS-140): none, one or several. An entry
+ * of a project with one site is at it; with several, the person says which.
+ * The project and the site are of the row's own organisation, which the pairs
+ * of columns make the database hold.
+ */
+export const projectSites = sqliteTable(
+	"project_sites",
+	{
+		organisationId: text("organisation_id")
+			.notNull()
+			.references(() => organisations.id, { onDelete: "cascade" }),
+		projectId: text("project_id").notNull(),
+		siteId: text("site_id").notNull(),
+		createdAt: createdAt(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.projectId, table.siteId] }),
+		index("project_sites_organisation_id_site_id_idx").on(table.organisationId, table.siteId),
+		foreignKey({
+			name: "project_sites_project_fk",
+			columns: [table.organisationId, table.projectId],
+			foreignColumns: [projects.organisationId, projects.id],
+		}).onDelete("cascade"),
+		foreignKey({
+			name: "project_sites_site_fk",
+			columns: [table.organisationId, table.siteId],
+			foreignColumns: [sites.organisationId, sites.id],
+		}).onDelete("cascade"),
+	],
+);
+
+/**
+ * A person's home sites (TS-140): where they usually work. Later cards read
+ * them to decide whom a kiosk lists and who is offered a site's open shifts.
+ * A member who leaves stops having one.
+ */
+export const sitePeople = sqliteTable(
+	"site_people",
+	{
+		organisationId: text("organisation_id")
+			.notNull()
+			.references(() => organisations.id, { onDelete: "cascade" }),
+		siteId: text("site_id").notNull(),
+		userId: text("user_id").notNull(),
+		createdAt: createdAt(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.siteId, table.userId] }),
+		index("site_people_organisation_id_user_id_idx").on(table.organisationId, table.userId),
+		foreignKey({
+			name: "site_people_site_fk",
+			columns: [table.organisationId, table.siteId],
+			foreignColumns: [sites.organisationId, sites.id],
+		}).onDelete("cascade"),
+		foreignKey({
+			name: "site_people_membership_fk",
+			columns: [table.organisationId, table.userId],
+			foreignColumns: [memberships.organisationId, memberships.userId],
+		}).onDelete("cascade"),
 	],
 );

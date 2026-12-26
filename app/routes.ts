@@ -53,6 +53,7 @@ import {
 	PEOPLE_IMPORT_SEGMENT,
 	SCHEDULES_SEGMENT,
 	SIGN_IN_SETTINGS_SEGMENT,
+	SITES_SEGMENT,
 	TEAM_CALENDAR_SEGMENT,
 } from "./shell/destinations";
 import { MENU_SEGMENT } from "./shell/menu";
@@ -87,6 +88,7 @@ const organisation = route(`:${ORGANISATION_PARAM}`, "routes/app/organisation.ts
 	route(CONTRACT_SEGMENT, "routes/app/contract.tsx"),
 	route(CONTRACT_PREVIEW_SEGMENT, "routes/app/contract.preview.ts"),
 	route(SCHEDULES_SEGMENT, "routes/app/schedules.tsx"),
+	route(SITES_SEGMENT, "routes/app/sites.tsx"),
 	route(SIGN_IN_SETTINGS_SEGMENT, "routes/app/sign-in-settings.tsx"),
 	route(REPORT_EXPORT_SEGMENT, "routes/app/reports.export.ts"),
 	route(REPORT_PEOPLE_SEGMENT, "routes/app/reports.people.ts"),
