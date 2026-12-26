@@ -374,6 +374,19 @@ export function membersPath(slug: string): string {
 	return `${organisationPath(slug)}/${MEMBERS_SEGMENT}`;
 }
 
+/**
+ * Clock (TS-143a): where a person who clocks in and out does so. It is no
+ * destination: the timer's control at the top of the navigation leads to it,
+ * in the place of Track time, for a person who clocks; nobody else is shown
+ * a way to it, and where the organisation does not clock it answers 404.
+ */
+export const CLOCK_SEGMENT = "clock";
+
+/** The address of Clock in the organisation with this slug. */
+export function clockPath(slug: string): string {
+	return `${organisationPath(slug)}/${CLOCK_SEGMENT}`;
+}
+
 /** The address of the invitations page of the organisation with this slug. */
 export function invitationsPath(slug: string): string {
 	return `${organisationPath(slug)}/${INVITATIONS_SEGMENT}`;

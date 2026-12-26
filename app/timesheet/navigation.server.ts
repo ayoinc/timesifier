@@ -1,8 +1,10 @@
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
+import { clocksOn } from "~/attendance/clocking";
 import { organisationScope } from "~/db";
 import { codedName } from "~/lib/codes";
 import type { Membership } from "~/organisations/membership.server";
+import { dayOf } from "~/time/calendar";
 import * as clock from "~/time/clock";
 import { runningEntry } from "~/time/entries.server";
 import { ownZoneOf } from "~/time/zones.server";
@@ -15,6 +17,12 @@ export interface NavigationTimerData {
 	hasTimeZone: boolean;
 	/** The time of the request: what the server draws the elapsed time at. */
 	now: number;
+	/**
+	 * Present, and true, for a person who clocks in and out today, or whose
+	 * running entry is the clock's (TS-143a): the control leads to Clock, and
+	 * offers neither Track time nor Stop. Absent for everybody else.
+	 */
+	clock?: true;
 }
 
 /**
@@ -37,5 +45,12 @@ export async function navigationTimer(membership: Membership): Promise<Navigatio
 			startedAt: entry.startedAt.getTime(),
 		};
 	}
-	return { running, hasTimeZone: ownZone !== null, now: clock.now() };
+	const now = clock.now();
+	const { organisation } = membership;
+	// Read from the membership alone: nothing more is asked of the database.
+	const clocks =
+		Boolean(entry?.attendanceId) ||
+		(organisation.clocking !== "off" &&
+			clocksOn(organisation, dayOf(now, ownZone ?? organisation.timeZone)));
+	return { running, hasTimeZone: ownZone !== null, now, ...(clocks ? { clock: true } : {}) };
 }

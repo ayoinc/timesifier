@@ -9,6 +9,8 @@ import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { createContext, data } from "react-router";
+import { Clocking } from "~/attendance/clocking";
+import { placeOf } from "~/attendance/clocking.server";
 import type { SignedIn } from "~/auth/auth.server";
 import { configuredProviders } from "~/auth/providers";
 import { keepsBillingColumn, organisationScope, organisations } from "~/db";
@@ -34,6 +36,16 @@ export type Membership = {
 		internalTerm: string;
 		/** Whether its people work at sites (TS-140). Off, no page reads or shows one. */
 		sites: boolean;
+		/** Whether its people clock in and out (TS-143a): `off`, chosen teams, or everyone from `clockingFrom`. */
+		clocking: Clocking;
+		/** The day everyone clocks in from, read under `everyone`. */
+		clockingFrom: string | null;
+		/**
+		 * The "Clocks in from" days of this person's teams that clock, read under
+		 * Chosen teams and empty otherwise: with the two above, where the person
+		 * stands for clocking (`clocksOn`), so no page reads it again.
+		 */
+		teamsClockFrom: string[];
 		/** Whether its Invoices and Estimates are there: it has clients, or holds one (TS-115a). */
 		keepsBilling: boolean;
 		/** When its logo was uploaded, for the logo's address in the band; null for no logo (TS-100). */
@@ -78,6 +90,8 @@ async function membershipOf(user: SignedIn["user"], slug: string): Promise<Membe
 			workModel: organisations.workModel,
 			internalTerm: organisations.internalTerm,
 			sites: organisations.sites,
+			clocking: organisations.clocking,
+			clockingFrom: organisations.clockingFrom,
 			keepsBilling: keepsBillingColumn,
 			logoVersion: organisations.brandLogoVersion,
 			signInPolicy: organisations.signInPolicy,
@@ -90,23 +104,32 @@ async function membershipOf(user: SignedIn["user"], slug: string): Promise<Membe
 	// No organisation has an empty id, so an unknown slug is looked up as a
 	// membership that cannot exist.
 	const scope = organisationScope(env.DB, organisation?.id ?? "");
-	const [[membership], managed, leading] = await Promise.all([
+	const answer = {
+		clocking: Clocking.catch("off").parse(organisation?.clocking),
+		clockingFrom: organisation?.clockingFrom ?? null,
+	};
+	const [[membership], managed, leading, place] = await Promise.all([
 		scope.memberships.select((m) => eq(m.userId, user.id)),
 		managedPlaces(scope, user.id),
 		scope.projectMembers.select((m) => and(eq(m.userId, user.id), eq(m.role, "delivery_manager")), {
 			limit: 1,
 		}),
+		// Read only under Chosen teams (TS-143a): an organisation that does not clock sends nothing more.
+		placeOf(scope, user.id, answer),
 	]);
 
 	// A role this application does not know grants nothing.
 	const role = Role.safeParse(membership?.role);
 	if (!organisation || !role.success) return null;
-	const { signInPolicy, signInProvider, signInTenant, workModel, keepsBilling, ...rest } =
+	const { signInPolicy, signInProvider, signInTenant, workModel, keepsBilling, clocking, ...rest } =
 		organisation;
 	return {
 		organisation: {
 			...rest,
 			workModel: WorkModel.parse(workModel),
+			// A value this application does not know turns nothing on.
+			clocking: answer.clocking,
+			teamsClockFrom: place.teamsClockFrom.filter((day) => day !== null),
 			keepsBilling: Boolean(keepsBilling),
 			signIn: policyOf({ signInPolicy, signInProvider, signInTenant }),
 		},
@@ -126,6 +149,17 @@ export function viewerOf({ role, managesTeams, leadsProjects, organisation }: Me
 		clientsEnabled: hasClients(organisation.workModel),
 		keepsBilling: organisation.keepsBilling,
 	};
+}
+
+/**
+ * Whether the person clocks in and out from some day (TS-143a): their
+ * organisation answered Everyone, or Chosen teams and a team of theirs has a
+ * "Clocks in from" day. Clock is there for them, and for nobody else.
+ */
+export function clocksAtAll({ organisation }: Membership): boolean {
+	return organisation.clocking === "everyone"
+		? organisation.clockingFrom !== null
+		: organisation.clocking === "teams" && organisation.teamsClockFrom.length > 0;
 }
 
 /**

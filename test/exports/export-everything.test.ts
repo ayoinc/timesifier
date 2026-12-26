@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { record } from "~/activity/activity.server";
+import { clockIn, clockOut, startBreak } from "~/attendance/clock.server";
 import { logoFile, saveLogo } from "~/brand/organisation-brand.server";
 import {
 	EXPORTED_TABLES,
@@ -671,6 +672,49 @@ describe("the job", () => {
 		// Whether it works at sites is in the organisation's own row.
 		expect(table("organisations")[0]).toHaveProperty("sites");
 		for (const file of files.values()) expect(text(file)).not.toContain(theirs.site);
+	});
+
+	it("holds the clock records, their breaks and each entry's record, Acme's alone (TS-143a)", async () => {
+		const seed = async (organisationId: string) => {
+			const scope = organisationScope(env.DB, organisationId);
+			const [project] = await scope.projects.select(undefined, { limit: 1 });
+			const [member] = await scope.memberships.select((m) => eq(m.role, "member"), { limit: 1 });
+			if (!project || !member) throw new Error("seed failed");
+			const at = Date.parse("2026-10-06T08:00:00Z");
+			const step = { userId: member.userId, via: "phone" as const };
+			await clockIn(scope, { ...step, now: at, zone: "UTC", sitesOn: false, work: project.id });
+			await startBreak(scope, { ...step, now: at + 3_600_000 });
+			await clockOut(scope, { ...step, now: at + 7_200_000 });
+			const [made] = await scope.attendanceRecords.select();
+			if (!made) throw new Error("seed failed");
+			return made.id;
+		};
+		const ours = await seed(acme.id);
+		const theirs = await seed(globex.id);
+
+		const { id } = await exportMade(acme.id, ada.user.id);
+		const files = await filesOf(await storedZip(acme.id, id));
+		const table = (name: string) => {
+			const [header = [], ...rows] = rowsOf(files.get(`tables/${name}.csv`));
+			return rows.map((cells) =>
+				Object.fromEntries(header.map((column, at) => [column, cells[at]])),
+			);
+		};
+
+		expect(manifestOf(files).tables).toMatchObject({ attendance_records: 1, attendance_breaks: 1 });
+		expect(table("attendance_records")).toMatchObject([
+			{
+				id: ours,
+				spent_on: "2026-10-06",
+				in_via: "phone",
+				out_via: "phone",
+				in_location: "not-asked",
+			},
+		]);
+		expect(table("attendance_breaks")).toMatchObject([{ attendance_id: ours }]);
+		expect(table("time_entries").filter((entry) => entry.attendance_id === ours)).toHaveLength(1);
+		expect(table("organisations")[0]).toHaveProperty("clocking");
+		for (const file of files.values()) expect(text(file)).not.toContain(theirs);
 	});
 
 	it("pages client_managers, which has no id, by its primary key, and loses or repeats no row", async () => {

@@ -1,4 +1,5 @@
 import { deleteExpiredActivity } from "~/activity/activity.server";
+import { runClockPass, submitClockedWeeks } from "~/attendance/pass.server";
 import { deleteExpiredRecords } from "~/compliance/keeping.server";
 import { deleteExpiredContracts } from "~/contracts/contracts.server";
 import { paymentData, platformData } from "~/db";
@@ -28,10 +29,14 @@ import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
  *   (TS-108), then the next mailings to account holders: one batch between
  *   them, within the day's cap (TS-099), and the emails of notifications that
  *   wait (TS-049); then one step of the oldest export of everything being
- *   made (TS-126); then, but in the hour's first minute, the reminders go on
+ *   made (TS-126); then the clocks left open (TS-143a): a person clocked in
+ *   for 12 hours is reminded once, and a record open for 16 is closed by the
+ *   system; then, but in the hour's first minute, the reminders go on
  *   from where the last run stopped.
  * - Every hour: auto-lock (TS-065), then the lock date reaching the days that
- *   have ended since (D7: timers on them stopped, weeks auto-submitted); recurring invoices that are due are issued
+ *   have ended since (D7: timers on them stopped, weeks auto-submitted), and
+ *   the weeks of people who clock in and out, which submit themselves once
+ *   ended (TS-143a); recurring invoices that are due are issued
  *   and overdue invoices are reminded (TS-074, TS-078). Exports of everything
  *   7 days old are deleted, file and row (TS-126). The owners of organisations
  *   that were there before payment opened are told of it, once (TS-160,
@@ -130,6 +135,7 @@ export async function scheduled(controller: ScheduledController, env: Env): Prom
 			mail: () => sendWaitingMail(new Date(now), MAIL_BATCH - invitations),
 			notificationEmails: () => sendWaitingNotifications(new Date(now)),
 			exports: () => advanceExports(new Date(now)),
+			clocks: () => runClockPass(now),
 			...(hoursFirst ? {} : { reminders: () => runReminders(now) }),
 			...(drilled ? { drill: () => drill(drilled) } : {}),
 		});
@@ -138,6 +144,8 @@ export async function scheduled(controller: ScheduledController, env: Env): Prom
 		await runEach({
 			autoLock: () => runAutoLock(now),
 			lockReach: () => runLockReach(now),
+			// The week of a person who clocks in and out submits itself once it has ended (TS-143a).
+			clockedWeeks: () => submitClockedWeeks(now),
 			billing: () => runBillingSchedule(now),
 			expiredExports: () => deleteExpiredExports(new Date(now)),
 			paymentNotices: () => sendPaymentNotices(new Date(now)),

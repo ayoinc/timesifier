@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Form, Link, redirect, useNavigation } from "react-router";
 import * as z from "zod";
 
+import { CLOCKING_QUESTION, START_CLOCKING_ANSWERS } from "~/attendance/clocking";
 import { Button } from "~/components/Button";
 import { Radio, RadioGroup } from "~/components/Radio";
 import { TextField } from "~/components/TextField";
@@ -37,7 +38,8 @@ import type { Route } from "./+types/new";
 // `/app/new`: creating an organisation. Its name and how it works (TS-115a),
 // who tracks time to a project where it has clients (TS-115c: assigned
 // people only, unless the creator says anyone), whether its people work at
-// sites (TS-140: no, unless the creator says so), and one action, which accepts
+// sites (TS-140: no, unless the creator says so), whether they clock in and
+// out (TS-143a: no, unless the creator says so), and one action, which accepts
 // the terms and the data processing agreement for it (TS-105). The server
 // chooses the address from the name.
 
@@ -74,6 +76,8 @@ const form = z.object({
 	projectTracking: ProjectTracking.optional(),
 	/** "Do people work at sites?" (TS-140): no unless the creator says yes. */
 	sites: z.enum(["yes", "no"]).optional(),
+	/** "Do people clock in and out?" (TS-143a): no unless the creator says yes, and then everyone from today. */
+	clocking: z.enum(["yes", "no"]).optional(),
 });
 
 /**
@@ -81,7 +85,10 @@ const form = z.object({
  * Today. The first one a person creates arrives with a welcome.
  */
 export async function action({ request }: Route.ActionArgs) {
-	const { name, dpaVersion, workModel, projectTracking, sites } = await parseRequest(request, form);
+	const { name, dpaVersion, workModel, projectTracking, sites, clocking } = await parseRequest(
+		request,
+		form,
+	);
 
 	const before = await listOrganisations(request);
 	const created = await createOrganisation(request, name, dpaVersion);
@@ -93,6 +100,7 @@ export async function action({ request }: Route.ActionArgs) {
 		workModel,
 		projectTracking ?? (hasClients(workModel) ? "assigned" : "anyone"),
 		sites === "yes",
+		clocking === "yes",
 	);
 
 	const first = before.ok && before.data.length === 0;
@@ -159,6 +167,13 @@ export default function NewOrganisation({ loaderData, actionData }: Route.Compon
 				)}
 				<RadioGroup label={SITES_QUESTION} name="sites" defaultValue="no" isRequired>
 					{SITES_ANSWERS.map((answer) => (
+						<Radio key={answer.value} value={answer.value} hint={answer.hint}>
+							{answer.label}
+						</Radio>
+					))}
+				</RadioGroup>
+				<RadioGroup label={CLOCKING_QUESTION} name="clocking" defaultValue="no" isRequired>
+					{START_CLOCKING_ANSWERS.map((answer) => (
 						<Radio key={answer.value} value={answer.value} hint={answer.hint}>
 							{answer.label}
 						</Radio>

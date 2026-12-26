@@ -143,6 +143,33 @@ describe("the deadline's reminder", () => {
 		expect(sent.find((s) => s.email === "rosa@example.com")?.path).toBe(`?view=week&start=${WEEK}`);
 	});
 
+	it("is not sent to a person who clocks in and out, whose week submits itself (TS-143a)", async () => {
+		const lena = await memberIn("lena@example.com", ZONES.london);
+		const gate = await memberIn("gary@example.com", ZONES.london);
+		await joinedEarlier();
+		// Chosen teams: Gary's team clocks from before the deadline; Lena is in no team that does.
+		const team = await seedTeam(acme.id, "Gate", { members: [gate.user.id] });
+		await env.DB.batch([
+			env.DB.prepare("update teams set clocks_from = '2026-11-01' where id = ?").bind(team),
+			env.DB.prepare("update organisations set clocking = 'teams' where id = ?").bind(acme.id),
+		]);
+
+		await runHourly("2026-11-23T09:00:00Z", "2026-11-23T09:00:00Z");
+		expect((await reminders("deadline-reminder")).map(({ email }) => email).sort()).toEqual([
+			"ada@example.com",
+			lena.user.email,
+		]);
+
+		// With everyone clocking, nobody is reminded of the next deadline.
+		await env.DB.prepare(
+			"update organisations set clocking = 'everyone', clocking_from = '2026-11-01' where id = ?",
+		)
+			.bind(acme.id)
+			.run();
+		await runHourly("2026-11-30T09:00:00Z", "2026-11-30T09:00:00Z");
+		expect(await reminders("deadline-reminder")).toHaveLength(2);
+	});
+
 	it("is not sent again when the hour comes round again, nor by a second run in the same hour", async () => {
 		await joinedEarlier();
 		await runHourly("2026-11-23T09:00:00Z", "2026-11-23T09:00:00Z");

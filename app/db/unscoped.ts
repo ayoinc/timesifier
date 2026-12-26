@@ -10,17 +10,56 @@
  * - The exports of everything (TS-126) are made, and deleted after 7 days, by
  *   the triggers, which have no organisation to start from: they find the
  *   exports by status here and do the rest through the export's organisation.
+ * - The clock's passes (TS-143a) remind and close clocks left open, and submit
+ *   the weeks of people who clock, for every organisation at once: they find
+ *   the open records, and the organisations that clock, here, and do the rest
+ *   through each one's organisation.
  */
 import { and, asc, eq, isNotNull, isNull, lte, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import {
+	attendanceRecords,
 	estimates,
 	invoiceSettings,
 	organisationExports,
 	organisations,
 	recurringInvoices,
 } from "./schema";
+
+/**
+ * The attendance records still open that began at or before `before`, in any
+ * organisation, oldest first. Read over the index of open records alone, so
+ * where nobody is clocked in it reads nothing.
+ */
+export function openClocksSince(database: D1Database, before: Date, limit: number) {
+	return drizzle(database)
+		.select({
+			id: attendanceRecords.id,
+			organisationId: attendanceRecords.organisationId,
+			userId: attendanceRecords.userId,
+			spentOn: attendanceRecords.spentOn,
+			inAt: attendanceRecords.inAt,
+		})
+		.from(attendanceRecords)
+		.where(and(isNull(attendanceRecords.outAt), lte(attendanceRecords.inAt, before)))
+		.orderBy(asc(attendanceRecords.inAt))
+		.limit(limit);
+}
+
+/** The organisations whose people clock in and out, with what the week that submits itself reads of each. */
+export function clockingOrganisations(database: D1Database) {
+	return drizzle(database)
+		.select({
+			id: organisations.id,
+			timeZone: organisations.timeZone,
+			weekStartsOn: organisations.weekStartsOn,
+			clocking: organisations.clocking,
+			clockingFrom: organisations.clockingFrom,
+		})
+		.from(organisations)
+		.where(ne(organisations.clocking, "off"));
+}
 
 /** The exports of everything being made, in any organisation, oldest first: their ids and organisations. */
 export function runningExports(database: D1Database, limit: number) {

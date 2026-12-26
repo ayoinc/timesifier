@@ -287,6 +287,7 @@ const NOUNS: Record<string, string> = {
 	organisation_export: "an export of everything",
 	toil: "time off in lieu",
 	site: "site",
+	attendance_record: "a clock record",
 };
 
 /** How a changed field is named. Any other is shown by its own name. */
@@ -298,6 +299,15 @@ const FIELD_LABELS: Record<string, string> = {
 	address: "Address",
 	postcode: "Postcode",
 	sites: "People work at sites",
+	clocking: "People clock in and out",
+	clockingFrom: "Everyone clocks in from",
+	clocksFrom: "Clocks in from",
+	inAt: "Clocked in",
+	outAt: "Clocked out",
+	inVia: "Clocked in on",
+	outVia: "Clocked out on",
+	breakStartedAt: "Break started",
+	breakEndedAt: "Break ended",
 	clientId: "Client",
 	duplicatedFromId: "Duplicated from",
 	taskId: "Task",

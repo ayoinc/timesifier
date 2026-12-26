@@ -133,6 +133,14 @@ const NEEDS: Record<string, (organisationId: string) => Promise<void>> = {
 			.bind(organisationId)
 			.run();
 	},
+	// Clock (TS-143a) is there only while the organisation clocks in and out: everyone does here.
+	"routes/app/clock": async (organisationId) => {
+		await env.DB.prepare(
+			"update organisations set clocking = 'everyone', clocking_from = '2026-01-01' where id = ?",
+		)
+			.bind(organisationId)
+			.run();
+	},
 	"routes/app/logo": async (organisationId) => {
 		const file = new File([await png(48, 16)], "logo.png", { type: "image/png" });
 		const saved = await saveLogo(

@@ -294,6 +294,15 @@ export default function Privacy({
 				time entry was worked at. A site's position on a map is not collected.
 			</>
 		),
+		"Clocking in and out": (
+			<>
+				Where an organisation's people clock in and out, one record for each stretch at work: whose
+				it is, its day, the instants of clocking in and out by our server's clock, the site, whether
+				it was made on a phone or another browser, each break as the instants it started and ended,
+				and whether Timesifier closed it because nobody clocked out. A record holds no position: the
+				place a person was when they clocked is not collected.
+			</>
+		),
 		Webhooks: (
 			<>
 				The address an owner or admin gives each webhook, the kinds of event it is sent, whether it

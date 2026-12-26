@@ -489,8 +489,9 @@ async function stopTimersReached(
 	movedAt: number | null,
 ): Promise<number> {
 	const scope = organisationScope(env.DB, organisation.id);
+	// An entry running inside an attendance record is the clock's to end (TS-143a).
 	const running = await scope.timeEntries.select((e) =>
-		and(isNull(e.endedAt), lte(e.spentOn, lockedThrough)),
+		and(isNull(e.endedAt), isNull(e.attendanceId), lte(e.spentOn, lockedThrough)),
 	);
 	if (running.length === 0) return 0;
 	const zones = await zonesOf(

@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { CLOCKER_REFUSAL } from "~/attendance/clocking";
 import { periodContaining } from "~/periods/periods";
 import type { Timetable } from "~/schedules/schedules";
 import { addDays, type Day, daysFrom } from "~/time/calendar";
@@ -142,6 +143,12 @@ export interface RulesCalendar extends LeaveCalendar {
 	versions?: readonly RulesVersion[];
 	/** The person's requests for overtime, weekend and holiday work. Only approved ones count. */
 	work: readonly WorkRequestLike[];
+	/**
+	 * Whether the person clocks in and out on a day (TS-143a, `clocksOn`): their
+	 * time on it comes from the clock. Left out where the organisation does not
+	 * clock, which is every organisation until it says otherwise.
+	 */
+	clocks?: (day: Day) => boolean;
 }
 
 /** Why a day takes no time. */
@@ -501,6 +508,12 @@ export interface Change {
 	weekOvertimeBefore: number;
 	/** The whole minutes of overtime on the days of the day's week after it. */
 	weekOvertimeAfter: number;
+	/**
+	 * Whether the person clocks in and out on the day, and the change moves or
+	 * adds or removes time there (TS-143a): such a change is refused, whatever
+	 * the day's limit, since their time comes from the clock.
+	 */
+	clocker?: boolean;
 }
 
 /** The verdict on a change: written, or refused with what to tell the person. */
@@ -531,13 +544,16 @@ function overtimeLeft(
  * trimmed and its entries moved. Regular time must fit in the day's expected
  * time; overtime must be allowed, and fit in what the day and its week take.
  * A refusal of regular time says what is left, and that more goes in as
- * overtime when the day takes some.
+ * overtime when the day takes some. On a day the person clocks in and out, a
+ * change that moves time is refused before any of that (TS-143a,
+ * attendance.md section 3.2): an entry sits inside attended time.
  */
 export function mayWrite(
 	limit: DayLimit,
 	rules: Pick<DayRulesOf, "overtimeWeekCap">,
 	change: Change,
 ): Verdict {
+	if (change.clocker) return { ok: false, message: CLOCKER_REFUSAL };
 	if (change.afterMs <= change.beforeMs) return { ok: true };
 	if (limit.closed) return { ok: false, message: closedReason(limit.closed, limit.day) };
 	if (!change.overtime) {
@@ -672,6 +688,13 @@ export interface DayRule {
 	moreThanADay: boolean;
 	/** Minutes of approved overtime, weekend or holiday work on it. */
 	approvedMinutes: number;
+	/**
+	 * Present, and true, on a day the person clocks in and out (TS-143a):
+	 * nothing is typed or timed on it, and the views say `CLOCKER_REFUSAL`.
+	 * Absent everywhere else, so an organisation that does not clock is sent
+	 * what it was sent before.
+	 */
+	clocker?: true;
 }
 
 /**
@@ -708,6 +731,7 @@ export function dayRules(
 			overMinutes: Math.max(minutesOver(limit, ms, allowance), pastADay),
 			moreThanADay: pastADay > 0,
 			approvedMinutes: limit.approvedMinutes,
+			...(calendar.clocks?.(day) ? { clocker: true as const } : {}),
 		};
 	});
 }
@@ -744,7 +768,13 @@ export function kindOfNewTime(
 	const rules = rulesOn(calendar, day);
 	const limit = dayLimit(calendar, day);
 	const ofDay = tracked(day);
-	const fresh = { beforeMs: 0, afterMs: ms, weekOvertimeBefore: 0, weekOvertimeAfter: 0 };
+	const fresh = {
+		beforeMs: 0,
+		afterMs: ms,
+		weekOvertimeBefore: 0,
+		weekOvertimeAfter: 0,
+		clocker: calendar.clocks?.(day) ?? false,
+	};
 	const regular = mayWrite(limit, rules, { ...fresh, overtime: false, othersMs: ofDay.regularMs });
 	if (regular.ok) return { ok: true, overtime: false };
 	if (limit.closed || limit.noOvertime) return regular;

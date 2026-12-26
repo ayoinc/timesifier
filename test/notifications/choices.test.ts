@@ -40,8 +40,21 @@ describe("My account › Notifications", () => {
 		const html = await pageBody(await open(ACCOUNT, ada));
 		expect(html).toContain('id="notifications"');
 		const text = textOf(html);
-		for (const kind of NOTIFICATION_KINDS) expect(text).toContain(KIND_WORDS[kind].label);
+		// The clock's reminder is for a person who clocks in and out, and nobody here does (TS-143a).
+		for (const kind of NOTIFICATION_KINDS) {
+			if (KIND_WORDS[kind].audience === "clockers")
+				expect(text).not.toContain(KIND_WORDS[kind].label);
+			else expect(text).toContain(KIND_WORDS[kind].label);
+		}
 		expect(await choices()).toEqual([]);
+
+		await env.DB.prepare(
+			"update organisations set clocking = 'everyone', clocking_from = '2026-01-01' where id = ?",
+		)
+			.bind(acme.id)
+			.run();
+		const clocking = textOf(await pageBody(await open(ACCOUNT, ada)));
+		for (const kind of NOTIFICATION_KINDS) expect(clocking).toContain(KIND_WORDS[kind].label);
 	});
 
 	it("shows a member the kinds about their own work, none for deciders or budgets until they manage a team, and none of the export but to an owner", async () => {
@@ -54,7 +67,7 @@ describe("My account › Notifications", () => {
 		await seedTeam(acme.id, "Design", { managers: [linus.user.id] });
 		const managing = textOf(await pageBody(await open(ACCOUNT, linus)));
 		for (const kind of NOTIFICATION_KINDS) {
-			if (KIND_WORDS[kind].audience === "owners")
+			if (KIND_WORDS[kind].audience === "owners" || KIND_WORDS[kind].audience === "clockers")
 				expect(managing).not.toContain(KIND_WORDS[kind].label);
 			else expect(managing).toContain(KIND_WORDS[kind].label);
 		}

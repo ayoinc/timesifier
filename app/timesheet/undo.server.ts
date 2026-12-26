@@ -2,6 +2,7 @@ import * as z from "zod";
 
 import { isKeyedHash, keyedHash } from "~/auth/keyed-hash.server";
 import type { DeletedEntry } from "~/time/manual.server";
+import { TIMES_FROM } from "~/time/times-from";
 
 /**
  * "Entry deleted." with Undo (taste HT-A): an entry is deleted at once, and the
@@ -35,6 +36,7 @@ const Payload = z.object({
 		overtime: z.boolean(),
 		spentOn: z.iso.date(),
 		workPackageId: z.string().nullable().optional(),
+		timesFrom: z.enum(TIMES_FROM).optional(),
 	}),
 });
 

@@ -33,7 +33,7 @@ import {
 } from "~/notifications/kinds";
 import { NOTIFICATIONS_ANCHOR } from "~/notifications/paths";
 import { leaveOrganisation, listOrganisations } from "~/organisations/api.server";
-import { membershipContext } from "~/organisations/membership.server";
+import { clocksAtAll, membershipContext } from "~/organisations/membership.server";
 import { nameProblem } from "~/organisations/name";
 import { declined, done, refused } from "~/organisations/outcome.server";
 import { AS_ROLE } from "~/organisations/people";
@@ -121,6 +121,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		deciders: decides,
 		budgets: decides,
 		owners: role === "owner",
+		clockers: clocksAtAll(membership),
 	};
 	return {
 		role,

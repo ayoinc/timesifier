@@ -1279,6 +1279,8 @@ async function changeEntry({ caller, request, id, now }: Call) {
 		startedAt,
 		endedAt,
 		overtime,
+		// Times the caller named are theirs; `hours` alone states a length (TS-151).
+		timesNamed: started_at !== undefined || ended_at !== undefined,
 		// Moved to another project, the entry is at that project's only site (TS-140).
 		site: caller.organisation.sites ? {} : undefined,
 	};

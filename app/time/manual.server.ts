@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 
 import type { ActivitySource } from "~/activity/actions";
 import { changes, recordStatement } from "~/activity/activity.server";
+import { CLOCKER_REFUSAL } from "~/attendance/clocking";
 import { type OrganisationScope, uuidv7 } from "~/db";
 import { refusalOf } from "~/leave/rules.server";
 import { lockedDays } from "~/periods/locks.server";
@@ -16,6 +17,7 @@ import { entryTaskOf } from "~/tasks/tasks.server";
 import { type Day, dayOf } from "./calendar";
 import { formatDuration } from "./format";
 import { gridEntryStart, placeOnDay } from "./grid";
+import { type TimesFrom, timesFromAfter, timesFromOf } from "./times-from";
 
 /**
  * Entries a person writes by hand: hours tracked on a day from the Day view's
@@ -68,6 +70,11 @@ export interface Span {
 	workPackageId?: string | null;
 	/** The site, given only while the organisation works at sites (TS-140); with no choice in it, the entry keeps its own. */
 	site?: SiteWish;
+	/**
+	 * Whether the person named the start and end, as the Day view's sheet does;
+	 * false where only a new length was given (the API's `hours`). Left out, true.
+	 */
+	timesNamed?: boolean;
 }
 
 export const refuse = (reason: Exclude<NotWritten, "limit" | "invoiced">) => ({
@@ -178,12 +185,18 @@ export async function editEntry(
 	const invoiced = await invoicedRefusal(scope, id);
 	if (invoiced) return invoiced;
 	const overtime = span.overtime ?? entry.overtime;
+	const startMoved = span.startedAt !== entry.startedAt.getTime();
+	const endMoved = span.endedAt !== entry.endedAt.getTime();
+	const keepsTimes = !startMoved && !endMoved && overtime === entry.overtime;
+	// Clocked time is moved only by a correction; what it was for may change (TS-143a).
+	if (entry.attendanceId && !keepsTimes) return limited(CLOCKER_REFUSAL);
 	const over = await refusalOf(scope, userId, now, {
 		day: spentOn,
 		// An entry that changes kind is new time of its new kind.
 		replaces: overtime === entry.overtime ? id : null,
 		afterMs: span.endedAt - span.startedAt,
 		overtime,
+		keepsTimes,
 	});
 	if (over) return limited(over);
 	const task = await entryTaskOf(
@@ -213,7 +226,13 @@ export async function editEntry(
 		addsTime: span.endedAt - span.startedAt > entry.endedAt.getTime() - entry.startedAt.getTime(),
 	});
 	if (!team.ok) return refuse(team.reason);
-	const site = await entrySiteOf(scope, span.projectId, span.site, entry);
+	// A clocked entry stays at its attendance record's site, whatever its project (attendance.md section 3.13).
+	const site = await entrySiteOf(
+		scope,
+		span.projectId,
+		entry.attendanceId ? undefined : span.site,
+		entry,
+	);
 	if (!site.ok) return refuse(site.reason);
 	const currentTags = (await tagsOfEntries(scope, [id])).get(id) ?? [];
 	if (span.tagIds && !(await tagsAllowed(scope, currentTags, span.tagIds))) return refuse("no-tag");
@@ -228,6 +247,11 @@ export async function editEntry(
 		endedAt: new Date(span.endedAt),
 		spentOn,
 		overtime,
+		timesFrom: timesFromAfter(timesFromOf(entry.timesFrom), {
+			startMoved,
+			endMoved,
+			named: span.timesNamed ?? true,
+		}),
 	};
 	await scope.batch([
 		scope.timeEntries.statements.update(changed, (e) => and(eq(e.id, id), eq(e.userId, userId))),
@@ -263,6 +287,8 @@ export interface DeletedEntry {
 	workPackageId?: string | null;
 	/** Its site (TS-140): it is put back at it, while it is still a site. Absent for none. */
 	siteId?: string | null;
+	/** How its times were made (TS-151): it is put back as it was. Absent from an older undo. */
+	timesFrom?: TimesFrom;
 }
 
 /** Deletes an entry of `userId` that has ended, and answers what it was, so it can be put back. */
@@ -275,6 +301,8 @@ export async function deleteEntry(
 	const entry = await ownEntry(scope, userId, id);
 	if (!entry) return refuse("not-found");
 	if (entry.endedAt === null) return refuse("running");
+	// Clocked time is taken away only by a correction (TS-143a).
+	if (entry.attendanceId) return limited(CLOCKER_REFUSAL);
 	if ((await lockedDays(scope, userId, [entry.spentOn], [entry.projectId])).size > 0) {
 		return refuse("locked");
 	}
@@ -305,6 +333,7 @@ export async function deleteEntry(
 		spentOn: entry.spentOn,
 		workPackageId: entry.workPackageId,
 		...(entry.siteId ? { siteId: entry.siteId } : {}),
+		timesFrom: timesFromOf(entry.timesFrom),
 	};
 	return { ok: true as const, deleted };
 }
@@ -353,6 +382,7 @@ export async function restoreEntry(
 		endedAt: new Date(entry.endedAt),
 		spentOn: entry.spentOn,
 		overtime: entry.overtime,
+		timesFrom: entry.timesFrom ?? "unknown",
 	};
 	const kept = entry.tagIds.length > 0 && (await tagsAllowed(scope, [], entry.tagIds));
 	await scope.batch([
@@ -497,6 +527,8 @@ async function hoursToAdd(
 		endedAt: new Date(placed.start + minutes * 60_000),
 		spentOn: day,
 		overtime,
+		// A start the person chose, on the calendar or the API, is theirs; else Timesifier placed it (TS-151).
+		timesFrom: hours.startedAt === undefined ? ("typed" as const) : ("set" as const),
 	};
 	return {
 		ok: true as const,
@@ -541,7 +573,10 @@ export interface CellHours {
  * Day view. Either way the entry is placed within its day by `placeOnDay`
  * (TS-091, W08): it never
  * ends past the end of the day or past now, and a day without room for the
- * hours is refused, saying what it has left.
+ * hours is refused, saying what it has left. A new entry's times are `typed`;
+ * a new length keeps what the entry's times came from, except a timer's,
+ * which becomes `set` (TS-151, attendance.md section 3.1), and a start moved
+ * to fit makes them `typed`.
  */
 export async function setCellHours(scope: OrganisationScope, userId: string, cell: CellHours) {
 	const { projectId, day, minutes, zone, now } = cell;
@@ -560,6 +595,8 @@ export async function setCellHours(scope: OrganisationScope, userId: string, cel
 		return refuse("in-day-view");
 	}
 	const [entry] = inCell;
+	// Clocked time is moved only by a correction (TS-143a).
+	if (entry?.attendanceId) return limited(CLOCKER_REFUSAL);
 	const invoiced = entry ? await invoicedRefusal(scope, entry.id) : null;
 	if (invoiced) return invoiced;
 	const over = await refusalOf(scope, userId, now, {
@@ -626,8 +663,13 @@ export async function setCellHours(scope: OrganisationScope, userId: string, cel
 		spentOn: day,
 	};
 	if (entry) {
+		const timesFrom = timesFromAfter(timesFromOf(entry.timesFrom), {
+			startMoved: placed.start !== entry.startedAt.getTime(),
+			endMoved: span.endedAt.getTime() !== entry.endedAt?.getTime(),
+			named: false,
+		});
 		await scope.batch([
-			scope.timeEntries.statements.update(span, (e) =>
+			scope.timeEntries.statements.update({ ...span, timesFrom }, (e) =>
 				and(eq(e.id, entry.id), eq(e.userId, userId)),
 			),
 			recordStatement(
@@ -654,6 +696,7 @@ export async function setCellHours(scope: OrganisationScope, userId: string, cel
 			billable: task.billable && wp.billable,
 			description: null,
 			overtime,
+			timesFrom: "typed" as const,
 			...span,
 		};
 		await scope.batch([

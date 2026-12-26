@@ -172,6 +172,13 @@ export const ActivityAction = z.enum([
 	"site.restored",
 	"site.member_added",
 	"site.member_removed",
+	// TS-143a: a person clocked in or out, a break started or ended, and a record the system closed.
+	"attendance.clocked_in",
+	"attendance.clocked_out",
+	"attendance.break_started",
+	"attendance.break_ended",
+	"attendance.closed",
+	"team.clocking_changed",
 ]);
 export type ActivityAction = z.infer<typeof ActivityAction>;
 
@@ -213,6 +220,7 @@ export const SubjectType = z.enum([
 	"toil",
 	"record_hold",
 	"site",
+	"attendance_record",
 ]);
 export type SubjectType = z.infer<typeof SubjectType>;
 

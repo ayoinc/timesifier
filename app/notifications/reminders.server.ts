@@ -4,6 +4,8 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { onLeaveToday } from "~/approvals/approvals.server";
 import { partsOf } from "~/approvals/parts.server";
+import { Clocking } from "~/attendance/clocking";
+import { clockersAmong } from "~/attendance/clocking.server";
 import {
 	among,
 	countedDatabase,
@@ -87,6 +89,9 @@ interface Organisation {
 	deadlineKind: string;
 	deadlineDay: number | null;
 	deadlineTime: string | null;
+	/** Whether its people clock in and out (TS-143a): a clocker's week submits itself, so they get no deadline reminder. */
+	clocking: string;
+	clockingFrom: string | null;
 }
 
 /** Where a pass stands: what is written back when a run lets it go. */
@@ -173,6 +178,8 @@ async function walk(now: number, stands: Stands, room: () => boolean): Promise<b
 			deadlineKind: organisations.deadlineKind,
 			deadlineDay: organisations.deadlineDay,
 			deadlineTime: organisations.deadlineTime,
+			clocking: organisations.clocking,
+			clockingFrom: organisations.clockingFrom,
 		})
 		.from(organisations)
 		.where(
@@ -287,9 +294,11 @@ async function runningTimers(
 	now: number,
 	after: string,
 ): Promise<Running[]> {
-	const running = await scope.timeEntries.select((e) => and(isNull(e.endedAt), gt(e.id, after)), {
-		orderBy: (e) => [asc(e.id)],
-	});
+	// An entry running inside an attendance record has the clock's own reminder (TS-143a).
+	const running = await scope.timeEntries.select(
+		(e) => and(isNull(e.endedAt), isNull(e.attendanceId), gt(e.id, after)),
+		{ orderBy: (e) => [asc(e.id)] },
+	);
 	if (running.length === 0) return [];
 	const people = running.map((e) => e.userId);
 	const [told, present] = await Promise.all([
@@ -407,6 +416,17 @@ async function deadlineReminders(
 		),
 	);
 	const last = weeks.at(-1) ?? first;
+	// A person who clocks in and out is not reminded: their week submits itself (TS-143a).
+	// Nothing is read for it where the organisation does not clock.
+	const clockers = await clockersAmong(
+		scope,
+		due.map((m) => m.userId),
+		{
+			clocking: Clocking.catch("off").parse(organisation.clocking),
+			clockingFrom: organisation.clockingFrom,
+		},
+		dayOf(now, organisation.timeZone),
+	);
 	const rows = await scope.periods.select((p) =>
 		and(
 			among(
@@ -419,7 +439,7 @@ async function deadlineReminders(
 	);
 	const made: NewNotification[] = [];
 	for (const member of due) {
-		if (!present.has(member.userId)) continue;
+		if (!present.has(member.userId) || clockers.has(member.userId)) continue;
 		const joined = dayOf(member.createdAt, zones.get(member.userId) ?? organisation.timeZone);
 		const open = weeks.filter((week) => {
 			if (week.endsOn < joined) return false;

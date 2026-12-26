@@ -172,6 +172,8 @@ describe("the list of an organisation's routes", () => {
 				"/app/acme/settings/records",
 				// Sites, while the organisation works at them (TS-140).
 				"/app/acme/settings/sites",
+				// Clock, while the organisation clocks in and out (TS-143a).
+				"/app/acme/clock",
 				"/app/acme/account/data",
 				// Settings › Sign-in: company sign-in and verified domains (TS-104).
 				"/app/acme/settings/sign-in",
@@ -195,6 +197,7 @@ describe("the list of an organisation's routes", () => {
 			"routes/app/approvals",
 			"routes/app/calendar-feeds",
 			"routes/app/clients",
+			"routes/app/clock",
 			"routes/app/contract",
 			"routes/app/estimates",
 			"routes/app/estimates.$estimate",
@@ -371,6 +374,8 @@ describe("a member of one organisation asking for another organisation's address
 		"routes/app/records": { intent: "place", userId: "u-theirs", reason: "Tribunal claim" },
 		// A site a stranger would add to another organisation; none is added.
 		"routes/app/sites": { intent: "create", name: "Taken over" },
+		// A clock-in a stranger would make in another organisation; nobody is clocked in.
+		"routes/app/clock": { intent: "in" },
 		// An export of everything a stranger would make of another organisation; none is made.
 		"routes/app/export-everything": { intent: "export" },
 		"routes/app/sign-in-settings": { intent: "add-domain", domain: "acme-works.com" },
