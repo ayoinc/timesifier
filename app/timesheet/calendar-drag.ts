@@ -18,7 +18,9 @@ import {
  * pressed; a shorter one, or one that moves first, scrolls as before. Once a
  * finger's selection has started the calendar does not scroll under it.
  * Releasing ends the selection (`onRelease`), and the click that would follow
- * it is not passed on; Escape, or the browser taking the pointer away, drops
+ * it is not passed on: a finger's release may bring none, so the next press
+ * is a press of its own, and so is its click. Escape, or the browser taking
+ * the pointer away, drops
  * it (`onDrop`). A browser whose page is too busy to answer a finger's move
  * in time scrolls instead and takes the pointer: the selection is dropped.
  */
@@ -99,6 +101,8 @@ export function useDragSelect<Grid extends HTMLElement>(
 
 	return {
 		onPointerDown(event: ReactPointerEvent<Grid>) {
+			// A release's click comes before the next press, or not at all.
+			clicksUntil.current = 0;
 			if (!event.isPrimary || event.button !== 0) return;
 			end();
 			const anchor = latest.current.cellOf(event.target as Element);
