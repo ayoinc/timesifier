@@ -287,6 +287,13 @@ export default function Privacy({
 				are kept.
 			</>
 		),
+		Sites: (
+			<>
+				Where an organisation's people work at sites: each site's name, code, address, postcode and
+				time zone, the projects worked at it, the people whose home site it is, and the site each
+				time entry was worked at. A site's position on a map is not collected.
+			</>
+		),
 		Webhooks: (
 			<>
 				The address an owner or admin gives each webhook, the kinds of event it is sent, whether it

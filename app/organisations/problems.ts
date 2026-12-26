@@ -33,6 +33,9 @@ export const RECEIPTS_NOT_DELETED = "RECEIPTS_NOT_DELETED";
 /** The code of an organisation that was not deleted because its logo was not deleted. */
 export const LOGOS_NOT_DELETED = "LOGOS_NOT_DELETED";
 
+/** The code of an organisation that was not deleted because what it pays at Stripe could not be ended. */
+export const SUBSCRIPTION_NOT_CANCELLED = "SUBSCRIPTION_NOT_CANCELLED";
+
 /** The code of an organisation not created because it did not name this version of the data processing agreement (TS-105). */
 export const DPA_NOT_ACCEPTED = "DPA_NOT_ACCEPTED";
 
@@ -95,6 +98,10 @@ const BY_CODE = new Map([
 	[
 		LOGOS_NOT_DELETED,
 		"The organisation was not deleted, because its logo could not be deleted. Try again to finish deleting it.",
+	],
+	[
+		SUBSCRIPTION_NOT_CANCELLED,
+		"The organisation was not deleted, because its subscription could not be cancelled. Try again to finish deleting it.",
 	],
 	[
 		DPA_NOT_ACCEPTED,

@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { record } from "~/activity/activity.server";
 import { logoFile, saveLogo } from "~/brand/organisation-brand.server";
@@ -198,13 +199,14 @@ async function organisationTables(): Promise<string[]> {
 
 /**
  * The id of every row the organisation `organisationId` holds, in every table
- * of its own that has an `id` (all but `client_managers`, whose rows its own
- * test follows by their primary key).
+ * of its own that has an `id` (all but `client_managers`, `project_sites` and
+ * `site_people`, whose rows their own tests follow by their primary keys).
  */
+const NO_ID = ["client_managers", "project_sites", "site_people"];
 async function idsOf(organisationId: string): Promise<string[]> {
 	const ids: string[] = [];
 	const tables = await organisationTables();
-	for (const table of tables.filter((t) => t !== "client_managers")) {
+	for (const table of tables.filter((t) => !NO_ID.includes(t))) {
 		const found = await env.DB.prepare(`select id from ${table} where organisation_id = ?`)
 			.bind(organisationId)
 			.all<{ id: string }>();
@@ -624,6 +626,51 @@ describe("the job", () => {
 		expect(manifest.files.filter((f) => f.table === "tags").map((f) => [f.name, f.rows])).toEqual([
 			["tables/tags.csv", 4],
 		]);
+	});
+
+	it("holds the sites, their projects, their people and each entry's site, Acme's alone (TS-140)", async () => {
+		const seed = async (organisationId: string, marker: string) => {
+			const scope = organisationScope(env.DB, organisationId);
+			const [site] = await scope.sites.insert({
+				name: `${marker} yard`,
+				nameKey: `${marker} yard`,
+				postcode: "LS1 4AP",
+			});
+			const [project] = await scope.projects.select(undefined, { limit: 1 });
+			const [member] = await scope.memberships.select((m) => eq(m.role, "member"), { limit: 1 });
+			if (!site || !project || !member) throw new Error("seed failed");
+			await scope.projectSites.insert({ projectId: project.id, siteId: site.id });
+			await scope.sitePeople.insert({ siteId: site.id, userId: member.userId });
+			await scope.timeEntries.update({ siteId: site.id }, (e) => eq(e.projectId, project.id));
+			return { site: site.id, project: project.id, member: member.userId };
+		};
+		const ours = await seed(acme.id, "Acme");
+		const theirs = await seed(globex.id, "Globex");
+
+		const { id } = await exportMade(acme.id, ada.user.id);
+		const files = await filesOf(await storedZip(acme.id, id));
+		const manifest = manifestOf(files);
+		const table = (name: string) => {
+			const [header = [], ...rows] = rowsOf(files.get(`tables/${name}.csv`));
+			return rows.map((cells) =>
+				Object.fromEntries(header.map((column, at) => [column, cells[at]])),
+			);
+		};
+
+		expect(manifest.tables).toMatchObject({ sites: 1, project_sites: 1, site_people: 1 });
+		expect(table("sites")).toMatchObject([
+			{ id: ours.site, name: "Acme yard", postcode: "LS1 4AP", latitude_e7: "", geofence_m: "" },
+		]);
+		expect(table("project_sites")).toMatchObject([
+			{ project_id: ours.project, site_id: ours.site },
+		]);
+		expect(table("site_people")).toMatchObject([{ site_id: ours.site, user_id: ours.member }]);
+		const entries = table("time_entries");
+		expect(entries).toHaveLength(3);
+		expect(entries.every((entry) => entry.site_id === ours.site)).toBe(true);
+		// Whether it works at sites is in the organisation's own row.
+		expect(table("organisations")[0]).toHaveProperty("sites");
+		for (const file of files.values()) expect(text(file)).not.toContain(theirs.site);
 	});
 
 	it("pages client_managers, which has no id, by its primary key, and loses or repeats no row", async () => {

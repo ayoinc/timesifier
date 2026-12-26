@@ -35,6 +35,8 @@ export interface Caller {
 		internalTerm: string;
 		/** Whether its Invoices and Estimates are there: it has clients, or holds one (TS-115a). */
 		keepsBilling: boolean;
+		/** Whether its people work at sites (TS-140). */
+		sites: boolean;
 	};
 	user: { id: string; name: string; email: string; timeZone: string | null };
 	role: Role;
@@ -83,6 +85,7 @@ export async function callerOf(organisationId: string, userId: string): Promise<
 				workModel: organisations.workModel,
 				internalTerm: organisations.internalTerm,
 				keepsBilling: keepsBillingColumn,
+				sites: organisations.sites,
 			})
 			.from(organisations)
 			.where(eq(organisations.id, organisationId))

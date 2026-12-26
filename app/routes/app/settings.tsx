@@ -69,6 +69,7 @@ import { policyWords } from "~/organisations/sign-in-policy";
 import { WeekStart } from "~/periods/periods";
 import { weekStartRefusal } from "~/periods/submission.server";
 import { PaymentControls, paymentWords } from "~/plans/PaymentSettings";
+import { paysNow } from "~/plans/payment.server";
 import { planStanding } from "~/plans/plans.server";
 import {
 	checkoutReturn,
@@ -96,9 +97,11 @@ import {
 	organisationPath,
 	schedulesPath,
 	signInSettingsPath,
+	sitesPath,
 } from "~/shell/destinations";
 import { TEXT_LINK } from "~/shell/links";
 import { PageHeading, Section } from "~/shell/PageHeading";
+import { SITES_ANSWERS, SITES_QUESTION, sitesAnswer } from "~/sites/sites";
 import { Day, dayOf } from "~/time/calendar";
 import * as clock from "~/time/clock";
 import { formatDayAndTime, formatDayWithYear, formatDuration } from "~/time/format";
@@ -151,6 +154,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const now = new Date(clock.now());
 	const today = dayOf(now.getTime(), organisation.timeZone);
 	const isOwner = role === "owner";
+	const canDelete = allows(role, { organization: ["delete"] });
 	const [
 		book,
 		kinds,
@@ -167,6 +171,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		projectTracking,
 		leaveYear,
 		payment,
+		pays,
 	] = await Promise.all([
 		scheduleBookOf(scope),
 		leaveKindsOf(scope),
@@ -185,6 +190,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		trackingOf(scope),
 		leaveYearSettingsOf(organisation.id),
 		paymentSettingsData(organisation, isOwner, now),
+		// Only whoever may delete the organisation is told what deleting it cancels.
+		canDelete ? paysNow(organisation.id) : false,
 	]);
 	return {
 		organisation: {
@@ -196,8 +203,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			internalTerm: organisation.internalTerm,
 			/** Who may track time to a project (TS-115c). */
 			projectTracking,
+			/** Whether people work at sites (TS-140). */
+			sites: organisation.sites,
 			canChange,
-			canDelete: allows(role, { organization: ["delete"] }),
+			canDelete,
+			/** Whether it pays for its plan, which deleting it ends. */
+			pays,
 		},
 		// Only those who may choose a zone are sent the list.
 		zones: canChange ? timeZones() : [],
@@ -331,6 +342,7 @@ const form = z.discriminatedUnion("intent", [
 		pattern: z.string().max(200),
 	}),
 	z.object({ intent: z.literal("project-tracking"), projectTracking: ProjectTracking }),
+	z.object({ intent: z.literal("sites"), sites: z.enum(["yes", "no"]) }),
 	z.object({ intent: z.literal("currency"), currency: CurrencyCode }),
 	z.object({ intent: z.literal("budget-hours"), countNonBillable: z.literal("on").optional() }),
 	// What the person typed to confirm. It is compared with the name; it is never used as one.
@@ -455,6 +467,19 @@ export async function action({ request, context }: Route.ActionArgs) {
 				input.projectTracking === "assigned"
 					? "Only the people on a project's team track time to it now."
 					: "Anyone in the organisation tracks time to any active project now.",
+			);
+		}
+
+		case "sites": {
+			// Whether people work at sites (TS-140): recorded in Activity as any setting. Turning it
+			// off hides sites everywhere and deletes none; turning it on again shows them as they were.
+			if (!allows(role, { organization: ["update"] })) return declined(NOT_ALLOWED, 403);
+			const on = input.sites === "yes";
+			await changeGeneral(env.DB, organisation.id, { sites: on }, user.id);
+			return done(
+				on
+					? "People work at sites now. Add your sites under How you work."
+					: "Sites are off. Nothing about sites is shown, and no site or time was deleted.",
 			);
 		}
 
@@ -639,6 +664,9 @@ export async function action({ request, context }: Route.ActionArgs) {
 	}
 }
 
+/** What deleting an organisation that pays does to its subscription (`endPayment`). */
+const DELETING_CANCELS = "Its subscription is cancelled at once, and nothing more is charged.";
+
 /** The sheets of this page. One is open at a time. */
 type Task =
 	| "rename"
@@ -646,6 +674,7 @@ type Task =
 	| "week-start"
 	| "work-model"
 	| "project-tracking"
+	| "sites"
 	| "project-codes"
 	| "delete";
 
@@ -738,6 +767,23 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 								workTerms(organisation.workModel, organisation.internalTerm),
 							)}
 							action={change("project-tracking", "who tracks time")}
+						/>
+						<LedgerRow
+							title={organisation.sites ? "People work at sites" : "No sites"}
+							detail={
+								organisation.sites ? (
+									<>
+										{SITES_QUESTION} Yes.{" "}
+										<Link to={sitesPath(params.organisation)} className={TEXT_LINK}>
+											Sites
+										</Link>{" "}
+										holds the list.
+									</>
+								) : (
+									`${SITES_QUESTION} No: nothing about sites is shown anywhere.`
+								)
+							}
+							action={change("sites", "whether people work at sites")}
 						/>
 						<LedgerRow
 							title={
@@ -844,8 +890,8 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 					heading="Delete organisation"
 					lead={
 						<>
-							Removes {organisation.name}, its members and its invitations for everyone. It cannot
-							be undone.
+							Removes {organisation.name}, its members and its invitations for everyone.
+							{organisation.pays && ` ${DELETING_CANCELS}`} It cannot be undone.
 						</>
 					}
 					className="max-w-200"
@@ -934,6 +980,31 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 			/>
 
 			<FormSheet
+				title={SITES_QUESTION}
+				intent="sites"
+				submitLabel="Save"
+				isOpen={task === "sites"}
+				onClose={close}
+				onDone={setSaid}
+			>
+				<RadioGroup
+					label={SITES_QUESTION}
+					name="sites"
+					defaultValue={sitesAnswer(organisation.sites)}
+				>
+					{SITES_ANSWERS.map((answer) => (
+						<Radio key={answer.value} value={answer.value} hint={answer.hint}>
+							{answer.label}
+						</Radio>
+					))}
+				</RadioGroup>
+				<p>
+					Turning it off hides sites everywhere and deletes nothing: the sites, and the site of each
+					time entry, are kept and shown again when it is turned on.
+				</p>
+			</FormSheet>
+
+			<FormSheet
 				title="Change who tracks time"
 				intent="project-tracking"
 				submitLabel="Save"
@@ -1017,7 +1088,7 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 			>
 				<p>
 					This removes the organisation, its members and its invitations for everyone, and it cannot
-					be undone. To confirm, type its name:{" "}
+					be undone.{organisation.pays && ` ${DELETING_CANCELS}`} To confirm, type its name:{" "}
 					<strong className="text-on-surface">{organisation.name}</strong>
 				</p>
 				<TextField

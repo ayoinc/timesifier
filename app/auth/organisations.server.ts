@@ -52,12 +52,15 @@ import {
 	DPA_NOT_ACCEPTED,
 	LOGOS_NOT_DELETED,
 	RECEIPTS_NOT_DELETED,
+	SUBSCRIPTION_NOT_CANCELLED,
 } from "~/organisations/problems";
 import { accessControl, InvitedRole, Role, roles } from "~/organisations/roles";
 import { admits, policyOf, type SessionMethod } from "~/organisations/sign-in-policy";
 import { availableSlug, slugFromName, slugSearchPrefix } from "~/organisations/slug";
+import { endPayment } from "~/plans/payment.server";
 import { seatsFull, TRIAL_DAYS, TRIAL_PLAN } from "~/plans/plans";
 import { seatForOneMore } from "~/plans/plans.server";
+import { StripeError } from "~/plans/stripe.server";
 import {
 	applyWaitingAssignments,
 	dropWaitingAssignments,
@@ -111,6 +114,27 @@ const companySignInRequired = () =>
 		code: COMPANY_SIGN_IN_REQUIRED,
 		message: "This organisation requires company sign-in",
 	});
+
+/**
+ * Ends what the organisation pays at Stripe before anything of it is deleted
+ * (`endPayment`). Should Stripe not answer, or refuse, the organisation is
+ * not deleted and says so, and asking again cancels what is left
+ * (docs/security.md, "Payment"). It comes first: a failure here leaves the
+ * organisation whole, with its owner still able to reach its subscription.
+ */
+async function cancelSubscriptionFirst(organisationId: string): Promise<void> {
+	try {
+		await endPayment(organisationId);
+	} catch (error) {
+		console.error(
+			`organisation: subscription not cancelled, ${error instanceof StripeError ? error.message : error instanceof Error ? error.name : "unknown"}`,
+		);
+		throw new APIError("SERVICE_UNAVAILABLE", {
+			code: SUBSCRIPTION_NOT_CANCELLED,
+			message: "The organisation's subscription could not be cancelled. Try again.",
+		});
+	}
+}
 
 /**
  * Deletes the organisation's receipts in R2 before its row, which no foreign
@@ -549,8 +573,9 @@ export function organisationPlugins() {
 				// deletes then find nothing left.
 				//
 				// Its receipts and its logos in R2 go before the row: no foreign key
-				// reaches them.
+				// reaches them. What it pays at Stripe is ended before any of it.
 				async beforeDeleteOrganization({ organization }) {
+					await cancelSubscriptionFirst(organization.id);
 					await deleteReceiptsFirst(organization.id);
 					await deleteLogosFirst(organization.id);
 					await drizzle(env.DB).delete(organisations).where(eq(organisations.id, organization.id));

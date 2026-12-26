@@ -13,6 +13,8 @@ import { type NotMoved, submitPeriod, withdrawPeriod } from "~/periods/submissio
 import { JOIN_INTENT, NOT_JOINABLE, TEAM_PROBLEMS, TEAM_REFUSAL } from "~/projects/teams";
 import { joinTeam } from "~/projects/teams.server";
 import { WORK_PACKAGE_REFUSALS } from "~/projects/work-packages";
+import { SITE_REFUSAL } from "~/sites/entry-site";
+import { NO_SITE_KEY } from "~/sites/sites";
 import { TagIds } from "~/tags/tags";
 import { addDays, Day, dayOf, exactInstantAt } from "~/time/calendar";
 import * as clock from "~/time/clock";
@@ -84,6 +86,19 @@ export const WorkPackageId = z
 	.optional()
 	.transform((value) => (value === undefined ? undefined : value === "" ? null : value));
 
+/**
+ * An entry's site (TS-140), as the picker sends it for a project with two or
+ * more sites: an id, or `NO_SITE_KEY` for "No site". Left out where no picker
+ * was shown. It is read only while the organisation works at sites.
+ */
+const SiteId = z
+	.string()
+	.max(64)
+	.optional()
+	.transform((value) =>
+		value === undefined ? undefined : value === "" || value === NO_SITE_KEY ? null : value,
+	);
+
 /** The most days one drag on the calendar holds: the six weeks a month's calendar shows. */
 const MOST_DAYS = 42;
 
@@ -105,6 +120,7 @@ export const TimesheetForm = z.discriminatedUnion("intent", [
 			),
 		taskId: Id.optional(),
 		workPackageId: WorkPackageId,
+		siteId: SiteId,
 		tagIds: TagIds,
 		overtime: OvertimeFlag,
 	}),
@@ -119,6 +135,7 @@ export const TimesheetForm = z.discriminatedUnion("intent", [
 		description: Description.default(""),
 		taskId: Id.optional(),
 		workPackageId: WorkPackageId,
+		siteId: SiteId,
 		tagIds: TagIds,
 		overtime: OvertimeFlag,
 	}),
@@ -159,6 +176,7 @@ const REFUSALS: Record<Exclude<NotWritten, "limit" | "invoiced">, [string, numbe
 	"no-task": ["Choose an active task of this project.", 400],
 	"no-work-package": [WORK_PACKAGE_REFUSALS["no-work-package"], 400],
 	"work-package-closed": [WORK_PACKAGE_REFUSALS["work-package-closed"], 409],
+	"no-site": [SITE_REFUSAL, 400],
 	"not-assigned": [TEAM_REFUSAL, 403],
 	"no-tag": ["Choose active tags only.", 400],
 };
@@ -201,6 +219,10 @@ export async function timesheetAction(request: Request, membership: Membership) 
 	const scope = organisationScope(env.DB, organisation.id);
 	const zone = await zoneOfMember(membership);
 	const now = clock.now();
+	// What every writer is told of the site (TS-140): nothing at all while sites are off.
+	const site = organisation.sites
+		? { siteId: "siteId" in input ? input.siteId : undefined }
+		: undefined;
 
 	switch (input.intent) {
 		case JOIN_INTENT: {
@@ -234,6 +256,7 @@ export async function timesheetAction(request: Request, membership: Membership) 
 					now,
 					taskId: input.taskId,
 					workPackageId: input.workPackageId,
+					site,
 					tagIds: input.tagIds,
 				});
 				return started.ok
@@ -261,6 +284,7 @@ export async function timesheetAction(request: Request, membership: Membership) 
 						now,
 						taskId: input.taskId,
 						workPackageId: input.workPackageId,
+						site,
 						tagIds: input.tagIds,
 					});
 				}
@@ -287,6 +311,7 @@ export async function timesheetAction(request: Request, membership: Membership) 
 				now,
 				taskId: input.taskId,
 				workPackageId: input.workPackageId,
+				site,
 				tagIds: input.tagIds,
 				overtime: input.overtime,
 			});
@@ -348,6 +373,7 @@ export async function timesheetAction(request: Request, membership: Membership) 
 					endedAt,
 					taskId: input.taskId,
 					workPackageId: input.workPackageId,
+					site,
 					tagIds: input.tagIds,
 					overtime: input.overtime,
 				},
@@ -423,6 +449,7 @@ export async function timesheetAction(request: Request, membership: Membership) 
 				day: input.day,
 				minutes: hours.data,
 				overtime: input.overtime,
+				site,
 				zone,
 				now,
 			});

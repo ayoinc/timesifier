@@ -2,7 +2,7 @@ import { data } from "react-router";
 import { bodyOf } from "~/lib/background.server";
 import { exportFilename } from "~/organisations/export-filename";
 import { membershipContext } from "~/organisations/membership.server";
-import { BYTE_ORDER_MARK, CSV_COLUMNS, csvLine, rowCells } from "~/reports/csv";
+import { BYTE_ORDER_MARK, CSV_COLUMNS, csvLine, rowCells, SITE_CSV_COLUMNS } from "~/reports/csv";
 import { rowOf } from "~/reports/report";
 import { entryPages, type ReportRequest, reportRequest } from "~/reports/reports.server";
 import { dayOf } from "~/time/calendar";
@@ -20,12 +20,14 @@ import type { Route } from "./+types/reports.export";
 
 /** The file, a chunk at a time: its first line names the columns, then one chunk for each page of entries. */
 async function* csvChunks(report: ReportRequest): AsyncGenerator<string> {
-	yield BYTE_ORDER_MARK + csvLine(CSV_COLUMNS);
+	// The site's columns are there only while the organisation works at sites (TS-140).
+	const showSites = Boolean(report.sites);
+	yield BYTE_ORDER_MARK + csvLine(showSites ? [...CSV_COLUMNS, ...SITE_CSV_COLUMNS] : CSV_COLUMNS);
 	for await (const page of entryPages(report)) {
 		let chunk = "";
 		for (const entry of page) {
 			const row = rowOf(entry, report.days, report.now);
-			if (row) chunk += csvLine(rowCells(row, report.showClients));
+			if (row) chunk += csvLine(rowCells(row, report.showClients, showSites));
 		}
 		if (chunk) yield chunk;
 	}

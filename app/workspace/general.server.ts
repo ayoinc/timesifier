@@ -28,12 +28,14 @@ export interface GeneralSettings {
 	budgetCountsNonBillable?: boolean;
 	/** Who may track time to a project (TS-115c, decision 75). */
 	projectTracking?: ProjectTracking;
+	/** Whether people work at sites (TS-140). Turning it off deletes no site and clears no entry's site. */
+	sites?: boolean;
 }
 
 /**
  * The settings whose change is recorded: those that move people's days (TR-11),
  * How you work and the project codes' rules (TS-115a), and who tracks time to
- * a project (TS-115c).
+ * a project (TS-115c), and whether people work at sites (TS-140).
  */
 const RECORDED = [
 	"timeZone",
@@ -44,6 +46,7 @@ const RECORDED = [
 	"workCodeRequired",
 	"projectCodePattern",
 	"projectTracking",
+	"sites",
 ] as const;
 
 /**
@@ -71,6 +74,7 @@ export async function changeGeneral(
 			workCodeRequired: organisations.workCodeRequired,
 			projectCodePattern: organisations.projectCodePattern,
 			projectTracking: organisations.projectTracking,
+			sites: organisations.sites,
 		})
 		.from(organisations)
 		.where(eq(organisations.id, organisationId))
@@ -113,8 +117,8 @@ export async function changeGeneral(
 
 /**
  * Gives a new organisation, at `slug`, the answers its creator gave to How you
- * work (TS-115a) and to who tracks time to a project (TS-115c), as part of
- * creating it: nothing is recorded, as nothing else of its creation is by a
+ * work (TS-115a), to who tracks time to a project (TS-115c) and to whether
+ * people work at sites (TS-140), as part of creating it: nothing is recorded, as nothing else of its creation is by a
  * person.
  */
 export async function startWorkModel(
@@ -122,10 +126,11 @@ export async function startWorkModel(
 	slug: string,
 	workModel: WorkModel,
 	projectTracking: ProjectTracking,
+	sites = false,
 ) {
 	await drizzle(db)
 		.update(organisations)
-		.set({ workModel, clientsEnabled: hasClients(workModel), projectTracking })
+		.set({ workModel, clientsEnabled: hasClients(workModel), projectTracking, sites })
 		.where(eq(organisations.slug, slug));
 }
 

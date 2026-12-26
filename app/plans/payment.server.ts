@@ -21,9 +21,12 @@ import {
 } from "./plans";
 import {
 	CHECKOUT_SESSION_PLACEHOLDER,
+	cancelSubscription,
 	createCheckout,
 	createCustomer,
 	createPortal,
+	expireCheckout,
+	openCheckoutsOf,
 	previewNextInvoice,
 	priceAt,
 	readCheckout,
@@ -31,6 +34,7 @@ import {
 	type StripeInvoicePreview,
 	type StripeSubscription,
 	setQuantity,
+	subscriptionsOf,
 } from "./stripe.server";
 
 // How an organisation pays (TS-160, decision 93). Payment is on Stripe's
@@ -336,6 +340,47 @@ export async function openPortal(
 		return refusal("There is no payment to manage yet. Choose a plan first.");
 	}
 	return { ok: true, url: await createPortal(row.stripeCustomerId, returnUrl) };
+}
+
+/**
+ * Whether a subscription gives the organisation its plan now, whether or not
+ * paying for a plan is open: what deleting it would cancel, for the page that
+ * asks first.
+ */
+export async function paysNow(organisationId: string): Promise<boolean> {
+	const row = await paymentData.paymentOf(env.DB, organisationId);
+	return subscriptionInForce(row?.subscriptionStatus ?? null);
+}
+
+/**
+ * Ends what an organisation pays, before the organisation is deleted: every
+ * path that deletes one calls this first, and deletes nothing if it throws.
+ * A deleted organisation has no owner and no settings page, so a subscription
+ * left behind would be charged with nobody able to reach it.
+ *
+ * The customer's Checkout sessions that are still open are closed, so nobody
+ * pays for an organisation that is gone, and then each subscription Stripe
+ * holds for the customer is cancelled now, with no further invoice. Stripe is
+ * asked which there are: the row may not know yet of one just paid for. What
+ * each cancellation answers is written to the organisation as an event would
+ * write it, so one that is then not deleted stands as Stripe says.
+ *
+ * It does not ask whether paying for a plan is open: an organisation that
+ * pays goes on paying while it is closed. One with no customer at Stripe
+ * asks nothing of Stripe, and needs no key. Asked again after a failure, it
+ * cancels what is left.
+ */
+export async function endPayment(organisationId: string): Promise<void> {
+	const row = await paymentData.paymentOf(env.DB, organisationId);
+	if (!row?.stripeCustomerId) return;
+	for (const sessionId of await openCheckoutsOf(row.stripeCustomerId)) {
+		await expireCheckout(sessionId);
+	}
+	for (const subscription of await subscriptionsOf(row.stripeCustomerId)) {
+		if (subscriptionEnded(subscription.status)) continue;
+		const cancelled = await cancelSubscription(subscription.id);
+		if (cancelled) await applySubscription(row, cancelled);
+	}
 }
 
 // ---------------------------------------------------------------------------

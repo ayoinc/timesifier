@@ -2,12 +2,14 @@ import { env } from "cloudflare:workers";
 import * as z from "zod";
 
 import { organisationScope } from "~/db";
+import { codedName } from "~/lib/codes";
 import { RECORD_NAME_PROBLEM, recordName } from "~/lib/names";
 import { parseRequest } from "~/lib/validate";
 import { maySeeRates } from "~/organisations/access";
 import type { Membership } from "~/organisations/membership.server";
 import { declined, done } from "~/organisations/outcome.server";
 import type { Role } from "~/organisations/roles";
+import { ANY_SITE } from "~/sites/sites";
 
 import { ANY_TAG, EVERYONE, RANGE_LABELS } from "./choices";
 import { rangeLabel, stepUnit } from "./format";
@@ -41,6 +43,8 @@ export interface ViewFrame {
 	range: string;
 	/** The tags the report may be filtered by; none for a view without the filter (TS-085). */
 	tags: TagChoice[];
+	/** The sites the report may be filtered by (TS-140); none for a view without the filter, or with sites off. */
+	sites: { id: string; name: string }[];
 	/** Why the custom range typed makes no report; null when it makes one. */
 	problem: RangeProblem | null;
 	/** The steps beside the range; null when there is no report to step from. */
@@ -51,7 +55,8 @@ export interface ViewFrame {
 
 /**
  * The frame of `report`, for a view grouped as it asks when `grouped`, and
- * filtered by tag when given `tags` (TS-085). A refused custom range keeps
+ * filtered by tag when given `tags` (TS-085); such a view is filtered by site
+ * too, while the organisation works at sites (TS-140). A refused custom range keeps
  * what was typed, with its problem, and no steps.
  */
 export function viewFrame(
@@ -62,8 +67,16 @@ export function viewFrame(
 	const people = {
 		choices: choices.length > 1 ? choices.map(({ id, name }) => ({ id, name })) : [],
 		tags,
+		sites: grouped
+			? (report.sites ?? []).map((each) => ({
+					id: each.id,
+					name: `${codedName(each.code, each.name)}${each.archived ? " (archived)" : ""}`,
+				}))
+			: [],
 		everyone: seesEveryone ? "Everyone" : "You and your teams",
 	};
+	// The site field is sent only where it is drawn: no address gains `site` while sites are off.
+	const site = grouped && report.sites ? { site: report.site ?? ANY_SITE } : {};
 	if ("problem" in report) {
 		return {
 			...people,
@@ -74,6 +87,7 @@ export function viewFrame(
 				group: grouping,
 				person: query.person ?? EVERYONE,
 				tag: query.tag ?? ANY_TAG,
+				...site,
 			},
 			range: "",
 			problem: report.problem,
@@ -83,7 +97,12 @@ export function viewFrame(
 	}
 
 	const { days } = report;
-	const kept = { group: grouping, person: query.person, tag: grouped ? query.tag : undefined };
+	const kept = {
+		group: grouping,
+		person: query.person,
+		tag: grouped ? query.tag : undefined,
+		site: grouped ? report.site : undefined,
+	};
 	const without = (search: URLSearchParams) => {
 		if (!grouped) search.delete("group");
 		return search;
@@ -106,6 +125,7 @@ export function viewFrame(
 	const tabs = reportSearch({ ...kept, range: query.range, days });
 	tabs.delete("group");
 	tabs.delete("tag");
+	tabs.delete("site");
 	return {
 		...people,
 		query: {
@@ -115,6 +135,7 @@ export function viewFrame(
 			group: grouping,
 			person: query.person ?? EVERYONE,
 			tag: query.tag ?? ANY_TAG,
+			...site,
 		},
 		range: rangeLabel(days.first, days.last),
 		problem: null,

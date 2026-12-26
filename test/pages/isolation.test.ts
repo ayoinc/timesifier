@@ -170,6 +170,8 @@ describe("the list of an organisation's routes", () => {
 				"/app/acme/settings/wellbeing",
 				// Records kept, and holds on a person's records (TS-150).
 				"/app/acme/settings/records",
+				// Sites, while the organisation works at them (TS-140).
+				"/app/acme/settings/sites",
 				"/app/acme/account/data",
 				// Settings › Sign-in: company sign-in and verified domains (TS-104).
 				"/app/acme/settings/sign-in",
@@ -225,6 +227,7 @@ describe("the list of an organisation's routes", () => {
 			"routes/app/schedules",
 			"routes/app/settings",
 			"routes/app/sign-in-settings",
+			"routes/app/sites",
 			"routes/app/support-access",
 			"routes/app/tasks",
 			"routes/app/team",
@@ -366,6 +369,8 @@ describe("a member of one organisation asking for another organisation's address
 		"routes/app/support-access": { intent: "grant", hours: "72" },
 		// A hold a stranger would place on records of another organisation's; none is placed.
 		"routes/app/records": { intent: "place", userId: "u-theirs", reason: "Tribunal claim" },
+		// A site a stranger would add to another organisation; none is added.
+		"routes/app/sites": { intent: "create", name: "Taken over" },
 		// An export of everything a stranger would make of another organisation; none is made.
 		"routes/app/export-everything": { intent: "export" },
 		"routes/app/sign-in-settings": { intent: "add-domain", domain: "acme-works.com" },

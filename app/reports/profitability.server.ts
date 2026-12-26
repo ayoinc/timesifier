@@ -140,7 +140,7 @@ export async function profitabilityReport(request: ReportRequest): Promise<Profi
  * people with overtime in `days`: their contracts, read once, and the
  * calendar of the range, read once when any of them has overtime paid.
  */
-async function overtimeCosts(
+export async function overtimeCosts(
 	scope: OrganisationScope,
 	userIds: readonly string[],
 	days: ReportDays,

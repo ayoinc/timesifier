@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { and, asc, gte, lte, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lte, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { data } from "react-router";
@@ -18,6 +18,8 @@ import { type Access, type TimeScope, timeScopeOf } from "~/organisations/access
 import { accessOf } from "~/organisations/access.server";
 import { type Membership, notFound } from "~/organisations/membership.server";
 import { addressLine, nameOrEmail, shownName } from "~/organisations/people";
+import { NO_SITE_KEY, type SiteChoice } from "~/sites/sites";
+import { everySite } from "~/sites/sites.server";
 import { type Day, dayOf, daysFrom } from "~/time/calendar";
 import { zoneOfMember } from "~/time/zones.server";
 import { hasClients } from "~/workspace/work-model";
@@ -60,7 +62,7 @@ interface ReportChoices {
 	scope: OrganisationScope;
 	/** What the address asks for, its days as typed. */
 	query: ReportQuery;
-	/** The grouping used: by project when Clients is turned off and the address asks for client. */
+	/** The grouping used: by project when Clients is turned off and the address asks for client, or sites are off and it asks for site. */
 	grouping: Grouping;
 	/** The viewer's zone, which the days are counted in (docs/decisions.md entry 26). */
 	zone: string;
@@ -74,6 +76,13 @@ interface ReportChoices {
 	now: number;
 	/** Only the time with this tag, on the entry or on its project (TS-085). */
 	tag?: string;
+	/**
+	 * Every site of the organisation, archived ones too, by name (TS-140); null
+	 * while it works at none, and then nothing of a report reads a site.
+	 */
+	sites?: (SiteChoice & { archived: boolean })[] | null;
+	/** Only the time at this site, or at none (`NO_SITE_KEY`); never set while `sites` is null. */
+	site?: string;
 	/** What the viewer may see and do, for the views that read more than time (TS-068, TS-084). */
 	access: Access;
 	/** Today in the viewer's zone. */
@@ -119,10 +128,21 @@ export async function reportRequest(
 	const zone = await zoneOfMember(membership);
 	const today = dayOf(now, zone);
 	const showClients = hasClients(organisation.workModel);
+	// Sites are read only while the organisation works at them (TS-140): off, the report runs the statements it always has.
+	const sites = organisation.sites ? await everySite(scope) : null;
+	const site = sites ? query.site : undefined;
+	if (site !== undefined && site !== NO_SITE_KEY && !sites?.some(({ id }) => id === site)) {
+		throw notFound();
+	}
 	const report: ReportChoices = {
 		scope,
 		query,
-		grouping: query.group === "client" && !showClients ? "project" : query.group,
+		grouping:
+			(query.group === "client" && !showClients) || (query.group === "site" && !sites)
+				? "project"
+				: query.group,
+		sites,
+		site,
 
 		zone,
 		people: query.person === undefined ? whose : { everyone: false, people: [query.person] },
@@ -203,19 +223,20 @@ type EntryTable = OrganisationScope["timeEntries"] extends ScopedAccessor<infer 
 /**
  * The entries a report holds: those whose stored day is in its days
  * (docs/decisions.md entries 26 and 39), of the people it reads, with its tag
- * when it has one. The pages of its list and export and its sums all read
+ * when it has one, and at its site when it has one (TS-140). The pages of its list and export and its sums all read
  * through this one filter, so they hold the same entries.
  */
 export function entriesIn(
-	request: Pick<ReportRequest, "scope" | "days" | "people" | "tag">,
+	request: Pick<ReportRequest, "scope" | "days" | "people" | "tag" | "site">,
 ): Filter<EntryTable> {
-	const { scope, days, people, tag } = request;
+	const { scope, days, people, tag, site } = request;
 	return (e) =>
 		and(
 			gte(e.spentOn, days.first),
 			lte(e.spentOn, days.last),
 			people.everyone ? undefined : among(e.userId, people.people),
 			tag === undefined ? undefined : taggedWith(scope.organisationId, e.id, e.projectId, tag),
+			site === undefined ? undefined : site === NO_SITE_KEY ? isNull(e.siteId) : eq(e.siteId, site),
 		);
 }
 
@@ -235,7 +256,7 @@ interface PageEnd {
  * offset, and nothing is kept from one page to the next but names.
  */
 export async function* entryPages(
-	request: Pick<ReportRequest, "scope" | "days" | "people" | "tag">,
+	request: Pick<ReportRequest, "scope" | "days" | "people" | "tag" | "site" | "sites">,
 	pageSize = EXPORT_PAGE_SIZE,
 ): AsyncGenerator<ReportEntry[]> {
 	const { scope } = request;
@@ -251,6 +272,7 @@ export async function* entryPages(
 	const clientsById = new Map(clients.map((c) => [c.id, c]));
 	const taskNames = new Map(tasks.map((t) => [t.id, t.name]));
 	const names = new Map<string, string>();
+	const sitesById = request.sites ? new Map(request.sites.map((s) => [s.id, s])) : null;
 
 	let after: PageEnd | undefined;
 	for (;;) {
@@ -294,6 +316,13 @@ export async function* entryPages(
 				task: row.taskId === null ? null : (taskNames.get(row.taskId) ?? null),
 				billable: row.billable,
 				overtime: row.overtime,
+				...(sitesById
+					? {
+							siteId: row.siteId,
+							siteCode: (row.siteId && sitesById.get(row.siteId)?.code) || null,
+							site: (row.siteId && sitesById.get(row.siteId)?.name) || null,
+						}
+					: {}),
 			};
 		});
 		const end = rows.at(-1);

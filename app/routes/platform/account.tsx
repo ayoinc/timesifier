@@ -240,6 +240,12 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 				return declined("That is not the account's address.");
 			}
 			const deleted = await deletePersonAccount(account.id);
+			if (!deleted.ok && "notCancelled" in deleted) {
+				return declined(
+					`The subscription of ${deleted.notCancelled.name}, which ${name} is alone in, could not be cancelled. Nothing was deleted. Try again.`,
+					503,
+				);
+			}
 			if (!deleted.ok) {
 				const names = new Intl.ListFormat("en-GB", { type: "conjunction" }).format(
 					deleted.blocking.map((organisation) => organisation.name),
@@ -596,9 +602,9 @@ export default function Account({ loaderData }: Route.ComponentProps) {
 			>
 				<p>
 					Only when they asked for it. Their name, address, sessions, sign-ins, mail choices and
-					memberships go, with any organisation they are alone in. The organisations' time and
-					expenses stay under “Deleted person”; receipts go unless an issued invoice holds them. It
-					cannot be undone. To confirm, type their address:{" "}
+					memberships go, with any organisation they are alone in, whose subscription is cancelled
+					at once. The organisations' time and expenses stay under “Deleted person”; receipts go
+					unless an issued invoice holds them. It cannot be undone. To confirm, type their address:{" "}
 					<strong className="wrap-anywhere text-on-surface">{account.email}</strong>
 				</p>
 				<TextField

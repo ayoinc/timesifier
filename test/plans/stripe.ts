@@ -45,7 +45,7 @@ interface FakeSession {
 	lookupKey: string;
 	quantity: number;
 	trialEnd: number | null;
-	status: "open" | "complete";
+	status: "open" | "complete" | "expired";
 	subscription: string | null;
 }
 
@@ -129,6 +129,7 @@ export function fakeStripe(): FakeStripe {
 		completeCheckout(sessionId) {
 			const session = stripe.sessions.get(sessionId);
 			if (!session) throw new Error(`No Checkout session ${sessionId}.`);
+			if (session.status !== "open") throw new Error(`Checkout session ${sessionId} is not open.`);
 			const price = stripe.prices[session.lookupKey];
 			const month = 30 * 86_400;
 			const subscription = stripe.subscribe({
@@ -197,6 +198,25 @@ export function fakeStripe(): FakeStripe {
 			});
 			return Response.json({ id, url: `https://checkout.stripe.com/c/pay/${id}` });
 		}
+		if (method === "GET" && path === "/checkout/sessions") {
+			return Response.json({
+				object: "list",
+				has_more: false,
+				data: [...stripe.sessions.values()]
+					.filter(
+						(session) => session.customer === params.customer && session.status === params.status,
+					)
+					.map(({ id }) => ({ id, object: "checkout.session" })),
+			});
+		}
+		const expired = /^\/checkout\/sessions\/([^/]+)\/expire$/.exec(path);
+		if (method === "POST" && expired) {
+			const found = stripe.sessions.get(expired[1] ?? "");
+			if (!found) return refusal(404, "resource_missing");
+			if (found.status !== "open") return refusal(400, "checkout_session_not_open");
+			found.status = "expired";
+			return Response.json({ id: found.id, object: "checkout.session", status: "expired" });
+		}
 		const session = /^\/checkout\/sessions\/([^/]+)$/.exec(path);
 		if (method === "GET" && session) {
 			const found = stripe.sessions.get(session[1] ?? "");
@@ -212,10 +232,30 @@ export function fakeStripe(): FakeStripe {
 				subscription: subscription ? subscriptionBody(subscription) : null,
 			});
 		}
+		// Without a status Stripe lists the customer's subscriptions that are not cancelled.
+		if (method === "GET" && path === "/subscriptions") {
+			return Response.json({
+				object: "list",
+				has_more: false,
+				data: [...stripe.subscriptions.values()]
+					.filter(
+						(subscription) =>
+							subscription.customer === params.customer && subscription.status !== "canceled",
+					)
+					.map(subscriptionBody),
+			});
+		}
 		const one = /^\/subscriptions\/([^/]+)$/.exec(path);
 		if (one) {
 			const found = stripe.subscriptions.get(one[1] ?? "");
 			if (!found) return refusal(404, "resource_missing");
+			// Cancelled now: Stripe makes no invoice unless it is asked for one.
+			if (method === "DELETE") {
+				found.status = "canceled";
+				found.cancelAt = null;
+				found.cancelAtPeriodEnd = false;
+				return Response.json(subscriptionBody(found));
+			}
 			if (method === "POST") found.quantity = Number(params["items[0][quantity]"]);
 			return Response.json(subscriptionBody(found));
 		}
@@ -249,9 +289,9 @@ export function fakeStripe(): FakeStripe {
 		const url = new URL(request.url);
 		const path = url.pathname.slice("/v1".length);
 		const params = Object.fromEntries(
-			request.method === "GET"
-				? url.searchParams
-				: new URLSearchParams(new TextDecoder().decode(await request.arrayBuffer())),
+			request.method === "POST"
+				? new URLSearchParams(new TextDecoder().decode(await request.arrayBuffer()))
+				: url.searchParams,
 		);
 		stripe.requests.push({
 			method: request.method,

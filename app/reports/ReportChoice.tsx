@@ -4,6 +4,7 @@ import { FilterBar, useApplyFilters } from "~/components/FilterBar";
 import { Select } from "~/components/Select";
 import { TextField } from "~/components/TextField";
 import { useTerms } from "~/routes/app/useOrganisation";
+import { ANY_SITE, NO_SITE, NO_SITE_KEY } from "~/sites/sites";
 import { inTerms } from "~/workspace/work-model";
 
 import {
@@ -27,6 +28,8 @@ export interface ChosenReport {
 	person: string;
 	/** The tag the time is filtered by, or `ANY_TAG` (TS-085). */
 	tag: string;
+	/** The site the time is filtered by, `NO_SITE_KEY` or `ANY_SITE` (TS-140); left out by a view without the filter. */
+	site?: string;
 }
 
 /** A tag the report may be filtered by. */
@@ -52,6 +55,11 @@ export interface ReportChoiceProps {
 	problem: RangeProblem | null;
 	/** The tags the time may be filtered by; none for a view without the filter (TS-085). */
 	tags?: readonly TagChoice[];
+	/**
+	 * The sites the time may be filtered by (TS-140); none for a view without
+	 * the filter, and for every view while the organisation works at no site.
+	 */
+	sites?: readonly { id: string; name: string }[];
 }
 
 /** A date field's value once a whole date is in it. */
@@ -68,7 +76,8 @@ const FIELD = "min-w-0 grow basis-44";
  * link (TS-014a). Every view of Reports and Dashboards uses them: a range,
  * the grouping where the view has one, the person where the viewer may
  * see more than their own time, and the tag where the view filters by it
- * (TS-085). Range, Group by, Person and Tag apply as soon as they change;
+ * (TS-085), and the site while the organisation works at sites (TS-140).
+ * Range, Group by, Person, Tag and Site apply as soon as they change;
  * the days of a custom range apply once both hold a whole date,
  * or on Enter (TS-091, W15 and W28).
  */
@@ -91,6 +100,7 @@ function ReportFields({
 	range: shown,
 	problem,
 	tags = [],
+	sites = [],
 }: ReportChoiceProps) {
 	const apply = useApplyFilters();
 	// "Project" in the organisation's own word under internal work (TS-115a).
@@ -105,6 +115,8 @@ function ReportFields({
 	const [group, setGroup] = useState<Grouping>(query.group);
 	const [person, setPerson] = useState(query.person);
 	const [tag, setTag] = useState(query.tag);
+	const chosenSite = query.site ?? ANY_SITE;
+	const [site, setSite] = useState(chosenSite);
 	const [from, setFrom] = useState(query.from);
 	const [to, setTo] = useState(query.to);
 	// The address changed (applied, Back, a step): show what it holds.
@@ -113,9 +125,10 @@ function ReportFields({
 		setGroup(query.group);
 		setPerson(query.person);
 		setTag(query.tag);
+		setSite(chosenSite);
 		setFrom(query.from);
 		setTo(query.to);
-	}, [query.range, query.group, query.person, query.tag, query.from, query.to]);
+	}, [query.range, query.group, query.person, query.tag, chosenSite, query.from, query.to]);
 
 	// A week or a month the stepper moved to is offered while it is shown, by its days.
 	const stepped = (id: Range) => id === "week" || id === "month";
@@ -234,6 +247,24 @@ function ReportFields({
 						value={tag}
 						onChange={(id) => {
 							setTag(id ?? ANY_TAG);
+							applySoon();
+						}}
+					/>
+				</div>
+			)}
+			{sites.length > 0 && (
+				<div className={FIELD}>
+					<Select
+						label="Site"
+						name="site"
+						options={[
+							{ id: ANY_SITE, label: "Any site" },
+							...sites.map(({ id, name }) => ({ id, label: name })),
+							{ id: NO_SITE_KEY, label: NO_SITE },
+						]}
+						value={site}
+						onChange={(id) => {
+							setSite(id ?? ANY_SITE);
 							applySoon();
 						}}
 					/>

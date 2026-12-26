@@ -2,6 +2,7 @@ import { createContext } from "react";
 
 import type { TeamChoices } from "~/projects/teams";
 import type { WorkPackageChoice } from "~/projects/work-packages";
+import type { SiteChoice } from "~/sites/sites";
 import type { TagChoice } from "~/tags/tags";
 import type { Day } from "~/time/calendar";
 
@@ -29,8 +30,19 @@ export interface TrackChoices {
 	/** The task, work package and tags of each entry the view shows, by entry id. */
 	entries: Record<
 		string,
-		{ taskId: string | null; workPackageId: string | null; tagIds: string[] }
+		{
+			taskId: string | null;
+			workPackageId: string | null;
+			tagIds: string[];
+			siteId?: string | null;
+		}
 	>;
+	/**
+	 * The active sites of each project that has two or more (TS-140), by
+	 * project id, by name: the projects an entry's site is asked for. Left
+	 * out while the organisation works at no site, and no picker is drawn.
+	 */
+	sites?: Record<string, SiteChoice[]>;
 	/** The person's recent projects, most recent first, archived ones left out: the head of the project picker. */
 	recent: string[];
 	/** The projects the person pinned, in the order they pinned them: first in the project picker (TS-122, S2-09). */
