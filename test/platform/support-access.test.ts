@@ -134,7 +134,9 @@ describe("Workspace settings for an admin", () => {
 	it("shows the plan but not the owners' pages", async () => {
 		const admin = await memberOfAcme("admin", "admin@example.com");
 		const page = await pageBody(await open(SETTINGS, admin));
-		expect(textOf(page)).toContain("Plans are set by Timesifier. Ask us for more seats.");
+		expect(textOf(page)).toContain("An owner chooses the plan and its seats, and pays for them.");
+		// Paying is the owners' alone (TS-160): an admin is shown no button for it.
+		expect(textOf(page)).not.toContain("Choose a plan");
 		expect(page).not.toContain(`href="${SUPPORT}"`);
 		expect(page).not.toContain('href="/app/acme/settings/wellbeing"');
 	});

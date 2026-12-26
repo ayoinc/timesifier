@@ -97,6 +97,15 @@ export const OUTSIDE_LINKS = {
 		href: "https://policies.google.com/privacy",
 		reason: "What Google does with what it holds in Gmail, the company's mailbox among it.",
 	},
+	stripeDpa: {
+		href: "https://stripe.com/gb/legal/dpa",
+		reason:
+			"The terms on which Stripe, which takes the payment for a plan, processes what it is given (TS-160).",
+	},
+	stripeSubprocessors: {
+		href: "https://stripe.com/legal/service-providers",
+		reason: "Whom Stripe in turn has process that data: its list, not a copy of it.",
+	},
 	icoRegister: {
 		href: "https://ico.org.uk/ESDWebPages/Search",
 		reason:

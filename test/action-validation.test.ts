@@ -8,6 +8,7 @@ import { unsubscribePath } from "~/platform/mail.server";
 import { captureEmail, signIn } from "./auth/harness";
 import { freshDatabase } from "./db/database";
 import { createOrganisation, invite } from "./organisations/harness";
+import { stripeSignature } from "./plans/stripe";
 import { platformOwner } from "./platform/harness";
 
 /**
@@ -240,6 +241,23 @@ const malformedInput: Record<string, () => Request | Promise<Request>> = {
 				time: "2026-11-23T07:00:00.000Z",
 			}),
 		}),
+	// Stripe's webhook (TS-160): signed as Stripe signs, with the endpoint's
+	// secret, so only the input is wrong. It names no kind of event and no object.
+	"routes/api.stripe.webhook": async () => {
+		const body = JSON.stringify({ id: "evt_1" });
+		return new Request("https://timesifier.example/api/stripe/webhook", {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"Stripe-Signature": await stripeSignature(
+					body,
+					String(env.STRIPE_WEBHOOK_SECRET),
+					Date.now(),
+				),
+			},
+			body,
+		});
+	},
 	"routes/unsubscribe": async () => {
 		await freshDatabase();
 		const { user } = await signIn(captureEmail(), "ada@example.com");

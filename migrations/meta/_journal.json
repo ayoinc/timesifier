@@ -365,6 +365,20 @@
 			"when": 1796082559490,
 			"tag": "0052_work_requests_outlive_membership",
 			"breakpoints": true
+		},
+		{
+			"idx": 52,
+			"version": "6",
+			"when": 1798196728302,
+			"tag": "0053_payment",
+			"breakpoints": true
+		},
+		{
+			"idx": 53,
+			"version": "6",
+			"when": 1798201544004,
+			"tag": "0054_payment_notice_sent",
+			"breakpoints": true
 		}
 	]
 }

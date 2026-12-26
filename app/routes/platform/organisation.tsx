@@ -8,10 +8,11 @@ import { Radio, RadioGroup } from "~/components/Radio";
 import { Select } from "~/components/Select";
 import { TextField } from "~/components/TextField";
 import { platformData } from "~/db";
+import { paymentOpen } from "~/lib/deployment";
 import { parseRequest } from "~/lib/validate";
 import { declined, done } from "~/organisations/outcome.server";
 import { nameOrEmail } from "~/organisations/people";
-import { MAX_SEATS, PLAN_DETAILS, PLANS, TRIAL_DAYS } from "~/plans/plans";
+import { MAX_SEATS, PLAN_DETAILS, PLANS, subscriptionInForce, TRIAL_DAYS } from "~/plans/plans";
 import { planStanding } from "~/plans/plans.server";
 import {
 	CONSOLE_ZONE,
@@ -36,9 +37,16 @@ import { EventLedger, ReasonField } from "./ConsoleParts";
 
 // One organisation in the platform console (TS-099): what the console may
 // know of it (its plan, seats, owners by name, counts and last activity),
-// whether its owners have granted support access, and what the console has
-// done to it. Its one tool sets the plan, the seats and any trial, with a
-// reason that goes into the platform log.
+// what it holds at Stripe (TS-160: its customer, its subscription's status
+// and when that renews), whether its owners have granted support access, and
+// what the console has done to it. Its one tool sets the plan, the seats and
+// any trial, with a reason that goes into the platform log. It cannot change
+// a plan that is paid for: that is what Stripe says, and only the
+// organisation's owners change it.
+
+/** The refusal of a change to a plan that is paid for. */
+const PAID_PLAN =
+	"This organisation pays for its plan, so the plan and its seats are what Stripe says. Its owners change them in Workspace settings; the console cannot.";
 
 const DAY_MS = 86_400_000;
 
@@ -92,6 +100,19 @@ export async function loader({ params }: Route.LoaderArgs) {
 			// The seats the row sets, when it sets a number of its own rather than the plan's.
 			ownSeats: row.seats,
 		},
+		/** Whether paying for a plan is open here: while it is closed the section says nothing is paid yet. */
+		paymentOpen: paymentOpen(env),
+		/** What it holds at Stripe; null for an organisation that has never gone to pay. */
+		payment: row.stripeCustomerId
+			? {
+					customer: row.stripeCustomerId,
+					subscription: row.stripeSubscriptionId,
+					status: row.subscriptionStatus,
+					paid: subscriptionInForce(row.subscriptionStatus),
+					renews: row.subscriptionRenewsAt ? consoleDay(row.subscriptionRenewsAt) : null,
+					ends: row.subscriptionCancelAt ? consoleDay(row.subscriptionCancelAt) : null,
+				}
+			: null,
 		support: grant ? { endsAt: consoleMoment(grant.expiresAt) } : null,
 		events,
 	};
@@ -139,12 +160,19 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 		}
 	}
 
+	const [row] = await platformData.platformOrganisations(env.DB, {
+		ids: [organisationId],
+		limit: 1,
+	});
+	if (!row) throw notFound();
+	if (subscriptionInForce(row.subscriptionStatus)) return declined(PAID_PLAN, 409);
 	const changed = await platformData.setOrganisationPlan(env.DB, organisationId, {
 		plan: input.plan,
 		seats: input.seats ?? null,
 		trialEndsAt,
 	});
-	if (!changed) throw notFound();
+	// It began to pay between the two statements: the plan is Stripe's now.
+	if (!changed) return declined(PAID_PLAN, 409);
 	await platformData.recordPlatformEvent(env.DB, {
 		actorId: user.id,
 		action: "organisation.plan_changed",
@@ -168,7 +196,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 }
 
 export default function Organisation({ loaderData }: Route.ComponentProps) {
-	const { organisation, owners, plan, support, events } = loaderData;
+	const { organisation, owners, plan, payment, paymentOpen: open, support, events } = loaderData;
 	const [changing, setChanging] = useState(false);
 	const [said, setSaid] = useState<string | null>(null);
 	const [trial, setTrial] = useState<(typeof TRIALS)[number]>(plan.trialEnds ? "until" : "none");
@@ -196,7 +224,13 @@ export default function Organisation({ loaderData }: Route.ComponentProps) {
 			<Section
 				id="plan"
 				heading="Plan"
-				lead="Nothing is paid yet: the plan, its seats and any trial are set here."
+				lead={
+					payment?.paid
+						? "It pays for its plan: the plan and its seats are what Stripe says, and are not set here."
+						: open
+							? "It does not pay for a plan: the plan, its seats and any trial are set here."
+							: "Nothing is paid yet: the plan, its seats and any trial are set here."
+				}
 			>
 				<Ledger
 					heading={plan.label}
@@ -211,16 +245,42 @@ export default function Organisation({ loaderData }: Route.ComponentProps) {
 						{plan.trialEnded && (
 							<LedgerRow
 								title="Trial ended"
-								detail="Its trial has ended, so it is on Free until a plan is set here."
+								detail={
+									open
+										? "Its trial has ended, so it is on Free until it pays or a plan is set here."
+										: "Its trial has ended, so it is on Free until a plan is set here."
+								}
 							/>
+						)}
+						{payment && (
+							<>
+								<LedgerRow
+									title="Stripe customer"
+									value={<span className="wrap-anywhere">{payment.customer}</span>}
+								/>
+								<LedgerRow
+									title="Subscription"
+									detail={payment.subscription ?? undefined}
+									value={payment.status ?? "None"}
+								/>
+								{payment.paid && (
+									<LedgerRow
+										title={payment.ends ? "Ends" : "Renews"}
+										detail={payment.ends ? "Its owners have cancelled it." : undefined}
+										value={payment.ends ?? payment.renews ?? ""}
+									/>
+								)}
+							</>
 						)}
 					</LedgerRows>
 				</Ledger>
-				<div className="mt-4">
-					<Button variant="outlined" onPress={() => setChanging(true)}>
-						Change the plan
-					</Button>
-				</div>
+				{!payment?.paid && (
+					<div className="mt-4">
+						<Button variant="outlined" onPress={() => setChanging(true)}>
+							Change the plan
+						</Button>
+					</div>
+				)}
 			</Section>
 
 			<Section id="owners" heading="Owners" lead="The people to talk to about this organisation.">

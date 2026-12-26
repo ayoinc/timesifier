@@ -281,6 +281,7 @@ const NOUNS: Record<string, string> = {
 	public_holiday: "public holiday",
 	organisation: "the organisation's settings",
 	dpa: "the data processing agreement",
+	plan: "the plan",
 	sign_in_policy: "the sign-in policy",
 	organisation_domain: "domain",
 	organisation_export: "an export of everything",
@@ -356,6 +357,9 @@ const FIELD_LABELS: Record<string, string> = {
 	kind: "Kind",
 	minutesPerDay: "Hours a day",
 	dpaVersion: "Version",
+	plan: "Plan",
+	seats: "Seats",
+	subscriptionStatus: "Subscription at Stripe",
 	signInPolicy: "Sign-in",
 	signInTenant: "Workspace domain or Microsoft tenant",
 	selfJoin: "People at the domain may join on their own",
@@ -615,6 +619,7 @@ function whatOf(r: RecordRow, names: Names): string {
 		return `${verb} ${what}`;
 	}
 	if (action === "dpa.accepted") return "Accepted the data processing agreement";
+	if (action === "plan.changed") return "Changed the plan";
 	if (action === "membership.joined" && r.ownerId) {
 		return `${names.people.get(r.ownerId) ?? "A former member"} joined by their verified domain`;
 	}

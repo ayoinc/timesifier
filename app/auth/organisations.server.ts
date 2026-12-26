@@ -38,15 +38,15 @@ import { drizzle } from "drizzle-orm/d1";
 import * as z from "zod";
 import { deleteOrganisationLogos } from "~/brand/organisation-brand.server";
 import { getPlatformBrand } from "~/brand/platform-brand.server";
-import { organisationScope, organisations } from "~/db";
+import { organisationScope, organisations, paymentData, platformData } from "~/db";
 import { addUsualCategories } from "~/expenses/categories.server";
 import { termsOf } from "~/expenses/expenses.server";
 import { deleteOrganisationReceipts } from "~/expenses/receipts.server";
 import { deleteOrganisationExports } from "~/exports/job.server";
-import { DPA_VERSION } from "~/landing/trust";
 import { inBackground } from "~/lib/background.server";
+import { paymentOpen } from "~/lib/deployment";
 import { applyInvitationPlan } from "~/onboarding/onboarding.server";
-import { acceptDpa } from "~/organisations/dpa.server";
+import { acceptDpa, dpaVersionInForce } from "~/organisations/dpa.server";
 import {
 	COMPANY_SIGN_IN_REQUIRED,
 	DPA_NOT_ACCEPTED,
@@ -56,7 +56,7 @@ import {
 import { accessControl, InvitedRole, Role, roles } from "~/organisations/roles";
 import { admits, policyOf, type SessionMethod } from "~/organisations/sign-in-policy";
 import { availableSlug, slugFromName, slugSearchPrefix } from "~/organisations/slug";
-import { SEATS_FULL } from "~/plans/plans";
+import { seatsFull, TRIAL_DAYS, TRIAL_PLAN } from "~/plans/plans";
 import { seatForOneMore } from "~/plans/plans.server";
 import {
 	applyWaitingAssignments,
@@ -324,7 +324,7 @@ const ENDPOINTS: Record<string, Endpoint> = {
 			);
 			// The owner accepts the agreement in creating the organisation: the page
 			// names the version it showed, and an older one is not this one.
-			if (dpaVersion !== DPA_VERSION.date) {
+			if (dpaVersion !== dpaVersionInForce()) {
 				throw new APIError("BAD_REQUEST", {
 					code: DPA_NOT_ACCEPTED,
 					message:
@@ -474,8 +474,24 @@ export function organisationPlugins() {
 				// adds them, and the Activity log says so. The person who created it
 				// accepted the data processing agreement for it, as the gate checked
 				// (TS-105): the organisation keeps that, and the Activity log says so too.
+				// Where paying for a plan is open it starts on a trial of `TRIAL_PLAN`,
+				// with no card asked for (TS-160, decision 93); when the trial ends
+				// without a paid plan it is on Free. Where it is closed there is no
+				// trial, and the organisation is one that was there before payment
+				// opened: its owners are told when it opens, as migration 0053 marked
+				// the organisations of its day.
 				async afterCreateOrganization({ organization, user }) {
-					await acceptDpa(organization.id, user.id, new Date(clock.now()));
+					const now = new Date(clock.now());
+					if (paymentOpen(env)) {
+						await platformData.setOrganisationPlan(env.DB, organization.id, {
+							plan: TRIAL_PLAN,
+							seats: null,
+							trialEndsAt: new Date(now.getTime() + TRIAL_DAYS * 86_400_000),
+						});
+					} else {
+						await paymentData.markThereBeforePayment(env.DB, organization.id, now);
+					}
+					await acceptDpa(organization.id, user.id, now);
 					const { currency } = await termsOf(organization.id);
 					await addUsualCategories(
 						organisationScope(env.DB, organization.id),
@@ -492,7 +508,10 @@ export function organisationPlugins() {
 				async beforeCreateInvitation({ inviter, organization }) {
 					// The plan's seats come first (TS-099): a refusal there uses up nothing.
 					if (!(await seatForOneMore(organization.id, new Date(clock.now())))) {
-						throw new APIError("FORBIDDEN", { code: "SEATS_FULL", message: SEATS_FULL });
+						throw new APIError("FORBIDDEN", {
+							code: "SEATS_FULL",
+							message: seatsFull(paymentOpen(env)),
+						});
 					}
 					if (!(await takeOne(env.DB, invitationsKey(inviter.id), INVITATIONS_PER_SENDER))) {
 						throw new APIError("TOO_MANY_REQUESTS", {

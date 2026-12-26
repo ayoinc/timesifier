@@ -1,4 +1,7 @@
+import { env } from "cloudflare:workers";
 import { data } from "react-router";
+
+import { paymentOpen } from "~/lib/deployment";
 import type { Refusal } from "./api.server";
 import { notFound } from "./membership.server";
 import { type Outcome, sentenceFor } from "./problems";
@@ -18,7 +21,10 @@ export function refused(refusal: Refusal, words: Record<string, string> = {}) {
 	// The one endpoint that answers 401 to a member means what the others mean by
 	// 403. A fault of the server's own is passed on as one.
 	const status = refusal.status === 401 ? 403 : refusal.status;
-	return data<Outcome>({ ok: false, problem: own ?? sentenceFor(refusal) }, { status });
+	return data<Outcome>(
+		{ ok: false, problem: own ?? sentenceFor(refusal, paymentOpen(env)) },
+		{ status },
+	);
 }
 
 /** The same answer for something the page itself will not do, such as a confirmation that does not match. */

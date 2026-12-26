@@ -16,13 +16,15 @@ import {
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendEmail } from "~/auth/email.server";
+import { paymentData } from "~/db";
 import { handleError } from "~/entry.server";
 import { runBillingSchedule } from "~/invoices/schedule.server";
 import worker from "../workers/app";
 import { HOURLY } from "../workers/scheduled";
 import { captureEmail, type Mailbox, ORIGIN, signIn } from "./auth/harness";
 import { freshDatabase } from "./db/database";
-import { createOrganisation } from "./organisations/harness";
+import { createOrganisation, value } from "./organisations/harness";
+import { deliver, stripeEvent } from "./plans/stripe";
 
 vi.mock("~/invoices/schedule.server", { spy: true });
 
@@ -183,6 +185,54 @@ describe("the lines the monitors count", () => {
 
 		expect(lines).toEqual(["scheduled: billing failed: DrizzleQueryError"]);
 		expectNothingPersonal(lines, personal);
+	});
+
+	it("webhook: a Stripe event that could not be handled is written once, as the event's kind and the error's name", async () => {
+		const { user, organisation, token } = await ada();
+		const personal = [
+			EMAIL,
+			"ada.lovelace",
+			NAME,
+			"Lovelace",
+			ORGANISATION,
+			organisation.slug,
+			organisation.id,
+			user.id,
+			DESCRIPTION,
+			token,
+			"cus_of_lovelace",
+			"sub_of_lovelace",
+			"evt_of_lovelace",
+			"Failed query",
+			"params:",
+		];
+		// The database refuses the statement that finds whose customer it is.
+		vi.spyOn(paymentData, "paymentOfCustomer").mockRejectedValue(
+			failure(personal, { name: "DrizzleQueryError" }),
+		);
+		const lines = logLines();
+
+		// Stripe's event names the customer, and may carry anything else of theirs.
+		const response = await deliver(
+			stripeEvent(
+				"customer.subscription.updated",
+				{
+					id: "sub_of_lovelace",
+					customer: "cus_of_lovelace",
+					customer_email: EMAIL,
+					customer_name: NAME,
+					metadata: { organisation_id: organisation.id, organisation: ORGANISATION },
+				},
+				"evt_of_lovelace",
+			),
+		);
+
+		expect(response.status).toBe(500);
+		expect(lines).toEqual([
+			"webhook: stripe customer.subscription.updated failed: DrizzleQueryError",
+		]);
+		expectNothingPersonal(lines, personal);
+		expect(await value("select count(*) from stripe_events")).toBe(0);
 	});
 
 	it("email: a message that was not sent is written once, as the service's code or none", async () => {

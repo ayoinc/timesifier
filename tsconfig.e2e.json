@@ -20,7 +20,8 @@
 		"app/browser-errors/report.ts",
 		"app/notifications/kinds.ts",
 		"app/notifications/paths.ts",
-		"app/compliance/paths.ts"
+		"app/compliance/paths.ts",
+		"app/plans/plans.ts"
 	],
 	"compilerOptions": {
 		"composite": true,

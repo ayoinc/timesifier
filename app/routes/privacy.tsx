@@ -31,10 +31,10 @@ import {
 } from "~/landing/Site";
 import { IcoRegistration, R2_HOLDS, TIME_TRAVEL_DAYS } from "~/landing/trust";
 import { WhoSeesWhat } from "~/landing/WhoSees";
-
-import { setting } from "~/lib/deployment";
+import { paymentOpen, setting } from "~/lib/deployment";
 import { NOTIFICATION_RETENTION_DAYS } from "~/notifications/kinds";
 import { UNVERIFY_AFTER_DAYS, WARN_AFTER_DAYS } from "~/organisations/domains.server";
+import { CHARGES_VAT, STRIPE_EVENT_KEEP_DAYS } from "~/plans/plans";
 import { DAILY_MAIL_CAP, MAIL_BATCH, SIGN_IN_DAYS } from "~/platform/limits";
 
 import type { Route } from "./+types/privacy";
@@ -71,6 +71,8 @@ export function loader({ request }: Route.LoaderArgs) {
 		sender: setting(env, "EMAIL_FROM") ?? null,
 		/** The providers this deployment offers to sign in with; none on a preview. */
 		providers: configuredProviders(env),
+		/** Whether paying for a plan is open here: the notice speaks of Stripe only where it is. */
+		paymentOpen: paymentOpen(env),
 		facts: {
 			notificationDays: NOTIFICATION_RETENTION_DAYS,
 			webhookSwitchOff: SWITCH_OFF_AFTER,
@@ -83,8 +85,14 @@ export function loader({ request }: Route.LoaderArgs) {
 	};
 }
 
-/** This version of the notice. */
-const VERSION = { date: "2026-11-30", inWords: "30 November 2026" };
+/** This version of the notice, which speaks of payment and Stripe (TS-160): the one in force where paying for a plan is open. */
+const VERSION = { date: "2026-12-25", inWords: "25 December 2026" };
+
+/** The version before it, in force where paying for a plan is closed. */
+const VERSION_BEFORE_PAYMENT = { date: "2026-11-30", inWords: "30 November 2026" };
+
+/** The row of "What is stored" that is only there where paying for a plan is open. */
+const PAYMENT_TERM: StoredTerm = "Payment for a plan";
 
 const INVITATION_DAYS = INVITATION_LIFETIME_SECONDS / (24 * 60 * 60);
 
@@ -109,7 +117,7 @@ const EVENTS = Object.values(EVENT_LABELS)
 	.join("");
 
 export default function Privacy({
-	loaderData: { host, operator, ico, sender, providers, facts },
+	loaderData: { host, operator, ico, sender, providers, facts, paymentOpen: open },
 }: Route.ComponentProps) {
 	/** What each row of "What is stored" says. Every row of `STORED` has its words here. */
 	const stored: Record<StoredTerm, ReactNode> = {
@@ -328,6 +336,17 @@ export default function Privacy({
 				open it, never the code itself, and when it was proved.
 			</>
 		),
+		"Payment for a plan": (
+			<>
+				For an organisation whose owner has gone to pay for a plan: the identifiers Stripe gives its
+				customer and its subscription, how that subscription stands, how often it is billed, and
+				when it renews or ends, all kept with the organisation. No card number, bank detail or
+				billing address reaches Timesifier: an owner gives those to Stripe on Stripe's own pages.
+				And the identifier and kind of each event Stripe sends about a subscription, so that one
+				sent twice is acted on once: nothing else of the event, and each is deleted after{" "}
+				{STRIPE_EVENT_KEEP_DAYS} days.
+			</>
+		),
 		"Support access": (
 			<>
 				Each time an owner of the organisation grants Timesifier support access: who granted it,
@@ -365,7 +384,7 @@ export default function Privacy({
 		<Document
 			path={PRIVACY_PATH}
 			title="Privacy notice"
-			version={VERSION}
+			version={open ? VERSION : VERSION_BEFORE_PAYMENT}
 			lead="What Timesifier stores about you and your organisation's work, who can see it, where and how long it is kept, who else handles it, and how to have it exported or deleted. It changes as the product does, and its date with it."
 			operator={operator}
 		>
@@ -407,11 +426,13 @@ export default function Privacy({
 					<div key={heading} className="flex flex-col gap-4">
 						<h3 className="mt-4 text-title-large">{heading}</h3>
 						<Rows>
-							{rows.map(({ term }) => (
-								<Row key={term} term={term}>
-									{stored[term]}
-								</Row>
-							))}
+							{rows
+								.filter(({ term }) => open || term !== PAYMENT_TERM)
+								.map(({ term }) => (
+									<Row key={term} term={term}>
+										{stored[term]}
+									</Row>
+								))}
 						</Rows>
 					</div>
 				))}
@@ -444,6 +465,19 @@ export default function Privacy({
 					Cloudflare, for everything the application does. Every service Timesifier runs on is
 					Cloudflare’s. Cloudflare, Inc. is a company in the United States.
 				</p>
+				{open && (
+					<p>
+						Stripe, for payment, and only for an organisation whose owner goes to pay for a plan.
+						Timesifier gives Stripe the organisation's name and its identifier here, the plan chosen
+						and the number of people paid for. The owner gives Stripe, on Stripe's own pages, their
+						name, their email address, their card and their billing address
+						{CHARGES_VAT ? ", and any VAT number" : ""}; Timesifier never receives the card or the
+						billing address. Stripe takes the payment{CHARGES_VAT ? " and works out the VAT" : ""}{" "}
+						under its data processing agreement with the company. Stripe Payments Europe, Limited is
+						a company in Ireland and Stripe Payments UK Ltd one in the United Kingdom; their group
+						may handle what they are given in the United States.
+					</p>
+				)}
 				<p>
 					Mail sent to {PRIVACY_EMAIL}, {SECURITY_EMAIL}, {HELLO_EMAIL} or any other address at{" "}
 					{MAIL_DOMAIN} is received by Cloudflare, which forwards it to the company's mailbox at

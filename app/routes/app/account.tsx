@@ -23,6 +23,7 @@ import {
 import { calendarFeedsPath } from "~/integrations/paths";
 import { PRIVACY_EMAIL } from "~/landing/Site";
 import { leaveYearSettingsOf } from "~/leave/entitlement.server";
+import { paymentOpen } from "~/lib/deployment";
 import { parseRequest } from "~/lib/validate";
 import {
 	KIND_WORDS,
@@ -134,9 +135,11 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		/** Which kinds of mail from Timesifier the person takes (TS-099). */
 		mail: mail ?? { newsletter: false, announcements: false },
 		/** Each kind of notification that can reach them, and whether its email is on (TS-049). */
-		notifications: NOTIFICATION_KINDS.filter((kind) => reaches[KIND_WORDS[kind].audience]).map(
-			(kind) => ({ kind, email: choices.get(kind) ?? true }),
-		),
+		// "Paying for a plan" is a kind only where paying for a plan is open (TS-160).
+		notifications: NOTIFICATION_KINDS.filter(
+			(kind) =>
+				reaches[KIND_WORDS[kind].audience] && (kind !== "payment-opened" || paymentOpen(env)),
+		).map((kind) => ({ kind, email: choices.get(kind) ?? true })),
 	};
 }
 

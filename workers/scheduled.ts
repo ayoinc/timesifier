@@ -1,7 +1,7 @@
 import { deleteExpiredActivity } from "~/activity/activity.server";
 import { deleteExpiredRecords } from "~/compliance/keeping.server";
 import { deleteExpiredContracts } from "~/contracts/contracts.server";
-import { platformData } from "~/db";
+import { paymentData, platformData } from "~/db";
 import { advanceExports, deleteExpiredExports } from "~/exports/job.server";
 import { dispatchWebhooks } from "~/integrations/webhooks.server";
 import { runBillingSchedule } from "~/invoices/schedule.server";
@@ -13,6 +13,7 @@ import { sendWaitingNotifications } from "~/notifications/mail.server";
 import { runReminders } from "~/notifications/reminders.server";
 import { sendWaitingInvitations } from "~/onboarding/onboarding.server";
 import { recheckDomains } from "~/organisations/domains.server";
+import { sendPaymentNotices } from "~/plans/notice.server";
 import { MAIL_BATCH } from "~/platform/limits";
 import { sendWaitingMail } from "~/platform/mail.server";
 import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
@@ -32,7 +33,10 @@ import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
  * - Every hour: auto-lock (TS-065), then the lock date reaching the days that
  *   have ended since (D7: timers on them stopped, weeks auto-submitted); recurring invoices that are due are issued
  *   and overdue invoices are reminded (TS-074, TS-078). Exports of everything
- *   7 days old are deleted, file and row (TS-126). Then the reminders of
+ *   7 days old are deleted, file and row (TS-126). The owners of organisations
+ *   that were there before payment opened are told of it, once (TS-160,
+ *   decision 94), and only where paying for a plan is open (`PAYMENT_OPEN`):
+ *   while it is closed the duty tells nobody. Then the reminders of
  *   running timers, the deadline and weeks waiting (TS-049): the hour's pass
  *   starts here, after the duties before it.
  * - Every day at 03:17 UTC: rows past their retention are deleted: activity
@@ -44,7 +48,8 @@ import { deleteLapsedAssignments } from "~/setup-import/setup-import.server";
  *   expired unused is recorded in the activity log, once (TS-098c, decision 83).
  *   Every organisation's domains are looked up again (TS-104): the owners
  *   are told once after 7 days without the record, and the domain is
- *   unverified after 14.
+ *   unverified after 14. The ids of Stripe's events are deleted after 30 days
+ *   (TS-160).
  *
  * The reminders make at most `REMINDER_QUERIES_PER_RUN` of the 1,000 queries
  * one invocation may make, and go last in theirs (decision 69).
@@ -135,6 +140,7 @@ export async function scheduled(controller: ScheduledController, env: Env): Prom
 			lockReach: () => runLockReach(now),
 			billing: () => runBillingSchedule(now),
 			expiredExports: () => deleteExpiredExports(new Date(now)),
+			paymentNotices: () => sendPaymentNotices(new Date(now)),
 			reminders: () => runReminders(now),
 		});
 	}
@@ -148,6 +154,7 @@ export async function scheduled(controller: ScheduledController, env: Env): Prom
 			lapsedAssignments: () => deleteLapsedAssignments(env.DB, new Date(now)),
 			toilExpiries: () => recordToilExpiries(env.DB, new Date(now)),
 			domains: () => recheckDomains(new Date(now)),
+			stripeEvents: () => paymentData.deleteOldStripeEvents(env.DB, new Date(now)),
 		});
 	}
 }

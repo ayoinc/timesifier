@@ -70,6 +70,6 @@ describe("the sentence for a refusal", () => {
 			"Something went wrong. Nothing was changed. Try again.",
 		],
 	])("%s", (_case, refusal, sentence) => {
-		expect(sentenceFor(refusal)).toBe(sentence);
+		expect(sentenceFor(refusal, true)).toBe(sentence);
 	});
 });
