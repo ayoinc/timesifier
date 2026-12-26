@@ -137,6 +137,8 @@ describe("the list of an organisation's routes", () => {
 				"/app/acme/team/members",
 				// Team › Allocation, which delivery and account managers open too (TS-116).
 				"/app/acme/team/allocation",
+				// Team › Calendar (TS-041).
+				"/app/acme/team/calendar",
 				// A person's contract, beside their Week (TS-098a).
 				"/app/acme/team/people/x/contract",
 				// The Give and Change sheets' balance preview, read beside it.
