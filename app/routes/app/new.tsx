@@ -22,6 +22,7 @@ import { APP_PATH, organisationPath, WELCOME_PARAM } from "~/shell/destinations"
 import { TEXT_LINK } from "~/shell/links";
 import { PageHeading, PageLead } from "~/shell/PageHeading";
 import { useSubmitting } from "~/shell/submitting";
+import { SITES_ANSWERS, SITES_QUESTION } from "~/sites/sites";
 import { startWorkModel } from "~/workspace/general.server";
 import {
 	hasClients,
@@ -35,7 +36,8 @@ import type { Route } from "./+types/new";
 
 // `/app/new`: creating an organisation. Its name and how it works (TS-115a),
 // who tracks time to a project where it has clients (TS-115c: assigned
-// people only, unless the creator says anyone), and one action, which accepts
+// people only, unless the creator says anyone), whether its people work at
+// sites (TS-140: no, unless the creator says so), and one action, which accepts
 // the terms and the data processing agreement for it (TS-105). The server
 // chooses the address from the name.
 
@@ -70,6 +72,8 @@ const form = z.object({
 	dpaVersion: z.string().max(20),
 	workModel: WorkModel,
 	projectTracking: ProjectTracking.optional(),
+	/** "Do people work at sites?" (TS-140): no unless the creator says yes. */
+	sites: z.enum(["yes", "no"]).optional(),
 });
 
 /**
@@ -77,7 +81,7 @@ const form = z.object({
  * Today. The first one a person creates arrives with a welcome.
  */
 export async function action({ request }: Route.ActionArgs) {
-	const { name, dpaVersion, workModel, projectTracking } = await parseRequest(request, form);
+	const { name, dpaVersion, workModel, projectTracking, sites } = await parseRequest(request, form);
 
 	const before = await listOrganisations(request);
 	const created = await createOrganisation(request, name, dpaVersion);
@@ -88,6 +92,7 @@ export async function action({ request }: Route.ActionArgs) {
 		created.data.slug,
 		workModel,
 		projectTracking ?? (hasClients(workModel) ? "assigned" : "anyone"),
+		sites === "yes",
 	);
 
 	const first = before.ok && before.data.length === 0;
@@ -152,6 +157,13 @@ export default function NewOrganisation({ loaderData, actionData }: Route.Compon
 						))}
 					</RadioGroup>
 				)}
+				<RadioGroup label={SITES_QUESTION} name="sites" defaultValue="no" isRequired>
+					{SITES_ANSWERS.map((answer) => (
+						<Radio key={answer.value} value={answer.value} hint={answer.hint}>
+							{answer.label}
+						</Radio>
+					))}
+				</RadioGroup>
 				<p role="alert" className="text-body-medium text-error empty:hidden">
 					{actionData && !actionData.ok && !busy ? actionData.problem : null}
 				</p>

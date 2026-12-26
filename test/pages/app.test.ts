@@ -92,14 +92,14 @@ describe("/app/new", () => {
 		expect(two).toMatch(/<a[^>]*href="\/app"[^>]*>Back to your organisations<\/a>/);
 	});
 
-	it("asks a person with no organisation for its name, how it works and who tracks time, and nothing else: creating it accepts the terms and the agreement", async () => {
+	it("asks a person with no organisation for its name, how it works, who tracks time and whether people work at sites, and nothing else: creating it accepts the terms and the agreement", async () => {
 		const ada = await person(mailbox, "ada@example.com");
 
 		const response = await open("/app/new", ada);
 		expect(response.status).toBe(200);
 		const html = await pageBody(response);
 		expect(textOf(html)).toContain("Create your organisation");
-		expect(html.match(/<input\b(?![^>]*type="hidden")[^>]*>/g)).toHaveLength(6);
+		expect(html.match(/<input\b(?![^>]*type="hidden")[^>]*>/g)).toHaveLength(8);
 		expect(html).toMatch(/<input[^>]*name="name"/);
 		// How you work (TS-115a): one choice of three, Client projects chosen to start with.
 		const choices = html.match(/<input[^>]*type="radio"[^>]*>/g) ?? [];
@@ -111,11 +111,20 @@ describe("/app/new", () => {
 			// assigned people only to start with (decision 75).
 			"assigned",
 			"anyone",
+			// "Do people work at sites?" (TS-140): no to start with.
+			"no",
+			"yes",
 		]);
 		expect(choices.slice(0, 3).every((input) => input.includes('name="workModel"'))).toBe(true);
-		expect(choices.slice(3).every((input) => input.includes('name="projectTracking"'))).toBe(true);
+		expect(choices.slice(3, 5).every((input) => input.includes('name="projectTracking"'))).toBe(
+			true,
+		);
+		expect(choices.slice(5).every((input) => input.includes('name="sites"'))).toBe(true);
 		expect(choices[0]).toMatch(/checked/);
 		expect(choices[3]).toMatch(/checked/);
+		expect(choices[5]).toMatch(/checked/);
+		expect(choices[6]).not.toMatch(/checked/);
+		expect(textOf(html)).toContain("Do people work at sites?");
 		expect(textOf(html)).toContain("How you work");
 		expect(textOf(html)).toContain("Who tracks time to a project");
 		// The version the page shows is the one the person accepts (TS-105).
@@ -162,6 +171,35 @@ describe("/app/new", () => {
 			work_model: workModel,
 			clients_enabled: clientsEnabled,
 		});
+	});
+
+	it.each([
+		[undefined, 0],
+		["no", 0],
+		["yes", 1],
+	] as const)(
+		"answered %s to whether people work at sites, starts it with sites %i (TS-140)",
+		async (sites, stored) => {
+			const ada = await person(mailbox, "ada@example.com");
+			const response = await submit(
+				"/app/new",
+				{ name: "Acme", ...NEW_ORGANISATION, ...(sites ? { sites } : {}) },
+				ada,
+			);
+			expect(response.status).toBe(302);
+			expect(await row("select sites from organisations")).toEqual({ sites: stored });
+		},
+	);
+
+	it("an answer about sites that is neither yes nor no is 400, and nothing is created", async () => {
+		const ada = await person(mailbox, "ada@example.com");
+		const response = await submit(
+			"/app/new",
+			{ name: "Acme", ...NEW_ORGANISATION, sites: "maybe" },
+			ada,
+		);
+		expect(response.status).toBe(400);
+		expect(await row("select count(*) as n from organisations")).toEqual({ n: 0 });
 	});
 
 	it.each([

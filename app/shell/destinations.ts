@@ -347,6 +347,20 @@ export function schedulesPath(slug: string): string {
 	return `${organisationPath(slug)}/${SCHEDULES_SEGMENT}`;
 }
 
+/**
+ * What follows the organisation in the address of its sites (TS-140): a page
+ * of Workspace settings, there only while the organisation works at sites.
+ * Owners and admins change sites on it; a person who manages a team opens it
+ * too, to set their people's home sites, and the layout lets them through to
+ * it alone.
+ */
+export const SITES_SEGMENT = `${destination("settings").segment}/sites`;
+
+/** The address of the sites page of the organisation with this slug. */
+export function sitesPath(slug: string): string {
+	return `${organisationPath(slug)}/${SITES_SEGMENT}`;
+}
+
 /** What follows the organisation in the address of Settings › Sign-in (TS-104): a page of Workspace settings, for owners and admins. */
 export const SIGN_IN_SETTINGS_SEGMENT = `${destination("settings").segment}/sign-in`;
 

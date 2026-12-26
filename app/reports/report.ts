@@ -49,6 +49,14 @@ export interface ReportEntry {
 	billable: boolean;
 	/** Whether the entry is overtime rather than regular time (TS-095). */
 	overtime: boolean;
+	/**
+	 * The site the time was worked at (TS-140), its code and its name; null for
+	 * none. Read only while the organisation works at sites and the report
+	 * asks for them, and left out otherwise.
+	 */
+	siteId?: string | null;
+	siteCode?: string | null;
+	site?: string | null;
 }
 
 /** What a report counts an entry by: whose it is, where it went, and how it bills. */
@@ -67,6 +75,9 @@ export type PieceEntry = Pick<
 	| "taskId"
 	| "billable"
 	| "overtime"
+	| "siteId"
+	| "siteCode"
+	| "site"
 >;
 
 /**
@@ -131,9 +142,9 @@ export function byStart(a: Row, b: Row): number {
 
 /** One line of a report: what is grouped on, and its time. */
 export interface GroupTotal {
-	/** A project's or a client's id, the empty string for no client, a project and work package (`lineKey`), or a day. */
+	/** A project's, a client's or a site's id, the empty string for no client or no site, a project and work package (`lineKey`), or a day. */
 	key: string;
-	/** The project's or client's code and name (`codedName`), the project's and work package's (`projectAndPackage`), or the day; null for no client. */
+	/** The project's or client's code and name (`codedName`), the project's and work package's (`projectAndPackage`), or the day; null for no client or no site. */
 	label: string | null;
 	minutes: number;
 	/** Of `minutes`, those of overtime (TS-095). */
@@ -154,7 +165,8 @@ export interface Totals {
  * label, the time with no client last; days in their order. By work package
  * (TS-115b), a group is a project and one of its work packages, labelled
  * "ACME-001 · Website › WP2 Build", or the project alone for its time on none.
- * A group is listed only when it has a row.
+ * By site (TS-140), a group is a site, labelled as a client is, the time at no
+ * site last. A group is listed only when it has a row.
  */
 export function totalsOf(rows: readonly Piece[], grouping: Grouping): Totals {
 	const groups = new Map<string, GroupTotal>();
@@ -180,7 +192,12 @@ export function totalsOf(rows: readonly Piece[], grouping: Grouping): Totals {
 								entry.clientId ?? "",
 								entry.client === null ? null : codedName(entry.clientCode, entry.client),
 							]
-						: [row.day, row.day];
+						: grouping === "site"
+							? [
+									entry.siteId ?? "",
+									entry.site == null ? null : codedName(entry.siteCode ?? null, entry.site),
+								]
+							: [row.day, row.day];
 		const group = groups.get(key) ?? { key, label, minutes: 0, overtimeMinutes: 0 };
 		group.minutes += row.minutes;
 		minutes += row.minutes;

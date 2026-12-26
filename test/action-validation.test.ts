@@ -216,6 +216,13 @@ const malformedInput: Record<string, () => Request | Promise<Request>> = {
 	// A hold on records (TS-150) needs a reason; this sends none.
 	"routes/app/records": () =>
 		formFromAMember("/app/acme/settings/records", "intent=place&userId=x&reason="),
+	// A site (TS-140) is added, changed, archived or restored, never deleted. The
+	// page is there only while the organisation works at sites, so they are on.
+	"routes/app/sites": async () => {
+		const request = await formFromAMember("/app/acme/settings/sites", "intent=delete&siteId=s1");
+		await env.DB.prepare("update organisations set sites = 1").run();
+		return request;
+	},
 	// The export of everything (TS-126) is asked for with the intent `export`; this asks for another.
 	"routes/app/export-everything": () =>
 		formFromAMember("/app/acme/settings/export", "intent=delete"),

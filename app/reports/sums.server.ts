@@ -1,4 +1,5 @@
-import { type SQLWrapper, sql } from "drizzle-orm";
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { among, latestAmong } from "~/db";
 import type { Pricing } from "~/projects/money.server";
@@ -25,6 +26,10 @@ import { entriesIn, type ReportRequest } from "./reports.server";
  * adding at most the days of the range. `byDay` adds the time of each day, alone,
  * by project for a week's timetable, by person for a day's people, or by
  * person and line (project and work package) for Allocation's weeks (TS-116).
+ * `bySite` keeps the lines apart by site too (TS-140), and `bySiteMonth` adds
+ * the time of each person at each site in each calendar month, for Pay rules;
+ * neither is asked for while the organisation works at no site, and the
+ * statement is then the one it has always been.
  */
 
 export interface ReportSums {
@@ -34,6 +39,19 @@ export interface ReportSums {
 	days: Sum[];
 	/** The report's entries, in all. */
 	entries: number;
+	/** By person, site and calendar month (TS-140); none unless `bySiteMonth` was asked for. */
+	siteMonths: SiteMonth[];
+}
+
+/** One person's whole minutes at one site in one calendar month, regular and overtime apart (TS-140). */
+export interface SiteMonth {
+	userId: string;
+	/** Null for time at no site. */
+	siteId: string | null;
+	/** The month, as `2026-12`. */
+	month: string;
+	overtime: boolean;
+	minutes: number;
 }
 
 export interface SumsOptions {
@@ -50,6 +68,10 @@ export interface SumsOptions {
 		overtimeByDay?: boolean;
 	};
 	byDay?: "day" | "day-and-project" | "day-and-person" | "day-person-and-line";
+	/** Keeps every line apart by site, and names each line's site from `request.sites` (TS-140). */
+	bySite?: boolean;
+	/** Adds each person's time at each site in each calendar month (TS-140). */
+	bySiteMonth?: boolean;
 }
 
 /**
@@ -70,12 +92,14 @@ export function pricedBy(
 }
 
 export async function sumsOf(
-	request: Pick<ReportRequest, "scope" | "days" | "people" | "tag" | "now">,
+	request: Pick<ReportRequest, "scope" | "days" | "people" | "tag" | "now" | "site" | "sites">,
 	options: SumsOptions = {},
 ): Promise<ReportSums> {
 	const { scope, days, now, people } = request;
-	if (!people.everyone && people.people.length === 0) return { sums: [], days: [], entries: 0 };
-	const { money, byDay } = options;
+	if (!people.everyone && people.people.length === 0) {
+		return { sums: [], days: [], entries: 0, siteMonths: [] };
+	}
+	const { money, byDay, bySite = false, bySiteMonth = false } = options;
 	// The first day of each span of rates: the range's, and each day a rate starts within it.
 	const starts = [
 		...new Set(
@@ -91,9 +115,15 @@ export async function sumsOf(
 			: sql`${days.first}`;
 
 	const groupings: (readonly Key[])[] = [
-		money
-			? ["user", "project", "workPackage", "billable", "overtime", "task", "span"]
-			: ["user", "project", "workPackage", "billable", "overtime"],
+		[
+			"user",
+			"project",
+			"workPackage",
+			"billable",
+			"overtime",
+			...(money ? (["task", "span"] as const) : []),
+			...(bySite ? (["site"] as const) : []),
+		],
 	];
 	if (byDay === "day") groupings.push(["day", "overtime"]);
 	if (byDay === "day-and-project") groupings.push(["day", "project", "overtime"]);
@@ -101,10 +131,18 @@ export async function sumsOf(
 	if (byDay === "day-person-and-line") {
 		groupings.push(["day", "user", "project", "workPackage", "overtime"]);
 	}
+	// Always the last grouping, so its lines are told from a day's by their number.
+	const siteMonthGrouping = bySiteMonth
+		? groupings.push(["user", "site", "month", "overtime"]) - 1
+		: -1;
 
 	const [lines, projects, clients, packages] = await Promise.all([
 		scope.timeEntries.sums(
-			(e) => ({
+			(e): Record<Key, SQL | AnySQLiteColumn> => ({
+				// The site and the month are read only when asked for: otherwise the statement names neither.
+				...((bySite || bySiteMonth
+					? { site: e.siteId, month: sql`substr(${e.spentOn}, 1, 7)` }
+					: {}) as Record<"site" | "month", SQL | AnySQLiteColumn>),
 				user: e.userId,
 				project: e.projectId,
 				workPackage: e.workPackageId,
@@ -134,11 +172,23 @@ export async function sumsOf(
 	const projectsById = new Map(projects.map((p) => [p.id, p]));
 	const clientsById = new Map(clients.map((c) => [c.id, c]));
 	const packagesById = new Map(packages.map((wp) => [wp.id, wp]));
+	const sitesById = new Map((request.sites ?? []).map((site) => [site.id, site]));
 
 	const sums: Sum[] = [];
+	const siteMonths: SiteMonth[] = [];
 	const byDays: Sum[] = [];
 	let entries = 0;
 	for (const line of lines) {
+		if (line.grouping === siteMonthGrouping) {
+			siteMonths.push({
+				userId: text(line.user),
+				siteId: line.site === null ? null : text(line.site),
+				month: text(line.month),
+				overtime: line.overtime === 1,
+				minutes: line.minutes,
+			});
+			continue;
+		}
 		const projectId = text(line.project);
 		const project = projectsById.get(projectId);
 		const clientId = project?.clientId ?? null;
@@ -160,6 +210,7 @@ export async function sumsOf(
 				taskId: line.task === null ? null : text(line.task),
 				billable: line.billable === 1,
 				overtime: line.overtime === 1,
+				...(bySite ? siteOf(line.site === null ? null : text(line.site), sitesById) : {}),
 			},
 			day: text(line.grouping === 0 ? line.span : line.day) || days.first,
 			minutes: line.minutes,
@@ -170,10 +221,29 @@ export async function sumsOf(
 			entries += line.entries;
 		} else byDays.push(sum);
 	}
-	return { sums, days: byDays, entries };
+	return { sums, days: byDays, entries, siteMonths };
 }
 
-type Key = "user" | "project" | "workPackage" | "billable" | "overtime" | "task" | "span" | "day";
+/** A line's site as a report names it: its id, code and name, each null for no site. */
+function siteOf(
+	siteId: string | null,
+	sites: ReadonlyMap<string, { code: string | null; name: string }>,
+) {
+	const site = siteId === null ? undefined : sites.get(siteId);
+	return { siteId, siteCode: site?.code ?? null, site: site?.name ?? null };
+}
+
+type Key =
+	| "user"
+	| "project"
+	| "workPackage"
+	| "billable"
+	| "overtime"
+	| "task"
+	| "span"
+	| "day"
+	| "site"
+	| "month";
 
 function text(value: string | number | null): string {
 	return value === null ? "" : String(value);

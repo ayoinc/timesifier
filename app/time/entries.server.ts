@@ -8,6 +8,8 @@ import { lockedDays } from "~/periods/locks.server";
 import { findActiveProject } from "~/projects/projects.server";
 import { entryTeamOf } from "~/projects/teams.server";
 import { entryPackageOf } from "~/projects/work-packages.server";
+import type { SiteWish } from "~/sites/entry-site";
+import { entrySiteOf } from "~/sites/entry-site.server";
 import { entryTagStatements, tagsAllowed, tagsOfEntries } from "~/tags/tags.server";
 import { entryTaskOf } from "~/tasks/tasks.server";
 
@@ -76,6 +78,8 @@ export interface StartTimer {
 	tagIds?: readonly string[];
 	/** The work package chosen (TS-115b); required while the project has an open one. */
 	workPackageId?: string | null;
+	/** The site, given only while the organisation works at sites (TS-140). */
+	site?: SiteWish;
 	/** Through which door the start came (TS-064). */
 	source?: ActivitySource;
 }
@@ -115,6 +119,8 @@ export async function startTimer(scope: OrganisationScope, start: StartTimer) {
 	// Where tracking is by assignment, only a person on the project's team today (TS-115c).
 	const team = await entryTeamOf(scope, userId, projectId, dayOf(now, zone));
 	if (!team.ok) return { ok: false as const, reason: team.reason };
+	const site = await entrySiteOf(scope, projectId, start.site);
+	if (!site.ok) return { ok: false as const, reason: site.reason };
 	const billable = task.billable && wp.billable;
 	if (start.tagIds && !(await tagsAllowed(scope, [], start.tagIds))) {
 		return { ok: false as const, reason: "no-tag" as const };
@@ -132,6 +138,7 @@ export async function startTimer(scope: OrganisationScope, start: StartTimer) {
 			projectId,
 			taskId: task.taskId,
 			workPackageId: wp.workPackageId,
+			...site.fields,
 			billable,
 			description,
 			startedAt: at,
@@ -151,6 +158,7 @@ export async function startTimer(scope: OrganisationScope, start: StartTimer) {
 					projectId,
 					taskId: task.taskId,
 					workPackageId: wp.workPackageId,
+					...site.fields,
 					billable,
 					description,
 					startedAt: at,
@@ -160,6 +168,7 @@ export async function startTimer(scope: OrganisationScope, start: StartTimer) {
 					"projectId",
 					"taskId",
 					"workPackageId",
+					...(site.fields.siteId ? (["siteId"] as const) : []),
 					"billable",
 					"description",
 					"startedAt",
@@ -288,6 +297,8 @@ async function endingOf(
 			projectId: running.projectId,
 			taskId: running.taskId,
 			workPackageId: running.workPackageId,
+			// The rest of the same work is at the same site (TS-140).
+			...(running.siteId ? { siteId: running.siteId } : {}),
 			billable: running.billable,
 			description: running.description,
 			startedAt: endsAt,

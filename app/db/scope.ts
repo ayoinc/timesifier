@@ -63,6 +63,7 @@ import {
 	periods,
 	pins,
 	projectMembers,
+	projectSites,
 	projects,
 	projectTags,
 	projectTasks,
@@ -77,6 +78,8 @@ import {
 	savedReports,
 	scheduleAssignments,
 	setupImports,
+	sitePeople,
+	sites,
 	supportGrants,
 	tags,
 	tasks,
@@ -482,6 +485,9 @@ export const tenantTables = {
 	contractExpenseLimits,
 	leaveAdjustments,
 	recordHolds,
+	sites,
+	projectSites,
+	sitePeople,
 } as const;
 
 type Accessors = {

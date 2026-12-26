@@ -32,13 +32,15 @@ export const RANGE_LABELS: Record<Range, string> = {
 	custom: "Custom range",
 };
 
-export const GROUPS = ["project", "work-package", "client", "day"] as const;
+/** `site` is offered, and answered, only while the organisation works at sites (TS-140). */
+export const GROUPS = ["project", "work-package", "client", "site", "day"] as const;
 export type Grouping = (typeof GROUPS)[number];
 
 export const GROUP_LABELS: Record<Grouping, string> = {
 	project: "Project",
 	"work-package": "Work package",
 	client: "Client",
+	site: "Site",
 	day: "Day",
 };
 

@@ -61,6 +61,8 @@ export interface CopySource {
 	overtime: boolean;
 	/** Its work package (TS-115b): its copy goes to it, while it is open. */
 	workPackageId: string | null;
+	/** Its site (TS-140): its copy is the same work at the same site. */
+	siteId: string | null;
 }
 
 /** The person's ended entries on active projects from `first` to `last`, earliest first. */
@@ -89,6 +91,7 @@ async function sourcesIn(
 			lengthMs: (row.endedAt as Date).getTime() - row.startedAt.getTime(),
 			overtime: row.overtime,
 			workPackageId: row.workPackageId,
+			siteId: row.siteId,
 		}))
 		.sort((a, b) => a.startedAt - b.startedAt);
 }
@@ -296,6 +299,7 @@ async function copyOnto(
 			projectId: source.projectId,
 			taskId: task.taskId,
 			workPackageId: source.workPackageId,
+			...(source.siteId ? { siteId: source.siteId } : {}),
 			billable:
 				task.billable && (rules.open(source.projectId, source.workPackageId)?.billable ?? true),
 			description: source.description,
