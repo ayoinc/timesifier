@@ -22,6 +22,7 @@ import {
 	destinations,
 	ORGANISATION_PARAM,
 	organisationPath,
+	SITES_SEGMENT,
 	visibleDestinations,
 } from "~/shell/destinations";
 import { errorWords } from "~/shell/error-words";
@@ -89,7 +90,14 @@ const requireDestination: Route.MiddlewareFunction = async ({ pattern, params, c
 	// its client's account managers too, who are not shown Team; anyone else
 	// not shown Team gets the stranger's 404 there.
 	const allocation = path === `${organisationPath(PATTERN_SLUG)}/${ALLOCATION_SEGMENT}`;
-	if (at && !financeReads && !canSee(viewerOf(membership), at.id)) {
+	// Workspace settings › Sites (TS-140) is there only while the organisation
+	// works at sites: off, it is the stranger's 404 for everyone. On, a person
+	// who manages a team opens it too, to set their people's home sites,
+	// though they are not shown Workspace settings.
+	const sites = path === `${organisationPath(PATTERN_SLUG)}/${SITES_SEGMENT}`;
+	if (sites && !membership.organisation.sites) throw notFound();
+	const managerAtSites = sites && membership.managesTeams;
+	if (at && !financeReads && !managerAtSites && !canSee(viewerOf(membership), at.id)) {
 		if (!allocation || !(await allocationSightOf(membership, clock.now()))) throw notFound();
 	}
 	// A page of a destination that shows money is refused the same way to anyone who does not see rates.

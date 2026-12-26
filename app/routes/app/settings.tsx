@@ -96,9 +96,11 @@ import {
 	organisationPath,
 	schedulesPath,
 	signInSettingsPath,
+	sitesPath,
 } from "~/shell/destinations";
 import { TEXT_LINK } from "~/shell/links";
 import { PageHeading, Section } from "~/shell/PageHeading";
+import { SITES_ANSWERS, SITES_QUESTION, sitesAnswer } from "~/sites/sites";
 import { Day, dayOf } from "~/time/calendar";
 import * as clock from "~/time/clock";
 import { formatDayAndTime, formatDayWithYear, formatDuration } from "~/time/format";
@@ -196,6 +198,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			internalTerm: organisation.internalTerm,
 			/** Who may track time to a project (TS-115c). */
 			projectTracking,
+			/** Whether people work at sites (TS-140). */
+			sites: organisation.sites,
 			canChange,
 			canDelete: allows(role, { organization: ["delete"] }),
 		},
@@ -331,6 +335,7 @@ const form = z.discriminatedUnion("intent", [
 		pattern: z.string().max(200),
 	}),
 	z.object({ intent: z.literal("project-tracking"), projectTracking: ProjectTracking }),
+	z.object({ intent: z.literal("sites"), sites: z.enum(["yes", "no"]) }),
 	z.object({ intent: z.literal("currency"), currency: CurrencyCode }),
 	z.object({ intent: z.literal("budget-hours"), countNonBillable: z.literal("on").optional() }),
 	// What the person typed to confirm. It is compared with the name; it is never used as one.
@@ -455,6 +460,19 @@ export async function action({ request, context }: Route.ActionArgs) {
 				input.projectTracking === "assigned"
 					? "Only the people on a project's team track time to it now."
 					: "Anyone in the organisation tracks time to any active project now.",
+			);
+		}
+
+		case "sites": {
+			// Whether people work at sites (TS-140): recorded in Activity as any setting. Turning it
+			// off hides sites everywhere and deletes none; turning it on again shows them as they were.
+			if (!allows(role, { organization: ["update"] })) return declined(NOT_ALLOWED, 403);
+			const on = input.sites === "yes";
+			await changeGeneral(env.DB, organisation.id, { sites: on }, user.id);
+			return done(
+				on
+					? "People work at sites now. Add your sites under How you work."
+					: "Sites are off. Nothing about sites is shown, and no site or time was deleted.",
 			);
 		}
 
@@ -646,6 +664,7 @@ type Task =
 	| "week-start"
 	| "work-model"
 	| "project-tracking"
+	| "sites"
 	| "project-codes"
 	| "delete";
 
@@ -738,6 +757,23 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 								workTerms(organisation.workModel, organisation.internalTerm),
 							)}
 							action={change("project-tracking", "who tracks time")}
+						/>
+						<LedgerRow
+							title={organisation.sites ? "People work at sites" : "No sites"}
+							detail={
+								organisation.sites ? (
+									<>
+										{SITES_QUESTION} Yes.{" "}
+										<Link to={sitesPath(params.organisation)} className={TEXT_LINK}>
+											Sites
+										</Link>{" "}
+										holds the list.
+									</>
+								) : (
+									`${SITES_QUESTION} No: nothing about sites is shown anywhere.`
+								)
+							}
+							action={change("sites", "whether people work at sites")}
 						/>
 						<LedgerRow
 							title={
@@ -932,6 +968,31 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 				workModel={organisation.workModel}
 				internalTerm={organisation.internalTerm}
 			/>
+
+			<FormSheet
+				title={SITES_QUESTION}
+				intent="sites"
+				submitLabel="Save"
+				isOpen={task === "sites"}
+				onClose={close}
+				onDone={setSaid}
+			>
+				<RadioGroup
+					label={SITES_QUESTION}
+					name="sites"
+					defaultValue={sitesAnswer(organisation.sites)}
+				>
+					{SITES_ANSWERS.map((answer) => (
+						<Radio key={answer.value} value={answer.value} hint={answer.hint}>
+							{answer.label}
+						</Radio>
+					))}
+				</RadioGroup>
+				<p>
+					Turning it off hides sites everywhere and deletes nothing: the sites, and the site of each
+					time entry, are kept and shown again when it is turned on.
+				</p>
+			</FormSheet>
 
 			<FormSheet
 				title="Change who tracks time"

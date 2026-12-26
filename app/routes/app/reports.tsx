@@ -2,6 +2,7 @@ import { data } from "react-router";
 import { DownloadLink } from "~/components/DownloadLink";
 import { Ledger, LedgerRow, LedgerRows, LedgerTotal } from "~/components/Ledger";
 import { codedName } from "~/lib/codes";
+import { formatMoney } from "~/money/money";
 import { maySeeRates } from "~/organisations/access";
 import { membershipContext } from "~/organisations/membership.server";
 import { organisationMoney, pricingOf } from "~/projects/money.server";
@@ -27,6 +28,8 @@ import { destination } from "~/shell/destinations";
 import { ACTION_LINK } from "~/shell/links";
 import { negotiateLocale } from "~/shell/locale";
 import { PageHeading, PageLead, Section } from "~/shell/PageHeading";
+import { siteCostsOf } from "~/sites/cost.server";
+import { NO_SITE } from "~/sites/sites";
 import { tagOptions } from "~/tags/tags.server";
 import { daysFrom, isoWeekday } from "~/time/calendar";
 import * as clock from "~/time/clock";
@@ -42,7 +45,9 @@ import { useTerms } from "./useOrganisation";
 // counts whole on the day it starts in the viewer's zone, as on the Timesheet
 // (docs/decisions.md entry 26). The filters apply as they change; the stepper
 // moves the range by its own length (TS-059, TS-091). The range's total is the
-// largest figure, and a week is drawn as a timetable of projects by days
+// largest figure. While the organisation works at sites (TS-140) the time is
+// grouped and filtered by site too, and those who see cost rates read each
+// site's labour cost under it. A week is drawn as a timetable of projects by days
 // (harvest-taste item 10). It is the Time view; the others are pages beside it
 // (app/reports/views.ts), and any can be saved (TS-080).
 
@@ -90,7 +95,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 					? "Your time, and that of the people in the teams you manage."
 					: "Your time.",
 		zone,
-		groupings: showClients ? [...GROUPS] : GROUPS.filter((each) => each !== "client"),
+		groupings: GROUPS.filter(
+			(each) => (each !== "client" || showClients) && (each !== "site" || report.sites),
+		),
 	};
 
 	// A custom range that makes no report: the form again, holding what was
@@ -114,6 +121,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		sumsOf(report, {
 			money: pricing ? pricedBy(pricing) : undefined,
 			byDay: isWeek ? "day-and-project" : grouping === "day" ? "day" : undefined,
+			bySite: grouping === "site",
 		}),
 		firstRowsOf(report, ENTRIES_SHOWN),
 	]);
@@ -124,17 +132,23 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 	const show = url.searchParams.get("show");
 	const shownGroup =
 		show !== null && totals.groups.some((group) => group.key === show) ? show : null;
-	const [lines, opened, groupPeople] = await Promise.all([
+	const [lines, opened, groupPeople, costs] = await Promise.all([
 		peopleOfReport(report, sums.sums),
 		openedFrom(membership, url),
 		shownGroup === null ? null : groupPeopleOf(report, grouping, shownGroup),
+		// Labour cost by site (TS-140): for owners, admins and Finance alone, and only when grouped by site.
+		grouping === "site" && maySeeRates(membership.role) ? siteCostsOf(report) : null,
 	]);
+	const locale = negotiateLocale(request.headers.get("Accept-Language"));
+	const missing = (seconds: number) =>
+		seconds > 0 ? `${hoursAndMinutes(seconds)} has no cost rate and is not costed` : null;
 	// The address of the export: the report as the page reads it, written out
 	// in full, so the file holds the rows on this page.
 	const search = reportSearch({
 		group: grouping,
 		person: query.person,
 		tag: query.tag,
+		site: report.site,
 		range: query.range,
 		days,
 	});
@@ -148,13 +162,34 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			report: {
 				groups: totals.groups.map((group) => ({
 					key: group.key,
-					label: grouping === "day" ? dayLabel(group.key) : (group.label ?? "No client"),
+					label:
+						grouping === "day"
+							? dayLabel(group.key)
+							: (group.label ?? (grouping === "site" ? NO_SITE : "No client")),
 					duration: hoursAndMinutes(group.minutes * 60),
 					/** Of its time, the overtime (TS-095); none says nothing. */
 					overtime: overtimeLabel(group.minutes, group.overtimeMinutes),
 					/** Who tracked it, when the address opens it; otherwise read when it is opened. */
 					people: group.key === shownGroup ? groupPeople : null,
 				})),
+				/**
+				 * What each site's time cost (TS-140), in the groups' order, and in
+				 * all; null unless the report is by site and the viewer sees cost rates.
+				 */
+				siteCosts: costs && {
+					sites: totals.groups.map((group) => {
+						const cost = costs.sites.get(group.key) ?? { costMinor: 0, missingSeconds: 0 };
+						return {
+							key: group.key,
+							label: group.label ?? NO_SITE,
+							duration: hoursAndMinutes(group.minutes * 60),
+							missing: missing(cost.missingSeconds),
+							amount: formatMoney(cost.costMinor, costs.currency, locale),
+						};
+					}),
+					missing: missing(costs.total.missingSeconds),
+					total: formatMoney(costs.total.costMinor, costs.currency, locale),
+				},
 				/** Where a group's people, and the People section, are read when opened. */
 				peoplePath: reportPeoplePath(membership.organisation.slug, `?${search}`),
 				/** The page asked for again with `show`: how a group opens without script. */
@@ -192,6 +227,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 						detail: [
 							dayLabel(row.day),
 							codedName(entry.projectCode, entry.project),
+							entry.site ? codedName(entry.siteCode ?? null, entry.site) : null,
 							showClients && entry.client !== null
 								? codedName(entry.clientCode, entry.client)
 								: null,
@@ -214,11 +250,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 				peopleCount: lines.length,
 				exportPath: reportExportPath(membership.organisation.slug, `?${search}`),
 				/** Billable and non-billable time, and for those who see rates its amount (TS-066, TS-067). */
-				split: billableSplitOf(
-					sums.sums,
-					pricing,
-					negotiateLocale(request.headers.get("Accept-Language")),
-				),
+				split: billableSplitOf(sums.sums, pricing, locale),
 			},
 		},
 		{ status: 200 },
@@ -279,6 +311,36 @@ export default function Reports({ loaderData }: Route.ComponentProps) {
 							)}
 							<LedgerTotal label="Total" value={report.total} />
 						</Ledger>
+
+						{/* Labour cost by site (TS-140): sent to owners, admins and Finance alone. */}
+						{report.siteCosts && (
+							<div className="mt-6">
+								<Ledger heading="Labour cost by site" note={loaderData.range}>
+									{report.siteCosts.sites.length > 0 ? (
+										<LedgerRows label="Labour cost by site">
+											{report.siteCosts.sites.map((site) => (
+												<LedgerRow
+													key={site.key}
+													title={<span className="wrap-anywhere">{site.label}</span>}
+													detail={[site.duration, site.missing].filter(Boolean).join(" · ")}
+													value={site.amount}
+												/>
+											))}
+										</LedgerRows>
+									) : (
+										<p className="border-t border-outline-variant px-4 py-6 text-body-large text-on-surface-variant @sm:px-5">
+											Nothing tracked in this range.
+										</p>
+									)}
+									<LedgerTotal label="Total labour cost" value={report.siteCosts.total} />
+								</Ledger>
+								<p className="mt-2 max-w-160 text-body-medium text-on-surface-variant">
+									Each person's cost rate on the day, times the time. Paid overtime costs the rate
+									times the contract's multiplier.
+									{report.siteCosts.missing ? ` ${report.siteCosts.missing}.` : ""}
+								</p>
+							</div>
+						)}
 
 						{/* Under Internal work nothing is billable (TS-115a). */}
 						{terms.clients && <BillableSplit split={report.split} range={loaderData.range} />}

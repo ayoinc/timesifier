@@ -165,6 +165,13 @@ export const ActivityAction = z.enum([
 	// TS-150: a hold on a person's records placed, with its reason, and lifted.
 	"record_hold.placed",
 	"record_hold.lifted",
+	// TS-140: a site added, changed, archived or restored, and a person's home site set or unset.
+	"site.created",
+	"site.updated",
+	"site.archived",
+	"site.restored",
+	"site.member_added",
+	"site.member_removed",
 ]);
 export type ActivityAction = z.infer<typeof ActivityAction>;
 
@@ -205,6 +212,7 @@ export const SubjectType = z.enum([
 	"leave_adjustment",
 	"toil",
 	"record_hold",
+	"site",
 ]);
 export type SubjectType = z.infer<typeof SubjectType>;
 

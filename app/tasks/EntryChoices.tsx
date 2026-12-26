@@ -8,6 +8,7 @@ import { ProjectPicker } from "~/projects/ProjectPicker";
 import { JOIN_INTENT, JOIN_LABEL, joinNote, mayJoin, onTeam, TEAMS_ONLY } from "~/projects/teams";
 import { WORK_PACKAGE_FIELD } from "~/projects/work-packages";
 import { useOrganisation, useTerms } from "~/routes/app/useOrganisation";
+import { NO_SITE, NO_SITE_KEY, SITE_FIELD } from "~/sites/sites";
 import { TagPicker } from "~/tags/TagPicker";
 import type { Day } from "~/time/calendar";
 import { timerAction } from "~/timesheet/views";
@@ -42,7 +43,9 @@ export interface EntryChoicesProps {
  * open ones alone. The person's own projects come first (TS-115c); where only
  * a project's team tracks to it, a project they are not on the team of on
  * the day is offered only to those who may add themselves to it, with the
- * button that does, and to nobody else, unless it is the entry's own.
+ * button that does, and to nobody else, unless it is the entry's own. Where
+ * the organisation works at sites, a project with two or more is asked which
+ * (TS-140); a project with one or none asks nothing.
  */
 export function EntryChoices({
 	projects,
@@ -93,6 +96,9 @@ export function EntryChoices({
 		? tasks.find((task) => task.id === shownTask)?.billable
 		: undefined;
 	const over = projectId !== null && (choices?.overBudget.includes(projectId) ?? false);
+	// The sites to choose from: the project's, where it has two or more (TS-140).
+	const sites = projectId === null ? [] : (choices?.sites?.[projectId] ?? []);
+	const ownSite = projectId === defaultProjectId ? (own?.siteId ?? null) : null;
 
 	return (
 		<>
@@ -156,6 +162,21 @@ export function EntryChoices({
 					onChange={setTaskId}
 					description={billable === undefined ? undefined : billable ? "Billable" : "Not billable"}
 					isRequired
+				/>
+			)}
+			{sites.length > 0 && (
+				<Select
+					key={`site-${projectId ?? ""}`}
+					label="Site"
+					name={SITE_FIELD}
+					options={[
+						{ id: NO_SITE_KEY, label: NO_SITE },
+						...sites.map((site) => ({ id: site.id, label: codedName(site.code, site.name) })),
+					]}
+					defaultValue={
+						ownSite !== null && sites.some((site) => site.id === ownSite) ? ownSite : NO_SITE_KEY
+					}
+					description="Where this time was worked."
 				/>
 			)}
 			{choices && <TagPicker tags={choices.tags} selected={own?.tagIds ?? []} />}

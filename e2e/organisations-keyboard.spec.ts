@@ -270,6 +270,19 @@ test("creating an organisation: the field, the action and the way out, with the 
 	await expect(tracking("Anyone")).toBeChecked();
 	await page.keyboard.press("ArrowUp");
 	await expect(tracking("Assigned people only")).toBeChecked();
+	// Then whether people work at sites: one stop at "No", chosen to start with (TS-140).
+	const sites = (name: string) =>
+		main
+			.getByRole("radiogroup", { name: "Do people work at sites?" })
+			.getByRole("radio", { name: new RegExp(`^${name}`) });
+	await page.keyboard.press("Tab");
+	await expectRadioFocused(sites("No"));
+	await expect(sites("No")).toBeChecked();
+	await page.keyboard.press("ArrowDown");
+	await expectRadioFocused(sites("Yes"));
+	await expect(sites("Yes")).toBeChecked();
+	await page.keyboard.press("ArrowUp");
+	await expect(sites("No")).toBeChecked();
 	// What creating it accepts, each a link, then the action (TS-105).
 	await tabTo(page, main.getByRole("link", { name: "terms", exact: true }));
 	await tabTo(page, main.getByRole("link", { name: "data processing agreement", exact: true }));

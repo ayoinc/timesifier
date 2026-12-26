@@ -33,6 +33,7 @@ import { PeriodStatus } from "~/periods/periods";
 import { nextPatternCodes, projectCodeRules } from "~/projects/projects.server";
 import { teamRules } from "~/projects/teams.server";
 import { type PackageRules, packageRules } from "~/projects/work-packages.server";
+import { onlySites } from "~/sites/entry-site.server";
 import { addDays, type Day, dayOf, instantAt } from "~/time/calendar";
 import * as clock from "~/time/clock";
 import { formatDayWithYear, formatDuration } from "~/time/format";
@@ -266,6 +267,8 @@ interface ImportOrganisation {
 	workCodes: boolean;
 	/** The organisation's code rules: `codeNeededFor` reads them for a project the import adds. */
 	codeRules: CodeRules;
+	/** Whether its people work at sites (TS-140): an imported entry is then at its project's only site. */
+	sites: boolean;
 }
 
 async function organisationOf(organisationId: string): Promise<ImportOrganisation> {
@@ -275,6 +278,7 @@ async function organisationOf(organisationId: string): Promise<ImportOrganisatio
 				timeZone: organisations.timeZone,
 				lockedThrough: organisations.lockedThrough,
 				workModel: organisations.workModel,
+				sites: organisations.sites,
 			})
 			.from(organisations)
 			.where(eq(organisations.id, organisationId))
@@ -288,6 +292,7 @@ async function organisationOf(organisationId: string): Promise<ImportOrganisatio
 		clients: hasClients(model.success ? model.data : "client_projects"),
 		workCodes: hasWorkCodes(model.success ? model.data : "client_projects"),
 		codeRules,
+		sites: found?.sites ?? false,
 	};
 }
 
@@ -1117,9 +1122,11 @@ async function entriesToCreate(
 	preview: Preview,
 	known: Known,
 ): Promise<ScopedStatement<unknown>[][]> {
-	const { zone: organisationZone } = await organisationOf(scope.organisationId);
+	const { zone: organisationZone, sites } = await organisationOf(scope.organisationId);
 	const members = new Map((await membersOf(scope, organisationZone)).map((m) => [m.userId, m]));
 	const nextStart = new Map<string, number>();
+	// With sites off nothing is read, and no row names a site (TS-140).
+	const siteOf = sites ? await onlySites(scope, [...known.projectId.values()]) : null;
 	const packageIds = [
 		...new Set(preview.rows.flatMap((row) => (row.workPackageId ? [row.workPackageId] : []))),
 	];
@@ -1151,6 +1158,7 @@ async function entriesToCreate(
 			projectId,
 			taskId,
 			workPackageId: row.workPackageId,
+			...(siteOf ? { siteId: siteOf(projectId).siteId ?? null } : {}),
 			description: row.notes,
 			startedAt: new Date(startedAt),
 			endedAt: new Date(endedAt),

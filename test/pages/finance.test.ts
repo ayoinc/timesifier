@@ -139,6 +139,8 @@ async function world(column: Column): Promise<World> {
 		managers: column === "manager" ? [who.user.id] : [],
 	});
 	const project = await seedProject(acme.id, "Website");
+	// Acme's people work at sites (TS-140), so Workspace settings › Sites is there.
+	await env.DB.prepare("update organisations set sites = 1 where id = ?").bind(acme.id).run();
 	const [client] = await organisationScope(env.DB, acme.id).clients.insert({
 		name: "Initech",
 		nameKey: "initech",
@@ -869,6 +871,22 @@ const ROLE_TABLE: Record<string, Row> = {
 			post: by<Post>("done", "done", 404, 404, 404),
 		},
 	},
+	// Workspace settings › Sites (TS-140), while the organisation works at
+	// sites: owners and admins open it and add a site. A manager opens it too,
+	// to set their people's home sites, and adds none (403). Finance and a
+	// member get the stranger's 404; Finance reads a site's cost on Reports.
+	"routes/app/sites": {
+		page: by(200, 200, 404, 200, 404),
+		form: {
+			fields: () => ({ intent: "create", name: "Leeds" }),
+			made: async (w) =>
+				(await count(
+					"select count(*) from sites where organisation_id = ? and name = 'Leeds'",
+					w.acme.id,
+				)) === 1,
+			post: by<Post>("done", "done", 404, 403, 404),
+		},
+	},
 	// The export of everything (TS-126), below Workspace settings, is the
 	// owners' alone. Its download is 404 to everyone here, an owner too, as
 	// nothing has been made; test/exports/export-everything.test.ts downloads
@@ -1189,6 +1207,75 @@ describe("Finance on Reports", () => {
 		const response = await open(`${REPORTS}?${WEEK}&person=${mallory.userId}`, katherine);
 		expect(response.status).toBe(200);
 		expect(textOf(await pageBody(response))).toMatch(/Total 3:00/);
+	});
+});
+
+// Labour cost by site (TS-140, attendance.md section 5): money, so owners,
+// admins and Finance read it, and a manager and a member are sent none of it.
+describe("labour cost by site", () => {
+	const BY_SITE = `${REPORTS}?${WEEK}&group=site`;
+
+	/** `financeWorld` working at sites: Website is worked at Leeds, everyone's time is there, and Grace costs £30 an hour. */
+	async function siteWorld() {
+		const w = await financeWorld({ managesDesign: false });
+		const scope = organisationScope(env.DB, w.acme.id);
+		const [leeds] = await scope.sites.insert({ name: "Leeds", nameKey: "leeds" });
+		if (!leeds) throw new Error("seed failed");
+		await scope.projectSites.insert({ projectId: w.website, siteId: leeds.id });
+		await scope.rates.insert({
+			kind: "cost",
+			userId: w.grace.user.id,
+			amountMinor: 30_00,
+			currency: "GBP",
+			effectiveFrom: "2026-01-01",
+		});
+		await env.DB.batch([
+			env.DB.prepare("update organisations set sites = 1 where id = ?").bind(w.acme.id),
+			env.DB.prepare("update time_entries set site_id = ?").bind(leeds.id),
+		]);
+		// Hedy manages Design, which Grace is in.
+		const hedy = await person(mailbox, "hedy@example.com");
+		await seedMembership(w.acme.id, hedy.user.id, "member");
+		await seedTeam(w.acme.id, "Design leads", {
+			members: [w.grace.user.id],
+			managers: [hedy.user.id],
+		});
+		return { ...w, hedy, leeds: leeds.id };
+	}
+
+	it("an owner and Finance read each site's cost, and the time with no cost rate is said", async () => {
+		const { ada, katherine } = await siteWorld();
+		for (const who of [ada, katherine]) {
+			const text = textOf(await pageBody(await open(BY_SITE, who)));
+			expect(text).toContain("Labour cost by site");
+			// Grace's two hours at £30; Ada's hour and Mallory's three have no cost rate.
+			expect(text).toMatch(/Leeds\s+6:00 · 4:00 has no cost rate and is not costed\s+£60\.00/);
+			expect(text).toMatch(/Total labour cost\s+£60\.00/);
+		}
+	});
+
+	it("a manager and a member read the site and their people's time, and are sent no amount", async () => {
+		const { hedy, grace } = await siteWorld();
+		for (const who of [hedy, grace]) {
+			const page = await open(BY_SITE, who);
+			expect(page.status).toBe(200);
+			const html = await pageBody(page);
+			const text = textOf(html);
+			expect(text).toContain("By site");
+			expect(text).toMatch(/Leeds\s+2:00/);
+			// Not in the page, and not in the data the page is drawn from.
+			expect(html).not.toContain("Labour cost");
+			expect(html).not.toMatch(/£|60\.00|cost rate/);
+			const data = await (await openData(BY_SITE, who)).text();
+			expect(data).not.toMatch(/£|60\.00|costMinor|Labour cost/);
+			expect(data).toContain("siteCosts");
+		}
+	});
+
+	it("grouped another way, nobody is sent a site's cost", async () => {
+		const { ada } = await siteWorld();
+		const text = textOf(await pageBody(await open(`${REPORTS}?${WEEK}&group=project`, ada)));
+		expect(text).not.toContain("Labour cost by site");
 	});
 });
 

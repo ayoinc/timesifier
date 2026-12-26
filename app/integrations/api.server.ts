@@ -1228,6 +1228,8 @@ async function createEntry({ caller, request, now }: Call) {
 		zone,
 		now,
 		overtime,
+		// While the organisation works at sites, the entry is at its project's only site (TS-140).
+		site: caller.organisation.sites ? {} : undefined,
 	};
 	const written = await addHours(caller.scope, caller.user.id, dayHours, "api");
 	if (!written.ok) return refused(written);
@@ -1277,6 +1279,8 @@ async function changeEntry({ caller, request, id, now }: Call) {
 		startedAt,
 		endedAt,
 		overtime,
+		// Moved to another project, the entry is at that project's only site (TS-140).
+		site: caller.organisation.sites ? {} : undefined,
 	};
 	const written = await editEntry(
 		caller.scope,

@@ -37,6 +37,7 @@ export function savedQueryOf(view: SavedView, params: URLSearchParams): string |
 	if (view === "time") saved.set("group", query.group);
 	if (query.person !== undefined) saved.set("person", query.person);
 	if (view === "time" && query.tag !== undefined) saved.set("tag", query.tag);
+	if (view === "time" && query.site !== undefined) saved.set("site", query.site);
 	const year = params.get("year");
 	if (view === "leave" && year !== null && /^\d{4}$/.test(year)) saved.set("year", year);
 	return saved.toString();

@@ -123,9 +123,16 @@ async function ownerOf(organisationId: string): Promise<string> {
  * The routes that answer 404 until the organisation has what they serve, and
  * how to give it that: the organisation's logo (`logo`, TS-100), uploaded by
  * its owner, and an export of everything made (TS-126), asked for by its
- * owner. `addressFor` gives it before the route is asked for.
+ * owner, and sites turned on for the Sites page (TS-140). `addressFor` gives
+ * it before the route is asked for.
  */
 const NEEDS: Record<string, (organisationId: string) => Promise<void>> = {
+	// Workspace settings › Sites (TS-140) is there only while the organisation works at sites.
+	"routes/app/sites": async (organisationId) => {
+		await env.DB.prepare("update organisations set sites = 1 where id = ?")
+			.bind(organisationId)
+			.run();
+	},
 	"routes/app/logo": async (organisationId) => {
 		const file = new File([await png(48, 16)], "logo.png", { type: "image/png" });
 		const saved = await saveLogo(
@@ -181,6 +188,8 @@ const NARROWER: Record<string, (role: Role) => boolean> = {
 	"routes/app/wellbeing": (role) => role === "owner",
 	// Records kept and holds (TS-150), below Workspace settings, are the owners' and admins'.
 	"routes/app/records": (role) => role === "owner" || role === "admin",
+	// Sites (TS-140), below Workspace settings: owners and admins, and a person who manages a team (`ALSO_OPEN`).
+	"routes/app/sites": (role) => role === "owner" || role === "admin",
 	// The export of everything and its ZIP (TS-126), below Workspace settings too.
 	"routes/app/export-everything": (role) => role === "owner",
 	"routes/app/export-everything.download": (role) => role === "owner",
@@ -189,6 +198,20 @@ const NARROWER: Record<string, (role: Role) => boolean> = {
 	// Setting up from a CSV (TS-115d), below Projects, which everyone is shown, is the owners' and admins'.
 	"routes/app/projects.import": (role) => role === "owner" || role === "admin",
 };
+
+/**
+ * The pages a person opens though they are not shown the destination above
+ * them: Workspace settings › Sites (TS-140), which a person who manages a
+ * team opens to set their people's home sites.
+ */
+const ALSO_OPEN: Record<string, (viewer: { managesTeams: boolean }) => boolean> = {
+	"routes/app/sites": (viewer) => viewer.managesTeams,
+};
+
+/** Whether `viewer`, who is not shown the route's destination, opens the route all the same. */
+export function alsoOpensFor(route: RouteUnderTest, viewer: { managesTeams: boolean }): boolean {
+	return ALSO_OPEN[route.id]?.(viewer) ?? false;
+}
 
 /** Whether a person of `role`, who is shown the route's destination, may open the route. */
 export function opensFor(route: RouteUnderTest, role: Role): boolean {
