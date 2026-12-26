@@ -73,7 +73,7 @@ test.describe("the foot of every public page", () => {
 		for (const [group, links] of [
 			["Notices", ["Privacy notice", "Terms"]],
 			["Product", ["Features", "Pricing", "Integrations", "API docs"]],
-			["Company", ["Contact"]],
+			["Company", ["Help", "Contact"]],
 		] as const) {
 			const nav = foot.getByRole("navigation", { name: group });
 			for (const link of links) {

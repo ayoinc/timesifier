@@ -19,8 +19,9 @@ import { createOrganisation } from "./organisation";
 
 // The profile menu (TS-063): the person's initials in a circle at the end of
 // the band, which opens Account settings and Sign out, as Harvest opens profile
-// and sign out from the person at the top. Each test is a person of their own,
-// with an organisation of their own.
+// and sign out from the person at the top, and Help on every page (TS-165,
+// e2e/help.spec.ts). Each test is a person of their own, with an organisation
+// of their own.
 
 test.use({ storageState: SIGNED_OUT });
 test.describe.configure({ timeout: TIME_WITH_TURNS });
@@ -48,7 +49,7 @@ async function personWithOrganisation(page: Page) {
 	return { person, organisation };
 }
 
-test("opens by a click and holds Account settings, My time report and Sign out, under the person's name, address and organisation", async ({
+test("opens by a click and holds Account settings, My time report, Help and Sign out, under the person's name, address and organisation", async ({
 	page,
 }) => {
 	const { person, organisation } = await personWithOrganisation(page);
@@ -72,6 +73,7 @@ test("opens by a click and holds Account settings, My time report and Sign out, 
 	await expect(menu.getByRole("menuitem")).toHaveText([
 		"Account settings",
 		"My time report",
+		"Help",
 		"Sign out",
 	]);
 	await expect(
@@ -129,7 +131,7 @@ test("Sign out ends the session and lands on the sign-in page", async ({ page })
 	await expect(page.getByRole("heading", { level: 1, name: "Enter your email" })).toBeVisible();
 });
 
-test("outside an organisation it holds the way out alone, called Use a different email where a new account lands", async ({
+test("outside an organisation it holds Help and the way out, called Use a different email where a new account lands", async ({
 	page,
 }) => {
 	const person = newPerson();
@@ -138,8 +140,8 @@ test("outside an organisation it holds the way out alone, called Use a different
 	await takenOver(page, "header");
 
 	const menu = await openProfileMenu(page);
-	await expect(menu.getByRole("menuitem")).toHaveText(["Use a different email"]);
-	await menu.getByRole("menuitem").click();
+	await expect(menu.getByRole("menuitem")).toHaveText(["Help", "Use a different email"]);
+	await menu.getByRole("menuitem", { name: "Use a different email" }).click();
 	await expect(page).toHaveURL("/sign-in");
 	expect(await whoIs(page)).toBeNull();
 });
@@ -189,6 +191,7 @@ test("My time report opens Reports with the person's own time this week; with a 
 		"Account settings",
 		"My time report",
 		"Your organisations",
+		"Help",
 		"Sign out",
 	]);
 	await menu.getByRole("menuitem", { name: "Your organisations" }).click();

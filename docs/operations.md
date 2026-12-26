@@ -137,6 +137,27 @@ dig +dnssec timesifier.com @1.1.1.1                                 # once the D
 
 **Warning.** Do not disable DNSSEC in Cloudflare while a DS is at the registrar, or the domain stops resolving. Remove the DS at Namecheap first and wait out its TTL.
 
+## Support mail
+
+`/help` and `/contact` tell a person where to write and how soon they are answered: within two working days, Monday to Friday in England, bank holidays apart. Both read `SUPPORT_EMAIL` (`app/landing/Site.tsx`) and `ANSWER_TIME` (`app/landing/help.ts`), and `test/claims.test.ts` ("the answer time is said once") keeps every other page and email from stating another time.
+
+**Who answers.** The owner, alone. Mail to the support address reaches the company's mailbox through Cloudflare Email Routing (the MX row above), and the owner reads it there on every working day.
+
+**Keeping the time.** The time runs from a message arriving to a person's answer; an automatic reply does not count. A message that arrives on a Friday is answered by the end of the following Tuesday, a day later for each bank holiday between.
+
+**When the owner is away** for more than one working day:
+
+1. Before leaving, the owner names one person to answer, and adds a rule in Cloudflare **Email** → **Email Routing** → **Routing rules** that sends the support address to that person's verified mailbox. Check Cloudflare's current documentation for the rule's form first.
+2. That person answers from the support address within the time, and passes on to the owner only what cannot wait.
+3. They are given no access to the platform console and no organisation's data. Looking inside an organisation still needs its owner's grant under Support access, which only a platform owner can use.
+4. On returning, the owner removes the rule, so that the catch-all delivers the address to the company's mailbox again, and reads what was answered.
+
+If nobody can be named, the time on the pages is not kept, and the owner changes `ANSWER_TIME` before leaving rather than break it. The stand-in arrangement is proposed with TS-165 and is the owner's to confirm.
+
+**What goes elsewhere.** A report of a security weakness goes to `security@`, and `/security#reporting` says how it is handled. A request about a person's data (a copy, a correction, a deletion) goes to `privacy@`, and the privacy notice says what the company does with it. One that arrives at the support address is taken up by whoever reads it, not sent back to the person to send again. No answer ever asks for a password or a sign-in code.
+
+**The day of a deploy that changes the support address:** send one message to it from outside the company's domain and write its arrival time on the card (TS-165).
+
 ## Opening payment
 
 Paying for a plan (TS-160) is built, and closed until the owner opens it. One Worker variable decides: `PAYMENT_OPEN`. Payment is open where its value is exactly `true`, and closed where it is anything else or not set, which is how every deployment starts (`paymentOpen` in `app/lib/deployment.ts`; decision 95).

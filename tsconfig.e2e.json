@@ -21,6 +21,7 @@
 		"app/notifications/kinds.ts",
 		"app/notifications/paths.ts",
 		"app/compliance/paths.ts",
+		"app/landing/help.ts",
 		"app/plans/plans.ts"
 	],
 	"compilerOptions": {

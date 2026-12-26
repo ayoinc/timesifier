@@ -289,11 +289,14 @@ test("creating an organisation: the field, the action and the way out, with the 
 	await tabTo(page, page.getByRole("button", { name: "Create organisation" }));
 	// Named for where it goes: the one organisation, or the list of several (W31).
 	await tabTo(page, page.getByRole("link", { name: /^Back to / }));
-	// The way out is in the profile menu at the end of the band, just before the field.
+	// The way out is in the profile menu at the end of the band, just before the
+	// field: its second item, after Help (TS-165).
 	await page.getByLabel("Organisation name").focus();
 	await page.keyboard.press("Shift+Tab");
 	const profile = page.getByRole("banner").getByRole("button", { name: /^Account menu for / });
 	await expectFocusShown(profile);
+	await page.keyboard.press("ArrowDown");
+	await expect(page.getByRole("menuitem", { name: "Help" })).toBeFocused();
 	await page.keyboard.press("ArrowDown");
 	await expect(page.getByRole("menuitem", { name: "Use a different email" })).toBeFocused();
 	await page.keyboard.press("Escape");
