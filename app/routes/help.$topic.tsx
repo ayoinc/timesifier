@@ -3,16 +3,19 @@ import { data } from "react-router";
 
 import { BuyerPage } from "~/landing/BuyerPage";
 import { AnswerTime, HelpWords, SupportAddress } from "~/landing/HelpWords";
-import { HELP_PATH, HELP_TOPICS, helpTopicPath } from "~/landing/help";
+import { HELP_PATH, helpTopicPath, helpTopics } from "~/landing/help";
 import { deploymentOperator } from "~/landing/operator";
 import { SECTION, SectionHead } from "~/landing/Section";
 import { LINK, pageMeta, rootOrigin } from "~/landing/Site";
+import { paymentOpen } from "~/lib/deployment";
 
 import type { Route } from "./+types/help.$topic";
 
 // One help topic (TS-165): its steps in order, each naming the controls by
 // the words on the page it describes, what is worth knowing beside them, and
-// the way to the support address. No form, no script, no session read.
+// the way to the support address. No form, no script, no session read. A
+// topic about plans says what Workspace settings does on this deployment, by
+// whether paying for a plan is open on it (`PAYMENT_OPEN`).
 
 export function meta({ matches, loaderData }: Route.MetaArgs) {
 	// With no topic the loader answered 404, and the error page has its own title.
@@ -28,7 +31,7 @@ export function meta({ matches, loaderData }: Route.MetaArgs) {
 
 /** The topic the address names, or a 404 where it names none. */
 export function loader({ params }: Route.LoaderArgs) {
-	const topic = HELP_TOPICS.find(({ slug }) => slug === params.topic);
+	const topic = helpTopics(paymentOpen(env)).find(({ slug }) => slug === params.topic);
 	if (!topic) throw data(null, { status: 404 });
 	return { topic, operator: deploymentOperator(env) };
 }

@@ -1,5 +1,5 @@
 // Relative, not `~`: the browser tests read this module too (tsconfig.e2e.json).
-import { NOTICE_DAYS, PLAN_DETAILS } from "../plans/plans";
+import { NOTICE_DAYS, PLAN_DETAILS, TRIAL_DAYS, TRIAL_PLAN } from "../plans/plans";
 
 // The help pages (TS-165): how soon a person is answered, and the topics, each
 // a flow of docs/navigation.md, "Flows", that is built, or a question about
@@ -62,6 +62,7 @@ const SUBMISSION = "timesheet/Submission.tsx";
 const APPROVALS = "routes/app/approvals.tsx";
 const INVITATIONS = "routes/app/invitations.tsx";
 const TEAM_TABS = "teams/TeamTabs.tsx";
+const PAYMENT = "plans/PaymentSettings.tsx";
 
 /** The flows of docs/navigation.md that are built, in its order. */
 const USING: readonly HelpTopic[] = [
@@ -269,8 +270,149 @@ const USING: readonly HelpTopic[] = [
 	},
 ];
 
-/** What an owner asks about plans. Paying for one is not open, and each topic says so. */
-const PAYING: readonly HelpTopic[] = [
+/** How to free a seat, which is the same whether or not paying for a plan is open. */
+const FREE_A_SEAT: HelpLine = {
+	text: 'To free a seat, open "Team". Under "Invitations", cancel an invitation nobody has accepted. Under "Members", press "Actions" beside a person and choose "Remove from organisation".',
+	on: [NAVIGATION, TEAM_TABS, "routes/app/members.tsx"],
+};
+
+/** Leaving, closing an organisation and deleting an account: the same in both states. */
+const LEAVING: readonly HelpLine[] = [
+	{
+		text: 'To leave an organisation yourself, open the menu under your initials, choose "Account settings" and press "Leave organisation" at the foot of the page. Your account stays.',
+		on: ["shell/ProfileMenu.tsx", "routes/app/account.tsx"],
+	},
+	{
+		text: 'To close an organisation for everybody, an owner opens "Workspace settings" and presses "Delete organisation" at the foot of the page.',
+		on: [NAVIGATION, SETTINGS],
+	},
+	{
+		text: 'A sheet asks for the "Organisation name". Type it exactly as it is shown and press "Delete organisation". This cannot be undone.',
+		on: [SETTINGS],
+	},
+	{
+		text: "To have your account deleted, write to {privacy} from the address you sign in with.",
+	},
+];
+
+/**
+ * What an owner asks about plans where paying for one is open on the
+ * deployment (`paymentOpen` in ~/lib/deployment): the same three addresses as
+ * `PAYING_CLOSED` has, saying what Workspace settings' Plan then does.
+ */
+const PAYING_OPEN: readonly HelpTopic[] = [
+	{
+		slug: "choosing-a-plan",
+		title: "Choosing a plan",
+		summary:
+			"Which plan your organisation is on, how its trial runs, and how an owner chooses a plan and pays for it.",
+		who: "For owners.",
+		steps: [
+			{
+				text: 'Open "Workspace settings" and find "Plan". Under "Your plan" you read the plan your organisation is on, how many of its seats are used and when a trial ends.',
+				on: [NAVIGATION, SETTINGS],
+			},
+			{ text: 'Press "Choose a plan".', on: [PAYMENT] },
+			{
+				text: 'Choose a "Plan", and whether it is "Billed" monthly or yearly. The sheet says what each costs, and the day before which nothing is charged.',
+				on: [PAYMENT],
+			},
+			{
+				text: 'Press "Continue to payment". You pay by card on Stripe\'s page, and come back to "Workspace settings".',
+				on: [PAYMENT, NAVIGATION],
+			},
+			{
+				text: 'Back under "Your plan", the plan now says how it is billed and the day of its first or next invoice.',
+				on: [SETTINGS],
+			},
+		],
+		notes: [
+			{
+				text: `A new organisation tries ${PLAN_DETAILS[TRIAL_PLAN].label} for ${TRIAL_DAYS} days, and no card is asked for. Without a paid plan it is then on ${PLAN_DETAILS.free.label}, with ${PLAN_DETAILS.free.seats} seats, and nothing it holds is deleted.`,
+			},
+			{
+				text: "A plan starts with one seat for each person the organisation holds on the day it is chosen. You can add more afterwards.",
+			},
+			{
+				text: `Each organisation is told at least ${NOTICE_DAYS} days before its first charge: one that chooses a plan sooner pays nothing until those days have passed.`,
+			},
+			{
+				text: "An organisation that was here before payment opened cannot choose a plan at once. Until it can, the same place says from which day.",
+			},
+			{
+				text: "Only an owner is shown the button. An admin reads how the plan stands. Every plan has every part of Timesifier, and the prices are on the {pricing} page.",
+			},
+		],
+	},
+	{
+		slug: "changing-seats",
+		title: "Changing seats",
+		summary:
+			"How many people your plan holds, how to free a seat, and how an owner pays for more or fewer of them.",
+		who: "For owners.",
+		steps: [
+			{
+				text: 'Open "Workspace settings" and find "Plan". It says how many seats are used, and how many the plan has.',
+				on: [NAVIGATION, SETTINGS],
+			},
+			{
+				text: 'Press "Change seats", type the number you want under "Seats" and press "Change seats" in the sheet. The page then says how many seats the plan pays for, and what the next invoice will carry.',
+				on: [PAYMENT],
+			},
+			FREE_A_SEAT,
+		],
+		notes: [
+			{ text: "Each member holds a seat, and so does each invitation not yet accepted." },
+			{
+				text: "The button is there once the organisation pays for a plan. Before that, choosing a plan sets its seats.",
+			},
+			{
+				text: "Each seat is charged at the plan's price. A seat added part way through a period is charged for the days left, on the next invoice.",
+			},
+			{
+				text: "A plan cannot have fewer seats than the people who hold one now. Free a seat first.",
+			},
+			{
+				text: "When every seat is taken, no further invitation can be sent until a seat is free or the plan has more.",
+			},
+		],
+	},
+	{
+		slug: "cancelling",
+		title: "Cancelling",
+		summary:
+			"How an owner stops paying for a plan, and how to leave an organisation or close one for everybody.",
+		steps: [
+			{
+				text: 'To stop paying, an owner opens "Workspace settings", finds "Plan" and presses "Manage payment".',
+				on: [NAVIGATION, SETTINGS, PAYMENT],
+			},
+			{
+				text: 'Press "Continue to Stripe". Stripe\'s page shows your invoices and your card. Open your plan there and cancel it: Stripe names the day until which the plan stays.',
+				on: [PAYMENT],
+			},
+			{
+				text: `Come back from Stripe's page. Once Timesifier has heard from Stripe, the plan says the day it ends. The organisation is then on ${PLAN_DETAILS.free.label}, and nothing is deleted.`,
+			},
+			...LEAVING,
+		],
+		notes: [
+			{
+				text: "Deleting an organisation that pays for a plan ends the plan too. Its subscription is cancelled at once, and nothing more is charged. What was already paid for the period it was in is not refunded.",
+			},
+			{
+				text: "The button is there once the organisation has chosen a plan. An organisation that has never paid has nothing to cancel.",
+			},
+			{
+				text: "An organisation's only owner cannot leave it. Make somebody else an owner first, or delete the organisation.",
+			},
+			{ text: "Take a copy of your data before you delete anything. The topic on data says how." },
+		],
+	},
+];
+
+/** The same three where paying for a plan is closed, as every deployment starts: each says so. */
+const PAYING_CLOSED: readonly HelpTopic[] = [
 	{
 		slug: "choosing-a-plan",
 		title: "Choosing a plan",
@@ -309,10 +451,7 @@ const PAYING: readonly HelpTopic[] = [
 				text: 'Open "Workspace settings" and find "Plan". It says how many seats are used, and how many the plan has.',
 				on: [NAVIGATION, SETTINGS],
 			},
-			{
-				text: 'To free a seat, open "Team". Under "Invitations", cancel an invitation nobody has accepted. Under "Members", press "Actions" beside a person and choose "Remove from organisation".',
-				on: [NAVIGATION, TEAM_TABS, "routes/app/members.tsx"],
-			},
+			FREE_A_SEAT,
 			{
 				text: "To hold more people, write to {support} from an owner's address, and say how many seats you need.",
 			},
@@ -329,23 +468,7 @@ const PAYING: readonly HelpTopic[] = [
 		title: "Cancelling",
 		summary:
 			"Nothing is charged today, so there is no payment to cancel. How to leave an organisation, or close one for everybody.",
-		steps: [
-			{
-				text: 'To leave an organisation yourself, open the menu under your initials, choose "Account settings" and press "Leave organisation" at the foot of the page. Your account stays.',
-				on: ["shell/ProfileMenu.tsx", "routes/app/account.tsx"],
-			},
-			{
-				text: 'To close an organisation for everybody, an owner opens "Workspace settings" and presses "Delete organisation" at the foot of the page.',
-				on: [NAVIGATION, SETTINGS],
-			},
-			{
-				text: 'A sheet asks for the "Organisation name". Type it exactly as it is shown and press "Delete organisation". This cannot be undone.',
-				on: [SETTINGS],
-			},
-			{
-				text: "To have your account deleted, write to {privacy} from the address you sign in with.",
-			},
-		],
+		steps: LEAVING,
 		notes: [
 			{
 				text: "An organisation's only owner cannot leave it. Make somebody else an owner first, or delete the organisation.",
@@ -353,59 +476,76 @@ const PAYING: readonly HelpTopic[] = [
 			{ text: "Take a copy of your data before you delete anything. The topic on data says how." },
 		],
 	},
-	{
-		slug: "your-data",
-		title: "What happens to your data",
-		summary:
-			"What stays and what goes when a trial ends, when a person leaves and when an organisation is deleted, and how to take a copy first.",
-		steps: [
-			{
-				text: 'An owner takes a copy of everything: open "Workspace settings", find "Plan", choose "Export everything" and confirm on the page it opens. It makes one ZIP file of all the organisation holds, kept for 7 days.',
-				on: [NAVIGATION, SETTINGS],
-			},
-			{
-				text: 'Anybody takes a copy of their own: choose "Account settings" in the menu under your initials, then "Download my data".',
-				on: ["shell/ProfileMenu.tsx", "routes/app/account.tsx"],
-			},
-			{
-				text: 'A report\'s entries download from "Reports", with "Export as CSV".',
-				on: [NAVIGATION, "routes/app/reports.tsx"],
-			},
-		],
-		notes: [
-			{
-				text: `When a trial ends, the organisation is on ${PLAN_DETAILS.free.label}. Nothing is deleted, and its time stays where it is.`,
-			},
-			{
-				text: "When a person leaves an organisation, or is removed from it, the time and expenses they recorded stay with the organisation.",
-			},
-			{
-				text: "When an owner deletes an organisation, everything in it goes with it, for everybody, and it cannot be brought back.",
-			},
-			{
-				text: "The {privacy notice} says what is stored, who sees it, where and for how long. The {terms} say whose it is.",
-			},
-		],
-	},
 ];
 
-/** The topics in the two groups `/help` lists them in. */
-export const HELP_GROUPS = [
-	{
-		id: "using",
-		title: "Using Timesifier",
-		lead: "What most people do in their first week, a step at a time.",
-		topics: USING,
-	},
-	{
-		id: "paying",
-		title: "Plans and paying",
-		lead: "Timesifier is free until payment opens. These say how plans stand today.",
-		topics: PAYING,
-	},
-] as const;
+/** What happens to data: the same in both states. */
+const YOUR_DATA: HelpTopic = {
+	slug: "your-data",
+	title: "What happens to your data",
+	summary:
+		"What stays and what goes when a trial ends, when a person leaves and when an organisation is deleted, and how to take a copy first.",
+	steps: [
+		{
+			text: 'An owner takes a copy of everything: open "Workspace settings", find "Plan", choose "Export everything" and confirm on the page it opens. It makes one ZIP file of all the organisation holds, kept for 7 days.',
+			on: [NAVIGATION, SETTINGS],
+		},
+		{
+			text: 'Anybody takes a copy of their own: choose "Account settings" in the menu under your initials, then "Download my data".',
+			on: ["shell/ProfileMenu.tsx", "routes/app/account.tsx"],
+		},
+		{
+			text: 'A report\'s entries download from "Reports", with "Export as CSV".',
+			on: [NAVIGATION, "routes/app/reports.tsx"],
+		},
+	],
+	notes: [
+		{
+			text: `When a trial ends, the organisation is on ${PLAN_DETAILS.free.label}. Nothing is deleted, and its time stays where it is.`,
+		},
+		{
+			text: "When a person leaves an organisation, or is removed from it, the time and expenses they recorded stay with the organisation.",
+		},
+		{
+			text: "When an owner deletes an organisation, everything in it goes with it, for everybody, and it cannot be brought back.",
+		},
+		{
+			text: "The {privacy notice} says what is stored, who sees it, where and for how long. The {terms} say whose it is.",
+		},
+	],
+};
 
-export const HELP_TOPICS: readonly HelpTopic[] = [...USING, ...PAYING];
+/**
+ * The topics in the two groups `/help` lists them in, for a deployment where
+ * paying for a plan is open or closed (`paymentOpen` in ~/lib/deployment). The
+ * pages read the deployment's setting, never a session: everybody is shown
+ * the same.
+ */
+export function helpGroups(paymentOpen: boolean) {
+	return [
+		{
+			id: "using",
+			title: "Using Timesifier",
+			lead: "What most people do in their first week, a step at a time.",
+			topics: USING,
+		},
+		{
+			id: "paying",
+			title: "Plans and paying",
+			lead: paymentOpen
+				? "How an organisation chooses a plan, pays for it and stops paying."
+				: "Timesifier is free until payment opens. These say how plans stand today.",
+			topics: [...(paymentOpen ? PAYING_OPEN : PAYING_CLOSED), YOUR_DATA],
+		},
+	] as const;
+}
+
+/** Every topic, in the order `/help` lists them. */
+export function helpTopics(paymentOpen: boolean): readonly HelpTopic[] {
+	return helpGroups(paymentOpen).flatMap(({ topics }) => topics);
+}
+
+/** The topics' addresses below `/help`, which are the same in both states. */
+export const HELP_TOPIC_SLUGS: readonly string[] = helpTopics(false).map(({ slug }) => slug);
 
 /** The address of one topic's page. */
 export function helpTopicPath(slug: string): string {

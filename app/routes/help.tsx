@@ -3,9 +3,9 @@ import { env } from "cloudflare:workers";
 import { BuyerPage } from "~/landing/BuyerPage";
 import { AnswerTime, HelpWords, SupportAddress } from "~/landing/HelpWords";
 import {
-	HELP_GROUPS,
 	HELP_PATH,
 	type HelpLine,
+	helpGroups,
 	helpTopicPath,
 	REPORT_ELSEWHERE,
 	REPORT_INCLUDE,
@@ -14,6 +14,7 @@ import {
 import { deploymentOperator } from "~/landing/operator";
 import { SECTION, SectionHead } from "~/landing/Section";
 import { LINK, pageMeta, rootOrigin, SUPPORT_EMAIL } from "~/landing/Site";
+import { paymentOpen } from "~/lib/deployment";
 
 import type { Route } from "./+types/help";
 
@@ -33,9 +34,19 @@ export function meta({ matches }: Route.MetaArgs) {
 	});
 }
 
-/** The company that runs this deployment, which the foot names. */
+/**
+ * The company that runs this deployment, which the foot names, and the topics
+ * as they stand on it: those about plans differ by whether paying for one is
+ * open (`PAYMENT_OPEN`). Only what the list shows of each is sent.
+ */
 export function loader() {
-	return { operator: deploymentOperator(env) };
+	return {
+		operator: deploymentOperator(env),
+		groups: helpGroups(paymentOpen(env)).map(({ topics, ...group }) => ({
+			...group,
+			topics: topics.map(({ slug, title, summary, who }) => ({ slug, title, summary, who })),
+		})),
+	};
 }
 
 /** A list of plain sentences under a small heading, as the report's two lists are. */
@@ -56,7 +67,7 @@ function Lines({ id, title, lines }: { id: string; title: string; lines: readonl
 	);
 }
 
-export default function Help({ loaderData: { operator } }: Route.ComponentProps) {
+export default function Help({ loaderData: { operator, groups } }: Route.ComponentProps) {
 	return (
 		<BuyerPage
 			path={HELP_PATH}
@@ -73,7 +84,7 @@ export default function Help({ loaderData: { operator } }: Route.ComponentProps)
 			operator={operator}
 			invite={false}
 		>
-			{HELP_GROUPS.map(({ id, title, lead, topics }, index) => (
+			{groups.map(({ id, title, lead, topics }, index) => (
 				<section
 					key={id}
 					aria-labelledby={`${id}-heading`}

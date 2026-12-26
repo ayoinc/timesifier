@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 
-import { ANSWER_TIME, HELP_PATH, HELP_TOPICS, helpTopicPath } from "../app/landing/help";
+import { ANSWER_TIME, HELP_PATH, helpTopicPath, helpTopics } from "../app/landing/help";
 import { NEW_ORGANISATION_PATH } from "../app/shell/destinations";
 import { newPerson, ownAddress, profileButton, signIn, TIME_WITH_TURNS } from "./auth";
 import { SIGNED_OUT } from "./auth-state";
@@ -18,6 +18,9 @@ import { homePath } from "./organisation";
 // each screen is photographed into it.
 
 const SHOT_DIR = process.env.SHOT_DIR;
+// This server is a deployment as every one starts, with paying for a plan
+// closed; e2e/plan-payment.spec.ts reads the topics where it is open.
+const HELP_TOPICS = helpTopics(false);
 const SUBMITTING = HELP_TOPICS.find(({ slug }) => slug === "submitting-a-week");
 if (!SUBMITTING) throw new Error("Help has no topic on submitting a week.");
 const ANSWERED = `${ANSWER_TIME.sentence} ${ANSWER_TIME.workingDaysAre}`;
@@ -151,6 +154,16 @@ test.describe("nobody signed in", () => {
 			const response = await page.goto(helpTopicPath("no-such-topic"));
 			expect(response?.status()).toBe(404);
 		});
+	});
+
+	test("where paying for a plan is closed, the topic on choosing one sends nobody to a button", async ({
+		page,
+	}) => {
+		await page.goto(helpTopicPath("choosing-a-plan"));
+		const main = page.getByRole("main");
+		await expect(main).toContainText("Plans are set by Timesifier for now.");
+		await expect(main).not.toContainText("Stripe");
+		await expect(main).not.toContainText("Choose a plan");
 	});
 
 	test.describe("without script", () => {

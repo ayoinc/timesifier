@@ -5,7 +5,8 @@ import { join } from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { chargeInWords, PLAN_DETAILS, TRIAL_PLAN } from "../app/plans/plans";
+import { HELP_PATH, helpTopicPath, helpTopics } from "../app/landing/help";
+import { chargeInWords, PLAN_DETAILS, TRIAL_DAYS, TRIAL_PLAN } from "../app/plans/plans";
 import { destinationPath } from "../app/shell/destinations";
 import { newPerson, ownAddress, signIn, signOut, TIME_WITH_TURNS } from "./auth";
 import { SIGNED_OUT } from "./auth-state";
@@ -110,6 +111,40 @@ for (const viewport of [
 		test.describe(`in a window ${viewport.width}px wide, in the ${colorScheme} scheme`, () => {
 			test.use({ viewport, chosenScheme: colorScheme });
 			const at = `${viewport.width}-${colorScheme}`;
+
+			test("the help pages say how to choose a plan, change its seats and cancel, by the words of the section", async ({
+				page,
+			}) => {
+				// Help (TS-165) reads the deployment's setting and no session: nobody is signed in.
+				await page.goto(HELP_PATH);
+				const main = page.getByRole("main");
+				await expect(main).toContainText(
+					"How an organisation chooses a plan, pays for it and stops paying.",
+				);
+				await expect(main).not.toContainText("until payment opens");
+				await check(page, `help-open-${at}`);
+
+				for (const { slug, title, steps } of helpTopics(true).filter(({ slug }) =>
+					["choosing-a-plan", "changing-seats", "cancelling"].includes(slug),
+				)) {
+					await main.getByRole("link", { name: title, exact: true }).click();
+					await expect(page).toHaveURL(helpTopicPath(slug));
+					const list = page.getByRole("main").getByRole("list", { name: "The steps" });
+					await expect(list.getByRole("listitem")).toHaveCount(steps.length);
+					await expect(page.getByRole("main")).not.toContainText("Plans are set by Timesifier");
+					await check(page, `help-open-${slug}-${at}`);
+					await page.goBack();
+				}
+
+				// The words the topics quote are the buttons' own, read from the page beside the section's test.
+				await page.goto(helpTopicPath("choosing-a-plan"));
+				await expect(page.getByRole("main")).toContainText('Press "Choose a plan".');
+				await expect(page.getByRole("main")).toContainText(
+					`tries ${PLAN_DETAILS[TRIAL_PLAN].label} for ${TRIAL_DAYS} days`,
+				);
+				await page.goto(helpTopicPath("cancelling"));
+				await expect(page.getByRole("main")).toContainText('presses "Manage payment"');
+			});
 
 			test("an owner sees the plan, its seats and the trial, and is sent to Stripe Checkout; an admin is shown no form", async ({
 				page,
