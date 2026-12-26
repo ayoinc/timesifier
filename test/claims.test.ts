@@ -7,7 +7,7 @@ import { env, exports } from "cloudflare:workers";
 import { routes as builtRoutes } from "virtual:react-router/server-build";
 import { getTableColumns, is } from "drizzle-orm";
 import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
-import { expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ActivitySource } from "~/activity/actions";
 import { INVITATION_LIFETIME_SECONDS } from "~/auth/invitation-email";
 import { signInCodeEmail } from "~/auth/sign-in-code-email";
@@ -43,11 +43,12 @@ import { XERO_COLUMNS } from "~/invoices/xero";
 import { CAPABILITIES, inWords } from "~/landing/capabilities";
 import {
 	ANSWER_TIME,
-	HELP_GROUPS,
 	HELP_PATH,
-	HELP_TOPICS,
+	HELP_TOPIC_SLUGS,
 	type HelpLine,
+	helpGroups,
 	helpTopicPath,
+	helpTopics,
 	REPORT_ELSEWHERE,
 	REPORT_INCLUDE,
 	REPORT_NEVER,
@@ -116,6 +117,8 @@ import {
 	PRICE_CURRENCY,
 	PRICES,
 	pounds,
+	TRIAL_DAYS,
+	TRIAL_PLAN,
 } from "~/plans/plans";
 import { DAILY_MAIL_CAP, MAIL_BATCH, SIGN_IN_DAYS, SUPPORT_HOURS } from "~/platform/limits";
 import { REPORT_VIEWS } from "~/reports/views";
@@ -754,7 +757,7 @@ it("the sitemap lists exactly the public pages, which link to one another and no
 	});
 	// One module describes every help topic (TS-165), so the topics count as one.
 	const described = Object.values(routes).filter((source) => /\bpageMeta\(/.test(source));
-	expect(described).toHaveLength(listed.length - HELP_TOPICS.length + 1);
+	expect(described).toHaveLength(listed.length - HELP_TOPIC_SLUGS.length + 1);
 
 	const robots = await exports.default.fetch(`${ORIGIN}/robots.txt`);
 	expect(robots.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
@@ -1092,108 +1095,151 @@ const modules = Object.fromEntries(
 	).map(([path, text]) => [path.slice("../app/".length), text]),
 );
 
-/** Every line a help page shows, with where it is shown. */
-const HELP_LINES: { where: string; line: HelpLine }[] = [
-	...HELP_TOPICS.flatMap(({ slug, steps, notes }) =>
-		[...steps, ...notes].map((line) => ({ where: helpTopicPath(slug), line })),
-	),
-	...[...REPORT_INCLUDE, ...REPORT_NEVER, ...REPORT_ELSEWHERE].map((line) => ({
-		where: HELP_PATH,
-		line,
-	})),
-];
+// The topics about plans have two wordings, by whether paying for a plan is
+// open on the deployment (`PAYMENT_OPEN`): each test holds in both.
+describe.each([
+	["closed", false],
+	["open", true],
+] as const)("help, where paying for a plan is %s", (_state, open) => {
+	const HELP_TOPICS = helpTopics(open);
+	/** Every line a help page shows, with where it is shown. */
+	const HELP_LINES: { where: string; line: HelpLine }[] = [
+		...HELP_TOPICS.flatMap(({ slug, steps, notes }) =>
+			[...steps, ...notes].map((line) => ({ where: helpTopicPath(slug), line })),
+		),
+		...[...REPORT_INCLUDE, ...REPORT_NEVER, ...REPORT_ELSEWHERE].map((line) => ({
+			where: HELP_PATH,
+			line,
+		})),
+	];
 
-it("the help pages cover each built flow", async () => {
-	// The flows of docs/navigation.md that are built, by their numbers there, and what an owner asks about paying.
-	const BUILT = [
-		[1, "First sign-in and setup", "first-sign-in"],
-		[2, "Tracking time: timer and manual, day and week", "tracking-time"],
-		[3, "Submitting a week for approval", "submitting-a-week"],
-		[4, "Approving or returning", "approving-or-returning"],
-		[5, "Running a report and exporting it", "reports-and-exports"],
-		[6, "Inviting a person", "inviting-a-person"],
-	] as const;
-	const PAYING = ["choosing-a-plan", "changing-seats", "cancelling", "your-data"];
-	for (const [flow, heading] of BUILT) expect(navigation).toContain(`### ${flow}. ${heading}\n`);
-	expect(HELP_TOPICS.map(({ flow, slug }) => [flow, slug])).toEqual([
-		...BUILT.map(([flow, , slug]) => [flow, slug]),
-		...PAYING.map((slug) => [undefined, slug]),
-	]);
-	expect(HELP_GROUPS.flatMap(({ topics }) => topics)).toEqual(HELP_TOPICS);
+	beforeEach(() => {
+		setBinding("PAYMENT_OPEN", open ? "true" : undefined);
+	});
 
-	// /help lists every one of them, and each has a page with its steps in order.
-	const index = await page(HELP_PATH);
-	for (const { slug, title, summary, steps, notes } of HELP_TOPICS) {
-		expect(index, slug).toContain(`<a href="${helpTopicPath(slug)}"`);
-		expect(words(index), slug).toContain(title);
-		const html = await page(helpTopicPath(slug));
-		expect(html, slug).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
-		expect(steps.length, slug).toBeGreaterThan(2);
-		const text = words(html).replace(/&quot;/g, '"');
-		expect(text, slug).toContain(summary);
-		const shown = (line: HelpLine) => line.text.split(/\{[^}]+\}/)[0] ?? "";
-		const places = steps.map((step, at) => text.indexOf(`Step ${at + 1}: ${shown(step)}`));
-		expect(places, slug).not.toContain(-1);
-		expect(places, slug).toEqual([...places].sort((a, b) => a - b));
-		for (const note of notes) expect(text, slug).toContain(shown(note));
-		expect(html, slug).not.toContain("<form");
-	}
-	// A topic nobody wrote is not a page.
-	expect((await exports.default.fetch(`${ORIGIN}${helpTopicPath("no-such-topic")}`)).status).toBe(
-		404,
-	);
+	it("the help pages cover each built flow", async () => {
+		// The flows of docs/navigation.md that are built, by their numbers there, and what an owner asks about paying.
+		const BUILT = [
+			[1, "First sign-in and setup", "first-sign-in"],
+			[2, "Tracking time: timer and manual, day and week", "tracking-time"],
+			[3, "Submitting a week for approval", "submitting-a-week"],
+			[4, "Approving or returning", "approving-or-returning"],
+			[5, "Running a report and exporting it", "reports-and-exports"],
+			[6, "Inviting a person", "inviting-a-person"],
+		] as const;
+		const PAYING = ["choosing-a-plan", "changing-seats", "cancelling", "your-data"];
+		for (const [flow, heading] of BUILT) expect(navigation).toContain(`### ${flow}. ${heading}\n`);
+		expect(HELP_TOPICS.map(({ flow, slug }) => [flow, slug])).toEqual([
+			...BUILT.map(([flow, , slug]) => [flow, slug]),
+			...PAYING.map((slug) => [undefined, slug]),
+		]);
+		// The addresses are the same in both states: they are the sitemap's.
+		expect(HELP_TOPICS.map(({ slug }) => slug)).toEqual(HELP_TOPIC_SLUGS);
+		const paying = helpGroups(open)[1];
 
-	// A person reporting a problem is told what to include, and what never to send.
-	const text = words(index).replace(/&quot;/g, '"');
-	for (const line of [...REPORT_INCLUDE, ...REPORT_NEVER]) expect(text).toContain(line.text);
-	expect(REPORT_NEVER.map(({ text }) => text).join(" ")).toMatch(
-		/password.*sign-in code.*Other people's personal data/s,
-	);
-	expect(index).not.toContain("<form");
-
-	// The figures the topics state are the ones the code keeps.
-	const told = (slug: string) =>
-		HELP_TOPICS.filter((topic) => topic.slug === slug)
-			.flatMap(({ steps, notes }) => [...steps, ...notes])
-			.map((line) => line.text)
-			.join(" ");
-	expect(told("inviting-a-person")).toContain(`for ${INVITATION_LIFETIME_SECONDS / 86_400} days`);
-	expect(told("approving-or-returning")).toContain(
-		`at most ${PERIOD_COMMENT_MAX_LENGTH} characters`,
-	);
-	expect(told("your-data")).toContain(`kept for ${EXPORT_KEEP_DAYS} days`);
-	expect(told("choosing-a-plan")).toContain(`at least ${NOTICE_DAYS} days before`);
-	expect(told("choosing-a-plan")).toContain(
-		`on ${PLAN_DETAILS.free.label}, with ${PLAN_DETAILS.free.seats} seats`,
-	);
-});
-
-it("every control a help page names exists", () => {
-	/** Whether the module draws the label: as a whole string, or as the whole text of an element. */
-	const draws = (path: string, label: string) => {
-		const literal = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		return new RegExp(`["'\`>]\\s*${literal}\\s*["'\`<]`).test(modules[path] ?? "");
-	};
-	let named = 0;
-	for (const { where, line } of HELP_LINES) {
-		const labels = [...line.text.matchAll(/"([^"]+)"/g)].map(([, label]) => label ?? "");
-		// A line that names no control names no module, and the other way about.
-		expect(labels.length > 0, `${where}: ${line.text}`).toBe(line.on !== undefined);
-		for (const path of line.on ?? []) expect(modules[path], `${where}: ${path}`).toBeDefined();
-		for (const label of labels) {
-			const drawing = (line.on ?? []).filter((path) => draws(path, label));
-			expect(drawing, `${where}: "${label}" in ${(line.on ?? []).join(", ")}`).not.toEqual([]);
-			named += 1;
+		// /help lists every one of them, and each has a page with its steps in order.
+		const index = await page(HELP_PATH);
+		expect(words(index)).toContain(paying.lead);
+		for (const { slug, title, summary, steps, notes } of HELP_TOPICS) {
+			expect(index, slug).toContain(`<a href="${helpTopicPath(slug)}"`);
+			expect(words(index), slug).toContain(title);
+			const html = await page(helpTopicPath(slug));
+			expect(html, slug).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
+			expect(steps.length, slug).toBeGreaterThan(2);
+			const text = words(html).replace(/&quot;/g, '"');
+			expect(text, slug).toContain(summary);
+			const shown = (line: HelpLine) => line.text.split(/\{[^}]+\}/)[0] ?? "";
+			const places = steps.map((step, at) => text.indexOf(`Step ${at + 1}: ${shown(step)}`));
+			expect(places, slug).not.toContain(-1);
+			expect(places, slug).toEqual([...places].sort((a, b) => a - b));
+			for (const note of notes) expect(text, slug).toContain(shown(note));
+			expect(html, slug).not.toContain("<form");
 		}
-		// Every module the line names draws one of its labels: none is left from an older wording.
-		for (const path of line.on ?? []) {
-			expect(
-				labels.some((label) => draws(path, label)),
-				`${where}: ${path} draws none of ${labels.join(", ")}`,
-			).toBe(true);
+		// A topic nobody wrote is not a page.
+		expect((await exports.default.fetch(`${ORIGIN}${helpTopicPath("no-such-topic")}`)).status).toBe(
+			404,
+		);
+
+		// A person reporting a problem is told what to include, and what never to send.
+		const text = words(index).replace(/&quot;/g, '"');
+		for (const line of [...REPORT_INCLUDE, ...REPORT_NEVER]) expect(text).toContain(line.text);
+		expect(REPORT_NEVER.map(({ text }) => text).join(" ")).toMatch(
+			/password.*sign-in code.*Other people's personal data/s,
+		);
+		expect(index).not.toContain("<form");
+
+		// The figures the topics state are the ones the code keeps.
+		const told = (slug: string) =>
+			HELP_TOPICS.filter((topic) => topic.slug === slug)
+				.flatMap(({ steps, notes }) => [...steps, ...notes])
+				.map((line) => line.text)
+				.join(" ");
+		expect(told("inviting-a-person")).toContain(`for ${INVITATION_LIFETIME_SECONDS / 86_400} days`);
+		expect(told("approving-or-returning")).toContain(
+			`at most ${PERIOD_COMMENT_MAX_LENGTH} characters`,
+		);
+		expect(told("your-data")).toContain(`kept for ${EXPORT_KEEP_DAYS} days`);
+		expect(told("choosing-a-plan")).toContain(`at least ${NOTICE_DAYS} days before`);
+		expect(told("choosing-a-plan")).toContain(
+			`on ${PLAN_DETAILS.free.label}, with ${PLAN_DETAILS.free.seats} seats`,
+		);
+
+		// What the three topics about plans say is what Workspace settings does on this deployment.
+		const plans = ["choosing-a-plan", "changing-seats", "cancelling"].map(told).join(" ");
+		const everything = HELP_TOPICS.map(({ slug }) => told(slug)).join(" ");
+		const OPEN_ONLY = /Stripe|Choose a plan|Change seats|Manage payment|Continue to/;
+		const CLOSED_ONLY = /Plans are set by Timesifier|until payment opens|Nothing is charged today/;
+		if (open) {
+			for (const control of [
+				"Choose a plan",
+				"Continue to payment",
+				"Change seats",
+				"Manage payment",
+				"Continue to Stripe",
+			]) {
+				expect(plans).toContain(`"${control}"`);
+			}
+			expect(told("choosing-a-plan")).toContain(
+				`tries ${PLAN_DETAILS[TRIAL_PLAN].label} for ${TRIAL_DAYS} days, and no card is asked for`,
+			);
+			expect(told("cancelling")).toContain(
+				`The organisation is then on ${PLAN_DETAILS.free.label}, and nothing is deleted.`,
+			);
+			expect(`${everything} ${words(index)}`).not.toMatch(CLOSED_ONLY);
+		} else {
+			expect(plans).toContain("Plans are set by Timesifier for now.");
+			// Nobody is sent to a button that is not there, or told of Stripe, while payment is closed.
+			expect(`${everything} ${words(index)}`).not.toMatch(OPEN_ONLY);
 		}
-	}
-	expect(named).toBeGreaterThan(50);
+	});
+
+	it("every control a help page names exists", () => {
+		/** Whether the module draws the label: as a whole string, or as the whole text of an element. */
+		const draws = (path: string, label: string) => {
+			const literal = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+			return new RegExp(`["'\`>]\\s*${literal}\\s*["'\`<]`).test(modules[path] ?? "");
+		};
+		let named = 0;
+		for (const { where, line } of HELP_LINES) {
+			const labels = [...line.text.matchAll(/"([^"]+)"/g)].map(([, label]) => label ?? "");
+			// A line that names no control names no module, and the other way about.
+			expect(labels.length > 0, `${where}: ${line.text}`).toBe(line.on !== undefined);
+			for (const path of line.on ?? []) expect(modules[path], `${where}: ${path}`).toBeDefined();
+			for (const label of labels) {
+				const drawing = (line.on ?? []).filter((path) => draws(path, label));
+				expect(drawing, `${where}: "${label}" in ${(line.on ?? []).join(", ")}`).not.toEqual([]);
+				named += 1;
+			}
+			// Every module the line names draws one of its labels: none is left from an older wording.
+			for (const path of line.on ?? []) {
+				expect(
+					labels.some((label) => draws(path, label)),
+					`${where}: ${path} draws none of ${labels.join(", ")}`,
+				).toBe(true);
+			}
+		}
+		expect(named).toBeGreaterThan(50);
+	});
 });
 
 it("the answer time is said once", async () => {
@@ -1202,11 +1248,7 @@ it("the answer time is said once", async () => {
 	);
 	const said = `${ANSWER_TIME.sentence} ${ANSWER_TIME.workingDaysAre}`;
 	// Help, each of its topics and the contact page state it, with the address it is promised for.
-	for (const path of [
-		HELP_PATH,
-		CONTACT_PATH,
-		...HELP_TOPICS.map(({ slug }) => helpTopicPath(slug)),
-	]) {
+	for (const path of [HELP_PATH, CONTACT_PATH, ...HELP_TOPIC_SLUGS.map(helpTopicPath)]) {
 		const html = await page(path);
 		expect(words(html), path).toContain(said);
 		expect(html, path).toContain(`href="mailto:${SUPPORT_EMAIL}"`);

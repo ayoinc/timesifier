@@ -5,7 +5,7 @@ import { Wordmark } from "~/components/Wordmark";
 import { OPENAPI_PATH } from "~/integrations/paths";
 import { SIGN_IN_PATH } from "~/routes/auth/paths";
 
-import { HELP_PATH, HELP_TOPICS, helpTopicPath } from "./help";
+import { HELP_PATH, HELP_TOPIC_SLUGS, helpTopicPath } from "./help";
 import { type Operator, OperatorDetails } from "./operator";
 import type { PhotoSource } from "./photos";
 
@@ -52,7 +52,7 @@ export const PUBLIC_PAGES = [
 	CONTACT_PATH,
 	// Help (TS-165), and a page for each of its topics.
 	HELP_PATH,
-	...HELP_TOPICS.map(({ slug }) => helpTopicPath(slug)),
+	...HELP_TOPIC_SLUGS.map(helpTopicPath),
 ] as const;
 
 /**
