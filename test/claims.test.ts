@@ -9,6 +9,7 @@ import { getTableColumns, is } from "drizzle-orm";
 import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { expect, it, vi } from "vitest";
 import { ActivitySource } from "~/activity/actions";
+import { INVITATION_LIFETIME_SECONDS } from "~/auth/invitation-email";
 import { signInCodeEmail } from "~/auth/sign-in-code-email";
 import { builtInPlatformBrand } from "~/brand/platform-brand.server";
 import {
@@ -40,6 +41,17 @@ import { BACKOFF_MINUTES, SWITCH_OFF_AFTER } from "~/integrations/webhooks.serve
 import { DOCUMENT_EMAILS } from "~/invoices/mail.server";
 import { XERO_COLUMNS } from "~/invoices/xero";
 import { CAPABILITIES, inWords } from "~/landing/capabilities";
+import {
+	ANSWER_TIME,
+	HELP_GROUPS,
+	HELP_PATH,
+	HELP_TOPICS,
+	type HelpLine,
+	helpTopicPath,
+	REPORT_ELSEWHERE,
+	REPORT_INCLUDE,
+	REPORT_NEVER,
+} from "~/landing/help";
 import { parseMarkdown } from "~/landing/markdown";
 import { deploymentOperator } from "~/landing/operator";
 import { PHOTOS } from "~/landing/photos";
@@ -61,6 +73,7 @@ import {
 	PUBLIC_PAGES,
 	SECURITY_EMAIL,
 	SECURITY_PATH,
+	SUPPORT_EMAIL,
 	TERMS_PATH,
 } from "~/landing/Site";
 import { homeStructuredData } from "~/landing/structured-data";
@@ -93,6 +106,7 @@ import {
 	maySeeTimeOf,
 } from "~/organisations/access";
 import { Role } from "~/organisations/roles";
+import { PERIOD_COMMENT_MAX_LENGTH } from "~/periods/periods";
 import { NOTICE_DAYS, PLAN_DETAILS, PLANS, PRICE_CURRENCY, PRICES, pounds } from "~/plans/plans";
 import { DAILY_MAIL_CAP, MAIL_BATCH, SIGN_IN_DAYS, SUPPORT_HOURS } from "~/platform/limits";
 import { REPORT_VIEWS } from "~/reports/views";
@@ -694,6 +708,12 @@ it("the sitemap lists exactly the public pages, which link to one another and no
 		if (reached.has(next)) continue;
 		reached.add(next);
 		const html = await page(new URL(next).pathname);
+		// The foot of every one of them leads to Help, beside Contact (TS-165).
+		expect(html, next).toMatch(
+			new RegExp(
+				`<a href="${HELP_PATH}"[^>]*>Help</a></li><li><a href="${CONTACT_PATH}"[^>]*>Contact</a>`,
+			),
+		);
 		for (const [tag] of html.matchAll(/<a\b[^>]*>/g)) {
 			const href = attribute(tag, "href") ?? "";
 			if (href.startsWith("mailto:")) continue;
@@ -723,8 +743,9 @@ it("the sitemap lists exactly the public pages, which link to one another and no
 		query: "?raw",
 		import: "default",
 	});
+	// One module describes every help topic (TS-165), so the topics count as one.
 	const described = Object.values(routes).filter((source) => /\bpageMeta\(/.test(source));
-	expect(described).toHaveLength(listed.length);
+	expect(described).toHaveLength(listed.length - HELP_TOPICS.length + 1);
 
 	const robots = await exports.default.fetch(`${ORIGIN}/robots.txt`);
 	expect(robots.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
@@ -1025,10 +1046,10 @@ it("the published API reference is docs/api.md", async () => {
 	expect(html).toContain(`href="${OPENAPI_PATH}"`);
 });
 
-it("the contact page gives the company's details and its addresses, with no form and no promised time", async () => {
+it("the contact page gives the company's details and its addresses, with no form", async () => {
 	const html = await page(CONTACT_PATH);
 	const text = words(html);
-	for (const email of [HELLO_EMAIL, PRIVACY_EMAIL, SECURITY_EMAIL]) {
+	for (const email of [SUPPORT_EMAIL, PRIVACY_EMAIL, SECURITY_EMAIL]) {
 		expect(html).toContain(`href="mailto:${email}"`);
 	}
 	const { name, companyNumber, registeredIn, registeredOffice } = deploymentOperator(env);
@@ -1036,7 +1057,161 @@ it("the contact page gives the company's details and its addresses, with no form
 		`Timesifier is operated by ${name}, a company registered in ${registeredIn} with company number ${companyNumber}. Its registered office is ${registeredOffice}.`,
 	);
 	expect(html).not.toContain("<form");
-	expect(text).not.toMatch(/within \d|working days?|hours? to (answer|reply)|respond/i);
+});
+
+// Help (TS-165): the topics are the flows that are built, their steps name the
+// controls by the words on the page, and one constant says how soon a person
+// is answered.
+
+const navigation = import.meta.glob<string>("../docs/navigation.md", {
+	eager: true,
+	query: "?raw",
+	import: "default",
+})["../docs/navigation.md"];
+
+/** Every module of the application, as text, by its path below `app/`. */
+const modules = Object.fromEntries(
+	Object.entries(
+		import.meta.glob<string>("../app/**/*.{ts,tsx}", {
+			eager: true,
+			query: "?raw",
+			import: "default",
+		}),
+	).map(([path, text]) => [path.slice("../app/".length), text]),
+);
+
+/** Every line a help page shows, with where it is shown. */
+const HELP_LINES: { where: string; line: HelpLine }[] = [
+	...HELP_TOPICS.flatMap(({ slug, steps, notes }) =>
+		[...steps, ...notes].map((line) => ({ where: helpTopicPath(slug), line })),
+	),
+	...[...REPORT_INCLUDE, ...REPORT_NEVER, ...REPORT_ELSEWHERE].map((line) => ({
+		where: HELP_PATH,
+		line,
+	})),
+];
+
+it("the help pages cover each built flow", async () => {
+	// The flows of docs/navigation.md that are built, by their numbers there, and what an owner asks about paying.
+	const BUILT = [
+		[1, "First sign-in and setup", "first-sign-in"],
+		[2, "Tracking time: timer and manual, day and week", "tracking-time"],
+		[3, "Submitting a week for approval", "submitting-a-week"],
+		[4, "Approving or returning", "approving-or-returning"],
+		[5, "Running a report and exporting it", "reports-and-exports"],
+		[6, "Inviting a person", "inviting-a-person"],
+	] as const;
+	const PAYING = ["choosing-a-plan", "changing-seats", "cancelling", "your-data"];
+	for (const [flow, heading] of BUILT) expect(navigation).toContain(`### ${flow}. ${heading}\n`);
+	expect(HELP_TOPICS.map(({ flow, slug }) => [flow, slug])).toEqual([
+		...BUILT.map(([flow, , slug]) => [flow, slug]),
+		...PAYING.map((slug) => [undefined, slug]),
+	]);
+	expect(HELP_GROUPS.flatMap(({ topics }) => topics)).toEqual(HELP_TOPICS);
+
+	// /help lists every one of them, and each has a page with its steps in order.
+	const index = await page(HELP_PATH);
+	for (const { slug, title, summary, steps, notes } of HELP_TOPICS) {
+		expect(index, slug).toContain(`<a href="${helpTopicPath(slug)}"`);
+		expect(words(index), slug).toContain(title);
+		const html = await page(helpTopicPath(slug));
+		expect(html, slug).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
+		expect(steps.length, slug).toBeGreaterThan(2);
+		const text = words(html).replace(/&quot;/g, '"');
+		expect(text, slug).toContain(summary);
+		const shown = (line: HelpLine) => line.text.split(/\{[^}]+\}/)[0] ?? "";
+		const places = steps.map((step, at) => text.indexOf(`Step ${at + 1}: ${shown(step)}`));
+		expect(places, slug).not.toContain(-1);
+		expect(places, slug).toEqual([...places].sort((a, b) => a - b));
+		for (const note of notes) expect(text, slug).toContain(shown(note));
+		expect(html, slug).not.toContain("<form");
+	}
+	// A topic nobody wrote is not a page.
+	expect((await exports.default.fetch(`${ORIGIN}${helpTopicPath("no-such-topic")}`)).status).toBe(
+		404,
+	);
+
+	// A person reporting a problem is told what to include, and what never to send.
+	const text = words(index).replace(/&quot;/g, '"');
+	for (const line of [...REPORT_INCLUDE, ...REPORT_NEVER]) expect(text).toContain(line.text);
+	expect(REPORT_NEVER.map(({ text }) => text).join(" ")).toMatch(
+		/password.*sign-in code.*Other people's personal data/s,
+	);
+	expect(index).not.toContain("<form");
+
+	// The figures the topics state are the ones the code keeps.
+	const told = (slug: string) =>
+		HELP_TOPICS.filter((topic) => topic.slug === slug)
+			.flatMap(({ steps, notes }) => [...steps, ...notes])
+			.map((line) => line.text)
+			.join(" ");
+	expect(told("inviting-a-person")).toContain(`for ${INVITATION_LIFETIME_SECONDS / 86_400} days`);
+	expect(told("approving-or-returning")).toContain(
+		`at most ${PERIOD_COMMENT_MAX_LENGTH} characters`,
+	);
+	expect(told("your-data")).toContain(`kept for ${EXPORT_KEEP_DAYS} days`);
+	expect(told("choosing-a-plan")).toContain(`at least ${NOTICE_DAYS} days before`);
+	expect(told("choosing-a-plan")).toContain(
+		`on ${PLAN_DETAILS.free.label}, with ${PLAN_DETAILS.free.seats} seats`,
+	);
+});
+
+it("every control a help page names exists", () => {
+	/** Whether the module draws the label: as a whole string, or as the whole text of an element. */
+	const draws = (path: string, label: string) => {
+		const literal = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		return new RegExp(`["'\`>]\\s*${literal}\\s*["'\`<]`).test(modules[path] ?? "");
+	};
+	let named = 0;
+	for (const { where, line } of HELP_LINES) {
+		const labels = [...line.text.matchAll(/"([^"]+)"/g)].map(([, label]) => label ?? "");
+		// A line that names no control names no module, and the other way about.
+		expect(labels.length > 0, `${where}: ${line.text}`).toBe(line.on !== undefined);
+		for (const path of line.on ?? []) expect(modules[path], `${where}: ${path}`).toBeDefined();
+		for (const label of labels) {
+			const drawing = (line.on ?? []).filter((path) => draws(path, label));
+			expect(drawing, `${where}: "${label}" in ${(line.on ?? []).join(", ")}`).not.toEqual([]);
+			named += 1;
+		}
+		// Every module the line names draws one of its labels: none is left from an older wording.
+		for (const path of line.on ?? []) {
+			expect(
+				labels.some((label) => draws(path, label)),
+				`${where}: ${path} draws none of ${labels.join(", ")}`,
+			).toBe(true);
+		}
+	}
+	expect(named).toBeGreaterThan(50);
+});
+
+it("the answer time is said once", async () => {
+	expect(ANSWER_TIME.sentence).toBe(
+		`We answer within ${COUNT[ANSWER_TIME.workingDays]} working days.`,
+	);
+	const said = `${ANSWER_TIME.sentence} ${ANSWER_TIME.workingDaysAre}`;
+	// Help, each of its topics and the contact page state it, with the address it is promised for.
+	for (const path of [
+		HELP_PATH,
+		CONTACT_PATH,
+		...HELP_TOPICS.map(({ slug }) => helpTopicPath(slug)),
+	]) {
+		const html = await page(path);
+		expect(words(html), path).toContain(said);
+		expect(html, path).toContain(`href="mailto:${SUPPORT_EMAIL}"`);
+	}
+
+	// No page says another time: with the sentence taken out, none speaks of when it answers.
+	const ANOTHER =
+		/\b(?:answer|repl(?:y|ies)|respond|get back|hear from us)\w*\b[^.<>]{0,60}\b(?:within|in under|in less than)\b|\bwithin\b[^.<>]{0,30}\b(?:working|business) days?\b/i;
+	for (const path of PUBLIC_PAGES) {
+		const text = words(await page(path)).replaceAll(ANSWER_TIME.sentence, "");
+		expect(text, path).not.toMatch(ANOTHER);
+	}
+	// Nor does any other page of the application, or any email it sends: only the constant's module holds one.
+	const saying = Object.entries(modules)
+		.filter(([, text]) => ANOTHER.test(text))
+		.map(([path]) => path);
+	expect(saying).toEqual(["landing/help.ts"]);
 });
 
 // The trust pages (TS-105): /security and /accessibility. Each statement is read

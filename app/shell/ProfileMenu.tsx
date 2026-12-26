@@ -4,6 +4,7 @@ import { useHref, useNavigate } from "react-router";
 
 import { initialsOf } from "~/auth/person-name";
 import { Menu, MenuItem, MenuTrigger } from "~/components/Menu";
+import { HELP_PATH } from "~/landing/help";
 import { type Notice, NoticeLine, problem, useOneAtATime } from "~/routes/auth/AuthPage";
 import { leaveFor, signOut } from "~/routes/auth/client";
 import { SIGN_IN_PATH } from "~/routes/auth/paths";
@@ -13,7 +14,8 @@ import { finishRunningTransition } from "./transitions";
 // The profile menu (TS-063): the person's initials in a circle at the end of the
 // band, as Harvest opens profile and sign out from the person at the top
 // (docs/navigation.md, "Utility items"). It is the one way to My account and the
-// one way to sign out of this browser.
+// one way to sign out of this browser, and on every page it leads to Help
+// (TS-165), a public page, which is loaded whole as the sign-in page is.
 
 export interface ProfileMenuProps {
 	/** The person's name, or `null` while they have given none. */
@@ -112,6 +114,8 @@ export function ProfileMenu({
 									// A frame later: React Aria gives the focus back to this button in
 									// the frame after the menu goes, and the new page's heading takes it after.
 									requestAnimationFrame(() => {
+										// Help is a public page, with the public pages' policy: a new document.
+										if (to === HELP_PATH) return leaveFor(to);
 										finishRunningTransition();
 										navigate(to);
 									});
@@ -135,6 +139,9 @@ export function ProfileMenu({
 							Your organisations
 						</MenuItem>
 					) : null}
+					<MenuItem id="help" href={HELP_PATH}>
+						Help
+					</MenuItem>
 					<MenuItem id="sign-out" keepsOpen>
 						{wayOut}
 					</MenuItem>

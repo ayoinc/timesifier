@@ -5,6 +5,7 @@ import { Wordmark } from "~/components/Wordmark";
 import { OPENAPI_PATH } from "~/integrations/paths";
 import { SIGN_IN_PATH } from "~/routes/auth/paths";
 
+import { HELP_PATH, HELP_TOPICS, helpTopicPath } from "./help";
 import { type Operator, OperatorDetails } from "./operator";
 import type { PhotoSource } from "./photos";
 
@@ -49,6 +50,9 @@ export const PUBLIC_PAGES = [
 	INTEGRATIONS_PATH,
 	API_DOCS_PATH,
 	CONTACT_PATH,
+	// Help (TS-165), and a page for each of its topics.
+	HELP_PATH,
+	...HELP_TOPICS.map(({ slug }) => helpTopicPath(slug)),
 ] as const;
 
 /**
@@ -118,6 +122,13 @@ export const SECURITY_EMAIL = `security@${MAIL_DOMAIN}`;
 
 /** Where anyone writes to the company about anything else (owner's answer 10, 23 November 2026). */
 export const HELLO_EMAIL = `hello@${MAIL_DOMAIN}`;
+
+/**
+ * Where a person writes for help (TS-165); `ANSWER_TIME` (./help) says how
+ * soon. It is the address for anything until support has an address of its
+ * own (TS-166), which then changes this one line.
+ */
+export const SUPPORT_EMAIL = HELLO_EMAIL;
 
 export const MAIN_ID = "main";
 
@@ -334,6 +345,7 @@ const FOOTER_GROUPS: readonly { id: string; heading: string; links: readonly Sit
 		heading: "Company",
 		// The status page is on another site, outside Cloudflare (TS-107).
 		links: [
+			{ href: HELP_PATH, label: "Help" },
 			{ href: CONTACT_PATH, label: "Contact" },
 			{ href: OUTSIDE_LINKS.status.href, label: "Status" },
 		],
