@@ -33,6 +33,12 @@ import { createProject, mondayOf, pastWeekday, workEveryDay, zoneIsTheBrowsers }
 // With TS161_SHOTS set to a folder, a held selection is photographed there;
 // with TS039_SHOTS, the month with its sheet and the year.
 
+/**
+ * How long a finger rests at the end of a swipe so that it throws nothing, in
+ * milliseconds: Chromium takes one still for 40ms to have stopped.
+ */
+const STILL_MS = 100;
+
 const COMPACT = { width: 390, height: 844 };
 const MEDIUM = { width: 1280, height: 800 };
 
@@ -144,6 +150,30 @@ async function dragTo(page: Page, from: Locator, to: Locator) {
 	await page.mouse.move(start.x, start.y);
 	await page.mouse.down();
 	await page.mouse.move(end.x, end.y, { steps: 8 });
+}
+
+/**
+ * A finger on the page at a point of the window, or lifted from it. It is
+ * Chromium's own, through its debugging protocol: Playwright has a tap and no more.
+ */
+async function fingerOn(page: Page) {
+	const client = await page.context().newCDPSession(page);
+	return (type: "touchStart" | "touchMove" | "touchEnd", at?: { x: number; y: number }) =>
+		client.send("Input.dispatchTouchEvent", {
+			type,
+			touchPoints: at ? [{ x: Math.round(at.x), y: Math.round(at.y) }] : [],
+		});
+}
+
+/** The middle of `target`, which must be what a finger put there lands on: nothing lies over it. */
+async function uncovered(target: Locator) {
+	const at = await middle(target);
+	const reached = await target.evaluate(
+		(element, { x, y }) => element.contains(document.elementFromPoint(x, y)),
+		at,
+	);
+	expect(reached, "The finger's point is on the target, and under nothing else").toBe(true);
+	return at;
 }
 
 /** Opens the week calendar of the week of `date` and waits for it to stand at its working hours. */
@@ -738,19 +768,13 @@ test.describe("by touch at 390px", () => {
 	test("a finger that moves at once scrolls the calendar as before; one held 300ms selects, and the calendar stays put under it; a tap is still a tap", {
 		tag: "@clock",
 	}, async ({ page, browserName }) => {
-		// The finger is Chromium's own, through its debugging protocol: Playwright has a tap and no more.
 		test.skip(browserName !== "chromium", "The touch is sent through Chromium's protocol.");
 		const { slug, day } = await personWithTime(page);
 		const monday = weekBefore(day);
 		const grid = await openWeek(page, slug, monday);
 		const scroller = grid.locator("..");
 		const words = await dayInWords(dayLink(grid, monday));
-		const client = await page.context().newCDPSession(page);
-		const finger = (type: "touchStart" | "touchMove" | "touchEnd", at?: { x: number; y: number }) =>
-			client.send("Input.dispatchTouchEvent", {
-				type,
-				touchPoints: at ? [{ x: Math.round(at.x), y: Math.round(at.y) }] : [],
-			});
+		const finger = await fingerOn(page);
 		const scrolled = () => scroller.evaluate((box) => box.scrollTop);
 
 		// One finger, moving as soon as it lands: the hours scroll, and nothing is selected.
@@ -758,25 +782,37 @@ test.describe("by touch at 390px", () => {
 		await noon.scrollIntoViewIfNeeded();
 		const swipe = await middle(noon);
 		const before = await scrolled();
+		// The scroll the finger starts has ended when the browser says so, after
+		// the finger has lifted.
+		const swiped = await scroller.evaluateHandle((box) => ({
+			ended: new Promise<void>((resolve) => {
+				box.addEventListener(
+					"touchend",
+					() => box.addEventListener("scrollend", () => resolve(), { once: true }),
+					{ once: true },
+				);
+			}),
+		}));
 		await finger("touchStart", swipe);
 		for (const up of [30, 60, 90, 120]) await finger("touchMove", { x: swipe.x, y: swipe.y - up });
+		// The finger stops before it lifts, which throws nothing. Lifted while it
+		// moves, the browser throws the hours on at a speed it reads off the times
+		// of the touches, which a busy machine spaces unevenly: any distance, or
+		// back the way they came. Far enough leaves noon above what shows, and
+		// brought back into view from there it stops under the heads of the days,
+		// where a finger rests on a head.
+		await page.waitForTimeout(STILL_MS);
+		await finger("touchMove", { x: swipe.x, y: swipe.y - 120 });
 		await finger("touchEnd");
 		await expect.poll(scrolled).toBeGreaterThan(before + 50);
 		await expect(selected(grid)).toHaveCount(0);
 		await expect(trackSheet(page)).toBeHidden();
-		// The hours come to rest: a finger put down while they still run on from the
-		// swipe goes on scrolling them, as in any list.
-		await expect
-			.poll(async () => {
-				const at = await scrolled();
-				await page.waitForTimeout(150);
-				return (await scrolled()) - at;
-			})
-			.toBe(0);
+		// The hours come to rest: a finger put down while they still move goes on
+		// scrolling them, as in any list.
+		await swiped.evaluate(({ ended }) => ended);
 
 		// A finger at rest: after 300ms the slot under it is selected, and moving it extends the selection.
-		await noon.scrollIntoViewIfNeeded();
-		const rest = await middle(noon);
+		const rest = await uncovered(noon);
 		const held = await scrolled();
 		await finger("touchStart", rest);
 		await expect(selected(grid)).toContainText("12:00 to 12:30");
@@ -796,6 +832,37 @@ test.describe("by touch at 390px", () => {
 
 		// A tap opens the slot as before: a start, and no hours.
 		await noon.tap();
+		await expect(sheet.getByLabel("Start")).toHaveValue("12:00");
+		await expect(sheet.getByRole("textbox", { name: "Hours" })).toHaveValue("");
+	});
+
+	test("a tap straight after a finger's selection has ended is a tap, not that selection's release", {
+		tag: "@clock",
+	}, async ({ page, browserName }) => {
+		test.skip(browserName !== "chromium", "The touch is sent through Chromium's protocol.");
+		const { slug, day } = await personWithTime(page);
+		const monday = weekBefore(day);
+		const grid = await openWeek(page, slug, monday);
+		const words = await dayInWords(dayLink(grid, monday));
+		const finger = await fingerOn(page);
+		const noon = slot(grid, words, "12:00");
+		await noon.scrollIntoViewIfNeeded();
+		const rest = await uncovered(noon);
+
+		// A selection moved a slot on, so its release is no tap and brings no click,
+		// and dropped by Escape, so no sheet opens over the calendar when it ends.
+		await finger("touchStart", rest);
+		await expect(selected(grid)).toContainText("12:00 to 12:30");
+		await finger("touchMove", { x: rest.x, y: rest.y + 48 });
+		await expect(selected(grid)).toContainText("12:00 to 13:00");
+		await page.keyboard.press("Escape");
+		await expect(selected(grid)).toHaveCount(0);
+		await finger("touchEnd");
+
+		// At once, the finger comes down and up where it rested: the slot opens.
+		await finger("touchStart", rest);
+		await finger("touchEnd");
+		const sheet = trackSheet(page);
 		await expect(sheet.getByLabel("Start")).toHaveValue("12:00");
 		await expect(sheet.getByRole("textbox", { name: "Hours" })).toHaveValue("");
 	});
