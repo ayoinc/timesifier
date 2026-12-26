@@ -43,7 +43,7 @@ import { addUsualCategories } from "~/expenses/categories.server";
 import { termsOf } from "~/expenses/expenses.server";
 import { deleteOrganisationReceipts } from "~/expenses/receipts.server";
 import { deleteOrganisationExports } from "~/exports/job.server";
-import { DPA_VERSION } from "~/landing/trust";
+import { DPA_VERSION, TERMS_VERSION } from "~/landing/trust";
 import { inBackground } from "~/lib/background.server";
 import { applyInvitationPlan } from "~/onboarding/onboarding.server";
 import { acceptDpa } from "~/organisations/dpa.server";
@@ -52,10 +52,12 @@ import {
 	DPA_NOT_ACCEPTED,
 	LOGOS_NOT_DELETED,
 	RECEIPTS_NOT_DELETED,
+	TERMS_NOT_ACCEPTED,
 } from "~/organisations/problems";
 import { accessControl, InvitedRole, Role, roles } from "~/organisations/roles";
 import { admits, policyOf, type SessionMethod } from "~/organisations/sign-in-policy";
 import { availableSlug, slugFromName, slugSearchPrefix } from "~/organisations/slug";
+import { acceptTerms } from "~/organisations/terms.server";
 import { SEATS_FULL } from "~/plans/plans";
 import { seatForOneMore } from "~/plans/plans.server";
 import {
@@ -316,10 +318,15 @@ const ENDPOINTS: Record<string, Endpoint> = {
 	"/organization/create": {
 		from: "body",
 		async admit(raw, { user, adapter }) {
-			// A name, and the version of the data processing agreement the person
-			// accepts for it (TS-105), and nothing else. The slug is ours to choose.
-			const { name, dpaVersion } = await valid(
-				z.strictObject({ name: Name, dpaVersion: z.string().max(20).optional() }),
+			// A name, and the versions of the data processing agreement (TS-105) and
+			// of the terms (TS-162) the person accepts for it, and nothing else. The
+			// slug is ours to choose.
+			const { name, dpaVersion, termsVersion } = await valid(
+				z.strictObject({
+					name: Name,
+					dpaVersion: z.string().max(20).optional(),
+					termsVersion: z.string().max(20).optional(),
+				}),
 				raw,
 			);
 			// The owner accepts the agreement in creating the organisation: the page
@@ -329,6 +336,13 @@ const ENDPOINTS: Record<string, Endpoint> = {
 					code: DPA_NOT_ACCEPTED,
 					message:
 						"Accept this version of the data processing agreement to create an organisation.",
+				});
+			}
+			// And the terms, in the same way.
+			if (termsVersion !== TERMS_VERSION.date) {
+				throw new APIError("BAD_REQUEST", {
+					code: TERMS_NOT_ACCEPTED,
+					message: "Accept this version of the terms to create an organisation.",
 				});
 			}
 			// The plugin's own limit counts every organisation a person belongs
@@ -474,8 +488,11 @@ export function organisationPlugins() {
 				// adds them, and the Activity log says so. The person who created it
 				// accepted the data processing agreement for it, as the gate checked
 				// (TS-105): the organisation keeps that, and the Activity log says so too.
+				// The same holds for the terms (TS-162).
 				async afterCreateOrganization({ organization, user }) {
-					await acceptDpa(organization.id, user.id, new Date(clock.now()));
+					const now = new Date(clock.now());
+					await acceptDpa(organization.id, user.id, now);
+					await acceptTerms(organization.id, user.id, now);
 					const { currency } = await termsOf(organization.id);
 					await addUsualCategories(
 						organisationScope(env.DB, organization.id),

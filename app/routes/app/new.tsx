@@ -7,7 +7,7 @@ import { Button } from "~/components/Button";
 import { Radio, RadioGroup } from "~/components/Radio";
 import { TextField } from "~/components/TextField";
 import { DPA_PATH, TERMS_PATH } from "~/landing/Site";
-import { DPA_VERSION } from "~/landing/trust";
+import { DPA_VERSION, TERMS_VERSION } from "~/landing/trust";
 import { parseRequest } from "~/lib/validate";
 import { createOrganisation, listOrganisations } from "~/organisations/api.server";
 import { NAME_MAX_LENGTH, Name, nameProblem } from "~/organisations/name";
@@ -36,8 +36,8 @@ import type { Route } from "./+types/new";
 // `/app/new`: creating an organisation. Its name and how it works (TS-115a),
 // who tracks time to a project where it has clients (TS-115c: assigned
 // people only, unless the creator says anyone), and one action, which accepts
-// the terms and the data processing agreement for it (TS-105). The server
-// chooses the address from the name.
+// the terms (TS-162) and the data processing agreement (TS-105) for it, each
+// by the version this page showed. The server chooses the address from the name.
 
 /** A person's first organisation is "yours"; any after it is one more. */
 function titleFor(first: boolean) {
@@ -62,12 +62,15 @@ export async function loader({ request }: Route.LoaderArgs) {
 				: { to: APP_PATH, label: "Back to your organisations" },
 		/** The version of the data processing agreement the person accepts in creating it. */
 		dpaVersion: DPA_VERSION.date,
+		/** The version of the terms the person accepts in creating it. */
+		termsVersion: TERMS_VERSION.date,
 	};
 }
 
 const form = z.object({
 	name: Name,
 	dpaVersion: z.string().max(20),
+	termsVersion: z.string().max(20),
 	workModel: WorkModel,
 	projectTracking: ProjectTracking.optional(),
 });
@@ -77,10 +80,13 @@ const form = z.object({
  * Today. The first one a person creates arrives with a welcome.
  */
 export async function action({ request }: Route.ActionArgs) {
-	const { name, dpaVersion, workModel, projectTracking } = await parseRequest(request, form);
+	const { name, dpaVersion, termsVersion, workModel, projectTracking } = await parseRequest(
+		request,
+		form,
+	);
 
 	const before = await listOrganisations(request);
-	const created = await createOrganisation(request, name, dpaVersion);
+	const created = await createOrganisation(request, name, { dpaVersion, termsVersion });
 	if (!created.ok) return refused(created);
 	// One with clients tracks by assignment unless its creator said otherwise (TS-115c, decision 75).
 	await startWorkModel(
@@ -96,7 +102,7 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function NewOrganisation({ loaderData, actionData }: Route.ComponentProps) {
-	const { first, back, dpaVersion } = loaderData;
+	const { first, back, dpaVersion, termsVersion } = loaderData;
 	const busy = useNavigation().state !== "idle";
 	const submitting = useSubmitting();
 	const [model, setModel] = useState<WorkModel>("client_projects");
@@ -157,6 +163,7 @@ export default function NewOrganisation({ loaderData, actionData }: Route.Compon
 				</p>
 				{/* The version this page showed: a newer one is refused, and the page then shows it. */}
 				<input type="hidden" name="dpaVersion" value={dpaVersion} />
+				<input type="hidden" name="termsVersion" value={termsVersion} />
 				<p className="text-body-large text-on-surface-variant">
 					By creating it you accept the{" "}
 					<a href={TERMS_PATH} className={TEXT_LINK}>

@@ -78,8 +78,12 @@ export function listOrganisations(request: Request) {
  * accepts version `dpaVersion` of the data processing agreement for it (TS-105).
  * The server chooses the slug.
  */
-export function createOrganisation(request: Request, name: string, dpaVersion: string) {
-	return ask(request, "create", Organisation, { body: { name, dpaVersion } });
+export function createOrganisation(
+	request: Request,
+	name: string,
+	accepted: { dpaVersion: string; termsVersion: string },
+) {
+	return ask(request, "create", Organisation, { body: { name, ...accepted } });
 }
 
 export function renameOrganisation(request: Request, organizationId: string, name: string) {

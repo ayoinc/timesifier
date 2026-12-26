@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, redirect, useFetcher } from "react-router";
 import * as z from "zod";
 import { BrandSettings } from "~/brand/BrandSettings";
@@ -16,7 +16,7 @@ import { keepCategory, listCategories } from "~/expenses/categories.server";
 import { ExpenseCategories } from "~/expenses/ExpenseCategories";
 import { termsOf } from "~/expenses/expenses.server";
 import { EVERYTHING_EXPORT_SEGMENT, EXPORT_KEEP_DAYS } from "~/exports/paths";
-import { DPA_PATH } from "~/landing/Site";
+import { DPA_PATH, TERMS_PATH } from "~/landing/Site";
 import { STARTER_MONTHS } from "~/leave/entitlement";
 import { changeLeaveYearSettings, leaveYearSettingsOf } from "~/leave/entitlement.server";
 import { LARGEST_ALLOWANCE_DAYS, LEAVE_NAME_MAX_LENGTH } from "~/leave/kinds";
@@ -66,6 +66,7 @@ import { AS_ROLE } from "~/organisations/people";
 import { NOT_ALLOWED, type Outcome } from "~/organisations/problems";
 import { allows } from "~/organisations/roles";
 import { policyWords } from "~/organisations/sign-in-policy";
+import { acceptTerms, termsToAccept } from "~/organisations/terms.server";
 import { WeekStart } from "~/periods/periods";
 import { weekStartRefusal } from "~/periods/submission.server";
 import { planStanding } from "~/plans/plans.server";
@@ -154,6 +155,7 @@ export async function loader({ context }: Route.LoaderArgs) {
 		standing,
 		grant,
 		dpaToSign,
+		termsToSign,
 		codes,
 		projectTracking,
 		leaveYear,
@@ -171,6 +173,8 @@ export async function loader({ context }: Route.LoaderArgs) {
 		isOwner ? activeGrant(scope, now) : null,
 		// So is accepting the data processing agreement (TS-105).
 		isOwner ? dpaToAccept(organisation.id) : false,
+		// And accepting this version of the terms (TS-162).
+		isOwner ? termsToAccept(organisation.id) : false,
 		projectCodeRules(organisation.id),
 		trackingOf(scope),
 		leaveYearSettingsOf(organisation.id),
@@ -248,6 +252,8 @@ export async function loader({ context }: Route.LoaderArgs) {
 			: null,
 		/** Whether an owner is asked to accept this version of the data processing agreement (TS-105). */
 		dpaToAccept: dpaToSign,
+		/** Whether an owner is asked to accept this version of the terms (TS-162). */
+		termsToAccept: termsToSign,
 		/** Whether every project needs a code, and the pattern they are numbered by (TS-115a). */
 		codes,
 	};
@@ -379,6 +385,7 @@ const form = z.discriminatedUnion("intent", [
 	}),
 	z.object({ intent: z.literal("add-usual-categories") }),
 	z.object({ intent: z.literal("accept-dpa") }),
+	z.object({ intent: z.literal("accept-terms") }),
 	...LOCK_FORMS,
 	...BRAND_FORMS,
 ]);
@@ -611,6 +618,12 @@ export async function action({ request, context }: Route.ActionArgs) {
 			await acceptDpa(organisation.id, user.id, new Date(clock.now()));
 			return done(`The data processing agreement is accepted for ${organisation.name}.`);
 		}
+		case "accept-terms": {
+			// Only an owner accepts the terms for the organisation (TS-162).
+			if (role !== "owner") return declined(NOT_ALLOWED, 403);
+			await acceptTerms(organisation.id, user.id, new Date(clock.now()));
+			return done(`The terms are accepted for ${organisation.name}.`);
+		}
 		case "delete": {
 			if (input.confirmation.trim() !== organisation.name) {
 				return declined("That is not the organisation's name. Type it exactly as it is shown.");
@@ -635,7 +648,8 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 	const { organisation, zones, leave, rules, expenses, locking } = loaderData;
 	const [task, setTask] = useState<Task | null>(null);
 	const [said, setSaid] = useState<string | null>(null);
-	useDpaAnswer(setSaid);
+	useAcceptanceAnswer(ACCEPT_DPA, setSaid);
+	useAcceptanceAnswer(ACCEPT_TERMS, setSaid);
 	// The name typed to confirm a deletion. The confirmation waits until it is the name exactly.
 	const [typedName, setTypedName] = useState("");
 	const close = () => setTask(null);
@@ -654,7 +668,42 @@ export default function Settings({ loaderData, params }: Route.ComponentProps) {
 				{said}
 			</p>
 
-			{loaderData.dpaToAccept && <DpaToAccept organisationName={organisation.name} />}
+			{loaderData.termsToAccept && (
+				<ToAccept
+					id="terms-to-accept"
+					heading="Accept the terms"
+					intent="accept-terms"
+					fetcherKey={ACCEPT_TERMS}
+					button="Accept the terms"
+				>
+					The{" "}
+					<a href={TERMS_PATH} className={TEXT_LINK}>
+						terms
+					</a>{" "}
+					have a new version. It says what{" "}
+					<span className="wrap-anywhere">{organisation.name}</span> and the company that runs
+					Timesifier owe each other when money changes hands: how a price change is told, cancelling
+					and refunds, liability, and the law that applies. As an owner, read them and accept them
+					for the organisation.
+				</ToAccept>
+			)}
+			{loaderData.dpaToAccept && (
+				<ToAccept
+					id="dpa-to-accept"
+					heading="Accept the data processing agreement"
+					intent="accept-dpa"
+					fetcherKey={ACCEPT_DPA}
+					button="Accept the agreement"
+				>
+					The{" "}
+					<a href={DPA_PATH} className={TEXT_LINK}>
+						data processing agreement
+					</a>{" "}
+					sets out how Timesifier processes the personal data in{" "}
+					<span className="wrap-anywhere">{organisation.name}</span> for it. As an owner, read it
+					and accept it for the organisation. Nothing waits on it.
+				</ToAccept>
+			)}
 
 			<Section
 				id="general"
@@ -1322,14 +1371,16 @@ function WorkModelSheet({
 
 /** The fetcher of "Accept the agreement": the ask and the page that holds it read the same one. */
 const ACCEPT_DPA = "settings-accept-dpa";
+/** The fetcher of "Accept the terms" (TS-162), in the same way. */
+const ACCEPT_TERMS = "settings-accept-terms";
 
 /**
- * What accepting the agreement did, for the page. The ask is gone by the time
- * the answer is read, with the button that had the focus: the page says what
- * happened, and the focus goes to its heading.
+ * What accepting the agreement, or the terms, did, for the page. The ask is
+ * gone by the time the answer is read, with the button that had the focus: the
+ * page says what happened, and the focus goes to its heading.
  */
-function useDpaAnswer(onSaid: (said: string) => void) {
-	const fetcher = useFetcher<Outcome>({ key: ACCEPT_DPA });
+function useAcceptanceAnswer(fetcherKey: string, onSaid: (said: string) => void) {
+	const fetcher = useFetcher<Outcome>({ key: fetcherKey });
 	const answer = fetcher.state === "idle" ? fetcher.data : undefined;
 	const handled = useRef<Outcome | undefined>(undefined);
 	useEffect(() => {
@@ -1345,39 +1396,46 @@ function useDpaAnswer(onSaid: (said: string) => void) {
 
 /**
  * The owners' one ask of an organisation that holds an older version of the
- * data processing agreement, or none (TS-105): read it and accept it. Nothing
- * waits on it, and once one owner has accepted, nobody is asked again.
+ * data processing agreement (TS-105) or of the terms (TS-162), or none: read
+ * it and accept it. Once one owner has accepted, nobody is asked again.
  */
-function DpaToAccept({ organisationName }: { organisationName: string }) {
-	const fetcher = useFetcher<Outcome>({ key: ACCEPT_DPA });
+function ToAccept({
+	id,
+	heading,
+	intent,
+	fetcherKey,
+	button,
+	children,
+}: {
+	id: string;
+	heading: string;
+	intent: "accept-dpa" | "accept-terms";
+	fetcherKey: string;
+	button: string;
+	/** What is to be accepted and why, with a link to it. */
+	children: ReactNode;
+}) {
+	const fetcher = useFetcher<Outcome>({ key: fetcherKey });
 	const answer = fetcher.state === "idle" ? fetcher.data : undefined;
 
 	return (
 		<section
-			aria-labelledby="dpa-to-accept"
+			aria-labelledby={id}
 			className="mt-6 flex max-w-200 flex-col gap-3 rounded-medium bg-secondary-container px-5 py-4 text-on-secondary-container"
 		>
-			<h2 id="dpa-to-accept" className="text-title-medium">
-				Accept the data processing agreement
+			<h2 id={id} className="text-title-medium">
+				{heading}
 			</h2>
-			<p className="text-body-large">
-				The{" "}
-				<a href={DPA_PATH} className={TEXT_LINK}>
-					data processing agreement
-				</a>{" "}
-				sets out how Timesifier processes the personal data in{" "}
-				<span className="wrap-anywhere">{organisationName}</span> for it. As an owner, read it and
-				accept it for the organisation. Nothing waits on it.
-			</p>
+			<p className="text-body-large">{children}</p>
 			{answer && !answer.ok && (
 				<p role="alert" className="text-body-medium text-error">
 					{answer.problem}
 				</p>
 			)}
 			<fetcher.Form method="post">
-				<input type="hidden" name="intent" value="accept-dpa" />
+				<input type="hidden" name="intent" value={intent} />
 				<Button type="submit" isPending={fetcher.state !== "idle"} pendingLabel="Accepting…">
-					Accept the agreement
+					{button}
 				</Button>
 			</fetcher.Form>
 		</section>

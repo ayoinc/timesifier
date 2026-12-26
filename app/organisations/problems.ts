@@ -36,6 +36,9 @@ export const LOGOS_NOT_DELETED = "LOGOS_NOT_DELETED";
 /** The code of an organisation not created because it did not name this version of the data processing agreement (TS-105). */
 export const DPA_NOT_ACCEPTED = "DPA_NOT_ACCEPTED";
 
+/** The code of an organisation not created because it did not name this version of the terms (TS-162). */
+export const TERMS_NOT_ACCEPTED = "TERMS_NOT_ACCEPTED";
+
 /**
  * The code the organisations gate answers a member with when the organisation
  * requires company sign-in and their session is not one it takes (TS-104).
@@ -102,6 +105,10 @@ const BY_CODE = new Map([
 	[
 		DPA_NOT_ACCEPTED,
 		"The data processing agreement has a new version. Read it, then create the organisation again.",
+	],
+	[
+		TERMS_NOT_ACCEPTED,
+		"The terms have a new version. Read them, then create the organisation again.",
 	],
 ]);
 

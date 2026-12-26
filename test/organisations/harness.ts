@@ -3,7 +3,7 @@ import { expect } from "vitest";
 import * as z from "zod";
 import type { SignedIn } from "~/auth/auth.server";
 import { uuidv7 } from "~/db";
-import { DPA_VERSION } from "~/landing/trust";
+import { DPA_VERSION, TERMS_VERSION } from "~/landing/trust";
 import { requireMembershipOf } from "~/organisations/membership.server";
 import { type Mailbox, post, signIn } from "../auth/harness";
 
@@ -45,8 +45,8 @@ export async function value<T = number>(sql: string, ...values: unknown[]): Prom
 
 const Created = z.object({ id: z.string(), name: z.string(), slug: z.string() });
 
-/** What creating an organisation sends beside its name: the version of the data processing agreement accepted for it (TS-105). */
-export const ACCEPTED = { dpaVersion: DPA_VERSION.date };
+/** What creating an organisation sends beside its name: the versions of the data processing agreement (TS-105) and of the terms (TS-162) accepted for it. */
+export const ACCEPTED = { dpaVersion: DPA_VERSION.date, termsVersion: TERMS_VERSION.date };
 
 /** What `/app/new` posts beside its name: the agreement accepted, and how the organisation works (TS-115a). */
 export const NEW_ORGANISATION = { ...ACCEPTED, workModel: "client_projects" };

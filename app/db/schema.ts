@@ -213,6 +213,17 @@ export const organisations = sqliteTable("organisations", {
 	/** Who accepted it; null once their account is deleted. */
 	dpaAcceptedBy: text("dpa_accepted_by").references(() => users.id, { onDelete: "set null" }),
 	/**
+	 * The version of the terms an owner accepted for the organisation (TS-162,
+	 * `TERMS_VERSION` in `app/landing/trust.tsx`): its date. Null for an
+	 * organisation made before acceptance was kept, until an owner accepts in
+	 * Settings. `app/organisations/terms.server.ts` is the only writer.
+	 */
+	termsVersion: text("terms_version"),
+	/** When that owner accepted them. */
+	termsAcceptedAt: integer("terms_accepted_at", { mode: "timestamp_ms" }),
+	/** Who accepted them; null once their account is deleted. */
+	termsAcceptedBy: text("terms_accepted_by").references(() => users.id, { onDelete: "set null" }),
+	/**
 	 * Who may open the organisation's pages (TS-104): `any`, anyone signed in;
 	 * `company`, a session made by `signInProvider` at `signInTenant`, except
 	 * for its owners (`app/organisations/sign-in-policy.ts`).
