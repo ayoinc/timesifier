@@ -112,6 +112,7 @@ describe("Projects and Clients: a row opens its sheet (W24, W15)", () => {
 describe("Team pages: the tabs are under the heading and its sentence (W20)", () => {
 	for (const [page, path] of [
 		["This week", `${ACME}/team`],
+		["Calendar", `${ACME}/team/calendar`],
 		["Teams", `${ACME}/team?show=teams`],
 		["Members", `${ACME}/team/members`],
 		["Invitations", `${ACME}/team/invitations`],

@@ -305,6 +305,40 @@ export function allocationPath(slug: string): string {
 	return `${organisationPath(slug)}/${ALLOCATION_SEGMENT}`;
 }
 
+/**
+ * What follows the organisation in the address of Team › Calendar (TS-041):
+ * a page of Team, for whoever is shown Team.
+ */
+export const TEAM_CALENDAR_SEGMENT = `${destination("team").segment}/calendar`;
+
+/**
+ * The address of Team › Calendar: the week or the month that holds `date`, or
+ * today when there is none, of one team or of everyone the viewer sees. A
+ * default is left out, so each view has one address.
+ */
+export function teamCalendarPath(
+	slug: string,
+	{
+		scale = "week",
+		date,
+		team,
+		page = 1,
+	}: {
+		scale?: "week" | "month";
+		date?: string | null;
+		team?: string | null;
+		page?: number;
+	} = {},
+): string {
+	const query = new URLSearchParams();
+	if (scale !== "week") query.set("scale", scale);
+	if (date) query.set("date", date);
+	if (team) query.set("team", team);
+	if (page > 1) query.set("page", String(page));
+	const path = `${organisationPath(slug)}/${TEAM_CALENDAR_SEGMENT}`;
+	return query.size === 0 ? path : `${path}?${query}`;
+}
+
 /** What follows the organisation in the address of its work schedules (TS-097): a page of Workspace settings, for owners and admins. */
 export const SCHEDULES_SEGMENT = `${destination("settings").segment}/schedules`;
 
