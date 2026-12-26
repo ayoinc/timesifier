@@ -1510,7 +1510,7 @@ describe("the month by project and the year (TS-039)", () => {
 });
 
 describe("an error while starting", () => {
-	it("logs the error's name and the path alone, never the description", async () => {
+	it("logs the error's name, the path and where it was thrown, never the description", async () => {
 		const lines: string[] = [];
 		for (const level of ["debug", "log", "info", "warn", "error"] as const) {
 			vi.spyOn(console, level).mockImplementation((...parts: unknown[]) => {
@@ -1524,9 +1524,13 @@ describe("an error while starting", () => {
 
 		expect(status).toBe(500);
 		expect(lines.join("\n")).not.toContain("Secret plans");
-		expect(lines.filter((line) => line.startsWith("error: "))).toEqual([
-			"error: Error at /app/:organisation.data",
-		]);
+		// One entry: its first line, then frames of the stack and nothing else (TS-164).
+		const errors = lines.filter((line) => line.startsWith("error: "));
+		expect(errors).toHaveLength(1);
+		const [first, ...stack] = (errors[0] ?? "").split("\n");
+		expect(first).toBe("error: Error at /app/:organisation.data (request none)");
+		for (const frame of stack) expect(frame).toMatch(/^\s+at \S/);
+		expect(lines.join("\n")).not.toContain("Failed query");
 	});
 });
 
