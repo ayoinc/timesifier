@@ -16,7 +16,9 @@
  * `STRIPE_WEBHOOK_SECRET` no event of Stripe's is taken: each request fails.
  * Without `PAYMENT_OPEN`, or with any value of it but `true`, paying for a
  * plan is closed (`paymentOpen`): that is the one setting whose absence is an
- * answer, because closed is how every deployment starts.
+ * answer, because closed is how every deployment starts. `ALERT_DRILL` is set
+ * only for the minutes of a monitor's drill (TS-164); without it the
+ * scheduled run writes no line of a drill.
  */
 export type Setting =
 	| "ENVIRONMENT"
@@ -38,7 +40,8 @@ export type Setting =
 	| "MICROSOFT_CLIENT_SECRET"
 	| "STRIPE_SECRET_KEY"
 	| "STRIPE_WEBHOOK_SECRET"
-	| "PAYMENT_OPEN";
+	| "PAYMENT_OPEN"
+	| "ALERT_DRILL";
 
 /** Anything that may carry the settings: the Worker's `env`, or a part of it. */
 export type Settings = { readonly [Name in Setting]?: unknown };

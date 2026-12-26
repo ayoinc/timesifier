@@ -1,7 +1,9 @@
 /**
  * What the log holds when something fails on the server outside
- * authentication: the error's name and the path, and nothing a row or a
- * request carried (docs/security.md, "Never logged").
+ * authentication: the error's name, the path, the request's id and the stack
+ * without its message, and nothing a row or a request carried
+ * (docs/security.md, "Never logged"). `test/alerts.test.ts` holds the stack
+ * and the id in place.
  */
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +21,9 @@ beforeEach(async () => {
 afterEach(() => {
 	vi.restoreAllMocks();
 });
+
+/** The first line of each entry: an error's entry goes on with its stack. */
+const firstLines = (lines: string[]) => lines.map((line) => line.split("\n")[0]);
 
 /** Every line written to the console from here on. */
 function logLines(): string[] {
@@ -46,8 +51,8 @@ describe("an error on the server", () => {
 		);
 
 		const page = await response.text();
-		expect(lines.filter((line) => !line.startsWith("auth: "))).toEqual([
-			"error: Error at /app/:organisation/settings",
+		expect(firstLines(lines.filter((line) => !line.startsWith("auth: ")))).toEqual([
+			"error: Error at /app/:organisation/settings (request none)",
 		]);
 		expect(response.status).toBe(500);
 		expect(page).toContain("An unexpected error occurred.");
@@ -74,10 +79,12 @@ describe("an error on the server", () => {
 		});
 		handleError("not even an error", { request: new Request(`${ORIGIN}/app`), params: {} });
 
-		expect(lines).toEqual([
-			"error: DrizzleQueryError at /invitations/:id/accept",
-			"error: error at /app",
+		expect(firstLines(lines)).toEqual([
+			"error: DrizzleQueryError at /invitations/:id/accept (request none)",
+			"error: error at /app (request none)",
 		]);
+		expect(lines.join("\n")).not.toContain("ada@example.com");
+		expect(lines.join("\n")).not.toContain("Failed query");
 	});
 
 	it("is not logged when the browser has given up on the request", () => {
